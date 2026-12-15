@@ -167,3 +167,99 @@ it("cancels running history and skips queued calls when a new filter replaces it
   expect(api.cancel.mock.calls.map(([id]) => id)).toEqual(started);
   expect(useGitLog.getState().commits.map((c) => c.id)).toEqual(roots.map(() => "new"));
 });
+
+// Opt in after building the lite_git_log example. No Tauri process or existing checkouts.
+it.runIf(process.env.LITE_GIT_LOG_BENCH === "1")(
+  "compares the same log on generated Git roots",
+  async () => {
+    const { spawn } = await import("node:child_process");
+    const { resolve } = await import("node:path");
+    const { createInterface } = await import("node:readline");
+    const { setTimeout: delay } = await import("node:timers/promises");
+    const binary = resolve(process.env.CARGO_TARGET_DIR ?? "target", "release/examples/lite_git_log");
+    const child = spawn(binary, [], {
+      stdio: ["pipe", "pipe", "inherit"],
+      env: {
+        PATH: process.env.PATH,
+        TMPDIR: process.env.TMPDIR,
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_TERMINAL_PROMPT: "0",
+      },
+    });
+    const pending = new Map<number, (data: unknown) => void>();
+    let id = 0;
+    const done = new Promise<void>((resolve, reject) => {
+      child.on("error", reject);
+      child.stdin.on("error", reject);
+      child.on("close", (code) =>
+        code === 0 && !pending.size ? resolve() : reject(new Error("Git benchmark stopped with code " + code)),
+      );
+    });
+    createInterface({ input: child.stdout }).on("line", (line) => {
+      const [num, data] = JSON.parse(line);
+      pending.get(num)!(data);
+      pending.delete(num);
+    });
+    const selected = roots.slice(0, 16);
+    const send = (name: string, repo = selected[0]!, query: unknown = null) =>
+      new Promise<unknown>((resolve) => {
+        pending.set(++id, resolve);
+        child.stdin.write(JSON.stringify([id, name, selected.indexOf(repo), query]) + "\n");
+      });
+    useVcs.setState({ roots: selected });
+    let expected: string | undefined;
+    const run = async (powerSaveMode: boolean, round: number) => {
+      useProject.setState({ settings: { general: { powerSaveMode } } });
+      useGitLog.setState({
+        commits: [],
+        done: false,
+        loading: false,
+        error: null,
+        generation: useGitLog.getState().generation + 1,
+      });
+      const counts: Record<string, number> = {};
+      let peak = 0;
+      api.read.mockImplementation(async (op: string, repo: string, query: unknown) => {
+        counts[op] = (counts[op] ?? 0) + 1;
+        const reply = send(op, repo, query);
+        peak = Math.max(peak, pending.size);
+        return ok(await reply);
+      });
+      await send("start");
+      const view = render(<LogView />);
+      try {
+        const until = Date.now() + 10000;
+        while (pending.size || useGitLog.getState().loading) {
+          if (Date.now() > until) throw new Error("Git Log did not settle");
+          // oxlint-disable-next-line no-await-in-loop -- flush effects including automatic pagination
+          await act(async () => {
+            await delay(2);
+          });
+        }
+        const stats = await send("end");
+        const rows = useGitLog.getState().commits as RepoCommit[];
+        expect(useGitLog.getState().error).toBeNull();
+        expect(rows).toHaveLength(PAGE * 2);
+        expect(new Set(rows.map((c) => c.repo))).toEqual(new Set(selected));
+        expected ??= JSON.stringify(rows);
+        expect(JSON.stringify(rows) === expected).toBe(true);
+        console.log("RESULT", JSON.stringify({ round, powerSaveMode, stats, peak, counts, rows: rows.length }));
+      } finally {
+        view.unmount();
+      }
+      await delay(180);
+    };
+    try {
+      for (let round = 0; round <= 6; round++) {
+        const first = round % 2 === 1;
+        // oxlint-disable-next-line no-await-in-loop -- alternate in pairs with a warmup pair first
+        await Promise.race([done, run(first, round).then(() => run(!first, round))]);
+      }
+    } finally {
+      child.stdin.end();
+      await done;
+    }
+  },
+  45000,
+);
