@@ -43,9 +43,38 @@ GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 cargo test --locked --release 
 
 An earlier comparison on the same fixture shape also tried `vcs.git.cliStatus`. It moved most work to Git subprocesses. Median total CPU time across the process and its children rose from 124 ms to 391 ms, and elapsed time rose from 34 ms to 366 ms. Keep the in-process path for now.
 
+## Git Log prototype
+
+Commit `31610b158` gives the log, branch tree and filters [two shared read slots](../../src/features/vcs/log/reads.ts) in Power Save Mode. On the same render they share a Git branch request for a given root. The next turn starts fresh. Pagination reuses a complete identity from that repository's loaded rows. A reload checks Git config again. The queue drops obsolete history requests before dispatch. A filter change cancels any that already started.
+
+In a mounted [headless test](../../src/features/vcs/__tests__/logPowerSave.test.tsx) with delayed mock replies and 144 Git roots, a single page went from 721 branch requests to 144. The log still included all 144 roots. Tests also cover tied timestamps, cancellation, partial failures, refresh, and a first page filled by one repository.
+
+### Generated Git repositories on macOS
+
+The opt-in benchmark in `be9c3ebf6` mounts the React log view with the branch tree visible, using a [Rust helper](../../crates/ide-vcs/examples/lite_git_log.rs) to serve real Git reads. It generates 15 repositories of 96 commits each and one linked worktree. Two automatically loaded pages returned **the same 600 serialized rows in the same order** in both modes. Every root contributed. Across those pages, branch reads fell from 97 to 32 and Git config reads from 64 to 32.
+
+| Trial      | Power Save Mode | Most outstanding requests | Median elapsed | Median CPU time including Git | Median CPU use during load |
+| ---------- | --------------- | ------------------------: | -------------: | ----------------------------: | -------------------------: |
+| Two slots  | Off             |                       113 |         272 ms |                      1,492 ms |                       548% |
+| Two slots  | On              |                         2 |         295 ms |                        331 ms |                       114% |
+| Four slots | Off             |                       113 |         268 ms |                      1,529 ms |                       563% |
+| Four slots | On              |                         4 |         227 ms |                        407 ms |                       182% |
+
+Each trial alternated six pairs after a warmup pair. The helper used `rustc -C opt-level=1` with cached release dependencies. It serves each request on a separate thread over local pipes. CPU time includes the helper and its Git subprocesses, excluding the test renderer. The CPU percentages are averages over individual loads. Desktop scheduling, peak CPU, energy and temperature still need live verification.
+
+Two slots saved 78% of CPU time for 23 ms more elapsed time in this trial. Most of the savings came from Git subprocesses. Prefer this setting until tested on a larger workspace. The four-slot trial changed only `LIMIT` and used the same procedure. The branch retains two slots.
+
+To run the paired check with a Cargo release build on macOS, use the following commands at the repository root. The benchmark prints per-load results. Exclude round zero when comparing medians.
+
+```sh
+cargo build --locked --release -p ide-vcs --example lite_git_log
+LITE_GIT_LOG_BENCH=1 pnpm exec vitest run --maxWorkers=1 --silent=false src/features/vcs/__tests__/logPowerSave.test.tsx -t 'generated Git'
+```
+
 ## Before merging
 
 - [ ] Use the same workspace, files and repository selection for each trial. Keep filename warmup enabled. Wait for startup and incoming checks to settle. Test opening tabs, ⌘0, ⌘9 and the combined sequence separately, with Power Save Mode on and off. Compare cold and warm log reads separately.
 - [ ] Capture `openidea --activity` before and after each trial within 15 minutes. Compare event IDs and dropped counts. Record peak CPU at one-second intervals, total CPU time, time to usable results, and resident memory. Include child processes. Verify identical changes, branches and log rows, an external edit, manual refresh and manual Fetch.
 - [ ] Trace the five scans from [refresh requests](../../src/features/vcs/store.ts) through [coalescing](../../crates/ide-host/src/ops/vcs.rs). If needed, add fixed trigger labels before coalescing and a count of log requests in flight. Keep reporting bounded and path-free.
-- [ ] If ⌘9 still spikes, test a small queue for branch, ref and history reads across all roots. Preserve ordering, pagination, cancellation, partial failures and selection. Evaluate this independently of the status patch before proposing either change upstream.
+- [ ] Check the effect of upstream [#10155](https://github.com/l0ng-ai/openidea/pull/10155) on repeated status scans after the upstream update. That change combines some scheduled and immediate refreshes. The cause of the five original scans remains open.
+- [ ] Evaluate status and log changes independently and together. Verify selection, paging and cancellation in the app before proposing either change upstream.
