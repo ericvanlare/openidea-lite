@@ -132,7 +132,7 @@ describe("Markdown split resizer", () => {
     expect(screen.getByRole("button", { name: "Preview Only" })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("shows Formatted Source alongside Live Preview in the Markdown layout toolbar", () => {
+  it("renders Markdown layout buttons from raw source to rendered preview with Live Preview after Editor and Preview", () => {
     render(
       <MarkdownEditor path={PATH} tabId="t-order">
         <div />
@@ -142,18 +142,17 @@ describe("Markdown split resizer", () => {
     const labels = within(toolbar)
       .getAllByRole("button")
       .map((btn) => btn.getAttribute("aria-label") ?? btn.getAttribute("title") ?? btn.textContent);
-    expect(labels).toEqual(["Editor Only", "Editor and Preview", "Formatted Source", "Live Preview", "Preview Only"]);
+    expect(labels).toEqual(["Editor Only", "Editor and Preview", "Live Preview", "Preview Only"]);
   });
 
-  it.each(["live", "formatted"] as const)("uses split for MDX when the last Markdown layout was %s", (fallback) => {
-    useMarkdownModes.setState({ byTab: {}, fallback });
+  it("hides Live Preview for MDX files and falls back to split preview even when default mode is live", () => {
+    useMarkdownModes.setState({ byTab: {}, fallback: "live" });
     render(
       <MarkdownEditor path="/p/docs/page.mdx" tabId="mdx-tab">
         <div data-testid="mdx-source" />
       </MarkdownEditor>,
     );
 
-    expect(screen.queryByRole("button", { name: "Formatted Source" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Live Preview" })).toBeNull();
     expect(screen.getByRole("separator", { name: "Resize Markdown preview" })).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Rich Markdown editor" })).toBeNull();

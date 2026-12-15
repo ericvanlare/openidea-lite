@@ -9,13 +9,11 @@ export function LayoutActions({
   mode,
   label,
   livePreview = false,
-  children,
 }: {
   tabId: string;
   mode: LayoutMode | MarkdownLayoutMode;
   label: string;
   livePreview?: boolean;
-  children?: React.ReactNode;
 }) {
   return (
     <div className={styles.layoutActions} role="toolbar" aria-label={label}>
@@ -37,7 +35,6 @@ export function LayoutActions({
         actionArg={tabId}
         pressed={mode === "split"}
       />
-      {children}
       {livePreview && (
         <IconButton
           icon="live-preview"
