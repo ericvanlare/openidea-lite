@@ -107,6 +107,7 @@ function richEditorSelectionOf(root: HTMLElement): { text: string; range: Range 
 
 export function MarkdownRichEditor({ path, filePath, tabId, draftView }: MarkdownRichEditorProps) {
   const shown = usePaneShown();
+  const showToolbar = useProject((s) => !s.settings?.lite || s.settings.lite.markdownFormattingToolbar === true);
   const highlightSelection = useEditorPrefs().codeEditing.highlightSelection;
   const setPreviewHighlight = usePreviewHighlights();
   const proseHostRef = useRef<HTMLDivElement>(null);
@@ -367,7 +368,7 @@ export function MarkdownRichEditor({ path, filePath, tabId, draftView }: Markdow
   return (
     <RichEditorHostContext.Provider value={hostContext}>
       <div className={styles.root} style={surfaceStyle} data-markdown-rich-editor="">
-        {editor && <RichToolbar editor={editor} readOnly={readOnly} />}
+        {editor && showToolbar && <RichToolbar editor={editor} readOnly={readOnly} />}
         <div className={styles.scroll} onClick={handleLinkClick}>
           <div ref={proseHostRef} className={styles.canvas}>
             <EditorContent editor={editor} />

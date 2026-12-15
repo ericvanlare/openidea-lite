@@ -12,7 +12,7 @@ pub use crate::remote_settings::*;
 pub use crate::web_server_settings::*;
 pub use crate::workflow_settings::*;
 
-/// Desktop permissions are read once, before any windows are opened.
+/// Lite settings are read once, before any windows are opened.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct LiteSettings {
@@ -22,6 +22,7 @@ pub struct LiteSettings {
     pub build_discovery: bool,
     pub dependency_discovery: bool,
     pub notifications: bool,
+    pub markdown_formatting_toolbar: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]

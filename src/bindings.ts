@@ -14621,7 +14621,7 @@ export type LinkTarget = "dir" | "file" |
 /**  Dangling, outside the repository (absolute or above its root), or a link loop. */
 "unresolved";
 
-/**  Desktop permissions are read once, before any windows are opened. */
+/**  Lite settings are read once, before any windows are opened. */
 export type LiteSettings = {
 	backgroundIndexing?: boolean,
 	languageServers?: boolean,
@@ -14629,6 +14629,7 @@ export type LiteSettings = {
 	buildDiscovery?: boolean,
 	dependencyDiscovery?: boolean,
 	notifications?: boolean,
+	markdownFormattingToolbar?: boolean,
 };
 
 /**  Settings › System Settings › Caches: where the local data lives. */

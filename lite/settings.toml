@@ -6,6 +6,7 @@ diagnostics = false
 buildDiscovery = false
 dependencyDiscovery = false
 notifications = false
+markdownFormattingToolbar = false
 
 [general]
 powerSaveMode = true

@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { Editor } from "@tiptap/react";
+import type { Settings } from "@/bindings";
 import { _addEditor, _removeEditor, type TextEditorHandle } from "@/editor/api";
 import { useProject } from "@/platform/project";
 import { imageUrl } from "../../previewImages";
@@ -75,6 +76,23 @@ afterEach(() => {
 });
 
 describe("MarkdownRichEditor (TipTap strictly-Markdown WYSIWYG)", () => {
+  it("hides the formatting bar in Lite unless enabled, keeping the same editor and source", () => {
+    useProject.setState({ settings: { lite: {} } as Settings });
+    const doc = "# Notes\n\n- [ ] Pack lunch\n";
+    const { view } = mountBackedEditor(doc);
+    const editor = screen.getByRole("textbox", { name: "Rich Markdown editor" });
+    const toolbar = () => screen.queryByRole("toolbar", { name: "Markdown formatting" });
+    expect(toolbar()).toBeNull();
+    for (const enabled of [true, false]) {
+      act(() => {
+        useProject.setState({ settings: { lite: { markdownFormattingToolbar: enabled } } as Settings });
+      });
+      expect(Boolean(toolbar())).toBe(enabled);
+      expect(screen.getByRole("textbox", { name: "Rich Markdown editor" })).toBe(editor);
+      expect(view.state.doc.toString()).toBe(doc);
+    }
+  });
+
   it("renders rich Markdown without exposing raw syntax tokens and omits non-Markdown toolbar controls", () => {
     const doc = "# Getting started\n\nSome **bold** and *italic* text.\n";
     const { view, rendered } = mountBackedEditor(doc);

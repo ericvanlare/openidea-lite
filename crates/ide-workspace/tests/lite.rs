@@ -14,14 +14,20 @@ fn lite_global_policy_is_stable_across_roots_and_saves() {
     assert!(defaults.general.power_save_mode && !defaults.editor.inlay.code_vision);
     assert_eq!(defaults.lite, Some(Default::default()));
     assert!(!store.file(SettingsScope::Project).unwrap().exists());
+    // A profile created before the toolbar setting was introduced.
+    store.set(SettingsScope::Global, "lite.markdownFormattingToolbar", json!(null)).unwrap();
+    assert!(!store.reload().lite.unwrap().markdown_formatting_toolbar);
+    store.set(SettingsScope::Global, "lite.markdownFormattingToolbar", json!(true)).unwrap();
     store.set(SettingsScope::Global, "lite.notifications", json!(true)).unwrap();
     initialize_global_locale(dir, || panic!("existing profile")).unwrap();
     let policy = store.reload().lite.unwrap();
     assert!(policy.notifications);
+    assert!(policy.markdown_formatting_toolbar);
     freeze_desktop_policy(dir);
     let file = store.file(SettingsScope::Project).unwrap();
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    std::fs::write(file, "[lite]\nbackgroundIndexing=true\nnotifications=false\n").unwrap();
+    std::fs::write(file, "[lite]\nbackgroundIndexing=true\nnotifications=false\nmarkdownFormattingToolbar=false\n")
+        .unwrap();
     assert!(store.set(SettingsScope::Project, "lite.diagnostics", json!(true)).is_err());
     assert_eq!(store.reload().lite, Some(policy));
     store.set(SettingsScope::Global, "lite.languageServers", json!(true)).unwrap();
