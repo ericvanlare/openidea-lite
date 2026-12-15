@@ -15,13 +15,16 @@ Instrument the actual work once at each boundary. Use fixed operation and trigge
 | Work                  | Known trigger or scope                                         | Count                                                          |
 | --------------------- | -------------------------------------------------------------- | -------------------------------------------------------------- |
 | Initial filename walk | Project open, after the startup delay                          | Files published                                                |
-| Index refresh         | Ignore rules or explicit rescan job                            | Files discovered by the walk                                   |
+| Index refresh         | Ignore rules or scope change                                   | Files discovered by the walk                                   |
+| Directory walk        | File watcher batch                                             | Files yielded across recursive walks                           |
 | Git status            | Full or path-scoped request, initiator unknown                 | Git repositories in scope for full, paths requested for scoped |
 | Git fetch             | Incoming check with the background flag or other fetch request | Repository requests, one per call                              |
 
-Use `ide-index`'s existing worker and scan results. In `ide-host`, time the Git part of `merged_status` after full-request coalescing and the fetch arms of `vcs_remote`. A failed or cancelled attempt still consumed time. Ending an interval means the call returned or unwound and makes no claim of success. A fetch request can skip remotes. The background flag distinguishes the periodic check. Other callers may also be automatic. Never infer a user action from timing alone.
+In `ide-index`, time the initial walk separately. At the worker's job dispatch, a scope change supersedes queued ignore rules. Record only the scan that actually ran. Return the existing discovered count through `full_scan` and preserve page release. A cancelled scan may leave its count unknown. Leave snapshot reconciliation and symbol-index startup alone. In a changed-path batch, start one interval lazily at the first recursive directory walk. End it after the changed-path loop, before individual file lookups. Sum the returned walk lengths, including overlapping results. This interval can include intervening metadata checks. Ordinary file saves create no directory-walk event.
 
-This first slice omits regular incremental edits, unrelated commands, UI stalls, individual projects, remote backends and subprocess CPU. Use the existing performance overlay and OS sampling alongside it. If a future spike falls outside coverage, add one measured boundary with a reproducer.
+In `ide-host`, time the Git part of `merged_status` after full-request coalescing and the fetch arms of `vcs_remote`. A failed or cancelled attempt still consumed time. Ending an interval means the call returned or unwound and makes no claim of success. A single requested path can cover a whole repository. Counts describe scope, and cannot tell how many filesystem calls were made. A fetch request can skip remotes. The background flag distinguishes the periodic check. Other callers may also be automatic. Never infer a user action from timing alone.
+
+This first slice omits regular incremental edits, Git root discovery, remote checks without fetching, unrelated commands, UI stalls, individual projects, remote backends and subprocess CPU. Use the existing performance overlay and OS sampling alongside it. If a future spike falls outside coverage, add one measured boundary with a reproducer.
 
 ## Retention, cost and privacy
 
@@ -35,11 +38,11 @@ Only fixed enums, numbers, booleans and nulls enter the recorder. Exclude paths,
 
 ## Transport and compatibility
 
-Reuse the existing owner-only macOS CLI socket and message limit. Accept the standalone flag only. Give the snapshot request a distinct wire version with an explicit activity marker, no targets and no diff flag. Older listeners must reject it before their empty-target handler can focus the app. Preserve version 1 opens and diffs. Respond on the socket thread before any main-thread dispatch. Never launch the GUI, change focus or open a folder to read a snapshot. A missing or incompatible listener must give an actionable error and a nonzero exit.
+Reuse the existing owner-only macOS CLI socket and message limit. Dispatch the launcher's `--cli` mode before scanning for scheduler and MCP flags. Preserve direct service entry points. Accept `--activity` only by itself in launcher mode. Reject mixed options in either order before any side effects, including help or version shortcuts. Respect the end-of-options marker for literal paths. Give the snapshot request a distinct wire version with an explicit activity marker, no targets and no diff flag. Older listeners must reject it before their empty-target handler can focus the app. Preserve version 1 opens and diffs. Respond on the socket thread before any main-thread dispatch. Never launch the GUI, change focus or open a folder to read a snapshot. A missing or incompatible listener must give an actionable error and a nonzero exit.
 
 ## Acceptance and rollback
 
 - Use deterministic tests for expiry, overflow, active work, overlapping CPU deltas, unavailable counters, early returns and the maximum serialized reply under the existing 1 MiB cap.
-- Check the CLI on a temporary socket. Cover normal opens and diffs, malformed combinations, an old listener and an absent listener. Verify that snapshots contain no sentinel path or content.
-- Exercise a generated project and local Git fixtures. Confirm warmup and ignore-rule counts, coalesced status and fetch classification. Verify that the recording does not change results. Compare enabled and disabled overhead and check that an idle recorder does no work.
+- Check the CLI on a temporary socket. Cover normal opens and diffs, literal paths, mixed scheduler and MCP flags in both orders, malformed requests, an old listener and an absent listener. Verify that snapshots contain no sentinel path or content.
+- Exercise a generated project and local Git fixtures. Confirm warmup and ignore-rule counts, one rescan after combining a scope change with ignore rules, directory walks versus file edits, coalesced status and fetch classification. Verify that the recording does not change results. Compare enabled and disabled costs with repeated runs of the same local fixture and check that an idle recorder does no work.
 - Keep the change separable from policy changes. Removing the desktop enable call disables collection. Revert the observability patch to remove the command and hooks. No migration is needed.
