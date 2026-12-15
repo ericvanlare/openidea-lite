@@ -67,6 +67,85 @@ fn assert_filename_only(idx: &ProjectIndex, path: &str) {
 }
 
 #[test]
+fn lite_names_share_a_cold_pass_and_never_read_sources() {
+    for cancel in [false, true] {
+        let f = Fixture::new(&[
+            ("src/App.rs", "fn main() {}"),
+            (".gitignore", "*.local.ts\n"),
+            ("dev.local.ts", "ignored"),
+            ("vendor/Skip.rs", ""),
+            ("src/Old.rs", ""),
+        ]);
+        let (started, scan) = std::sync::mpsc::sync_channel(1);
+        let (release, gate) = std::sync::mpsc::sync_channel(1);
+        let gate = Mutex::new(Some(gate));
+        let sink: SharedSink = Arc::new(move |event| {
+            if let IdeEvent::IndexState { scan: Some(_), .. } = event
+                && let Some(gate) = gate.lock().take()
+            {
+                started.send(()).unwrap();
+                gate.recv_timeout(WAIT).unwrap();
+            }
+        });
+        let idx = ProjectIndex::on_demand(
+            &f.root,
+            Vec::new(),
+            vec![],
+            Arc::new(LanguageRegistry::load(None).unwrap()),
+            Arc::new(Syntax::new()),
+            sink,
+        )
+        .unwrap();
+        assert!(idx.set_scope(Vec::new(), vec!["**/vendor".into()]));
+        let before = f.write("Before.rs", "fn before() {}");
+        idx.update(std::slice::from_ref(&before), &[]);
+        idx.mark_recent(&before);
+        assert!(idx.wait_idle(WAIT));
+        assert!(!idx.status().indexing && idx.shared.store.is_none());
+        assert!(files(&idx, "Before").is_empty() && idx.status().files == 0);
+        let request = || {
+            let idx = idx.clone();
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || tx.send(idx.prepare_file_search()).unwrap());
+            rx
+        };
+        let one = request();
+        scan.recv_timeout(WAIT).unwrap();
+        let two = request();
+        let old = f.root.join("src/Old.rs");
+        let new = f.root.join("src/New.rs");
+        std::fs::rename(&old, &new).unwrap();
+        idx.update(std::slice::from_ref(&new), &[old]);
+        if cancel {
+            idx.cancel_file_search();
+            assert!(one.recv_timeout(WAIT).unwrap().is_err());
+            assert!(two.recv_timeout(WAIT).unwrap().is_err());
+            release.send(()).unwrap();
+            continue;
+        }
+        release.send(()).unwrap();
+        one.recv_timeout(WAIT).unwrap().unwrap();
+        two.recv_timeout(WAIT).unwrap().unwrap();
+        assert!(idx.wait_idle(WAIT));
+        assert_eq!(idx.recent_files(), vec![before]);
+        assert!(files(&idx, "Skip").is_empty() && files(&idx, "Old").is_empty());
+        assert_eq!(files(&idx, "New"), ["src/New.rs"]);
+        assert_eq!(idx.find_dirs("src", 10).len(), 1);
+        assert_filename_only(&idx, "dev.local.ts");
+        let extra = f.write("src/After.rs", "fn after() {}");
+        std::fs::remove_file(&new).unwrap();
+        idx.update(&[extra], &[new]);
+        assert!(idx.wait_idle(WAIT));
+        assert!(files(&idx, "New").is_empty());
+        assert_eq!(files(&idx, "After"), ["src/After.rs"]);
+        assert_eq!(idx.status().symbols, 0);
+        assert_eq!(idx.shared.parsed.load(Ordering::Relaxed), 0);
+        let upstream = f.open();
+        assert_eq!(files(&idx, "App.rs"), files(&upstream, "App.rs"));
+    }
+}
+
+#[test]
 fn exact_file_names_keep_all_source_candidates() {
     let f = Fixture::new(&[
         ("src/OtherOrders.kt", "package other"),

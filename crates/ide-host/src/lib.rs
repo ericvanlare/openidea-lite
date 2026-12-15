@@ -617,6 +617,7 @@ impl Host {
             *carried = project.documents.untitled_buffers();
         }
         project.closed.cancel();
+        project.index.cancel_file_search();
         if let Some(plugins) = self.plugin_host() {
             if self.windows_for_root(&project.root).is_empty() {
                 plugins.project_closed(&project.root, window);
@@ -939,6 +940,7 @@ impl Host {
         let projects = unique(self.projects.write().drain().map(|(_, p)| p));
         for project in &projects {
             project.closed.cancel();
+            project.index.cancel_file_search();
             project.files_events_active.store(false, std::sync::atomic::Ordering::Release);
             project.flutter.kill();
             project.devtools.kill();

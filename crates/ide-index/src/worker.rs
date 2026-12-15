@@ -82,8 +82,17 @@ pub(crate) enum Job {
     Reparse(std::sync::Arc<LanguageRegistry>),
 }
 
+#[derive(Default, PartialEq)]
+enum Names {
+    Dormant,
+    Building,
+    #[default]
+    Ready,
+}
+
 #[derive(Default)]
 struct Queue {
+    names: Names,
     jobs: VecDeque<Job>,
     busy: bool,
     started: bool,
@@ -98,6 +107,7 @@ pub(crate) struct Shared {
     /// Most recent first.
     pub recent: Mutex<Vec<PathBuf>>,
     pub store: Option<Store>,
+    pub names_only: bool,
     pub indexing: AtomicBool,
     pub cancelled: AtomicBool,
     /// Non-cached content reads, including binary/unsupported files; used by tests.
@@ -133,6 +143,7 @@ impl Shared {
             data: RwLock::default(),
             recent: Mutex::default(),
             store,
+            names_only: false,
             indexing: AtomicBool::new(true),
             cancelled: AtomicBool::new(false),
             parsed: Default::default(),
@@ -155,8 +166,37 @@ impl Shared {
         *self.filter.write() = std::sync::Arc::new(filter);
     }
 
+    pub(crate) fn defer_names(&mut self) {
+        self.names_only = true;
+        self.indexing.store(false, Ordering::SeqCst);
+        self.queue.get_mut().names = Names::Dormant;
+    }
+
+    pub(crate) fn prepare_file_search(&self) -> ide_core::IdeResult<()> {
+        if !self.names_only {
+            return Ok(());
+        }
+        let mut q = self.queue.lock();
+        while !self.is_cancelled() {
+            match q.names {
+                Names::Dormant => {
+                    q.names = Names::Building;
+                    q.jobs.push_back(Job::Rescan);
+                    self.wake.notify_one();
+                }
+                Names::Building => self.idle.wait(&mut q),
+                Names::Ready => return Ok(()),
+            }
+        }
+        Err(ide_core::IdeError::cancelled())
+    }
+
     pub(crate) fn enqueue(&self, job: Job) {
-        self.queue.lock().jobs.push_back(job);
+        let mut q = self.queue.lock();
+        if q.names == Names::Dormant {
+            return;
+        }
+        q.jobs.push_back(job);
         self.wake.notify_one();
     }
 
@@ -876,7 +916,7 @@ impl Shared {
             return None;
         }
         let (rel, stored) = filter.relative(&f.path)?;
-        let key = stored.then(|| rel.to_string());
+        let key = (stored && !self.names_only).then(|| rel.to_string());
         let outcome = match self.extract(f, prev_hash) {
             Extracted::Unchanged => ParsedOutcome::Unchanged { mtime: f.mtime, size: f.size, ignored: f.ignored },
             Extracted::New(rec, extraction) => {
@@ -1054,6 +1094,9 @@ impl Shared {
         if f.ignored {
             return Extracted::New(rec, Extraction::Ignored);
         }
+        if self.names_only {
+            return Extracted::New(rec, Extraction::Unsupported);
+        }
         if f.size > MAX_SYMBOL_FILE {
             return Extracted::New(rec, Extraction::Oversized);
         }
@@ -1146,7 +1189,7 @@ impl Shared {
                 Job::Reparse(before) => reparse.push(before),
             }
         }
-        {
+        if self.store.is_some() {
             let mut pending = self.pending_dirs.lock();
             for path in changed.iter().chain(removed.iter()) {
                 let dir = if path.is_dir() {
@@ -1179,6 +1222,11 @@ impl Shared {
         if rescan {
             // The scan also picks up whatever `changed` / `removed` reported.
             self.full_scan(None, SystemTime::now());
+            let mut q = self.queue.lock();
+            if q.names == Names::Building {
+                q.names = Names::Ready;
+                self.idle.notify_all();
+            }
             changed.clear();
             removed.clear();
         }

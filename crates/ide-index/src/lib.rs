@@ -158,6 +158,32 @@ impl ProjectIndex {
         Self::start(shared, root, true)
     }
 
+    /// Retain normal scope and ranking, but only walk filenames when requested.
+    pub fn on_demand(
+        root: &Path,
+        content_roots: impl Into<IndexRoots>,
+        excludes: Vec<String>,
+        languages: Arc<LanguageRegistry>,
+        syntax: Arc<Syntax>,
+        sink: SharedSink,
+    ) -> IdeResult<Arc<Self>> {
+        let root = dunce::canonicalize(root).unwrap_or_else(|_| root.to_owned());
+        let filter = filter::PathFilter::new(&root, &content_roots.into(), &excludes);
+        let mut shared = Shared::new(filter, languages, syntax, sink, None);
+        shared.defer_names();
+        Self::start(Arc::new(shared), root, false)
+    }
+
+    pub fn prepare_file_search(&self) -> IdeResult<()> {
+        self.shared.prepare_file_search()
+    }
+
+    pub fn cancel_file_search(&self) {
+        if self.shared.names_only {
+            self.shared.cancel();
+        }
+    }
+
     /// An index that never scans or persists anything (a window editing loose
     /// files): queries answer empty, recent files are kept in memory only.
     pub fn unindexed(
