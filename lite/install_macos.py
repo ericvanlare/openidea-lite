@@ -74,7 +74,8 @@ def stage(directory):
         if OUTPUT.exists():
             shutil.move(OUTPUT, staged)
         if LSREGISTER.exists():
-            subprocess.run([LSREGISTER, "-u", OUTPUT], check=False)
+            # A fresh build usually moves before Spotlight ever registers it.
+            subprocess.run([LSREGISTER, "-u", OUTPUT], capture_output=True, check=False)
     check_bundle(staged)
     subprocess.run(["codesign", "--force", "--sign", "-", staged], check=True)
     subprocess.run(["codesign", "--verify", "--deep", "--strict", staged], check=True)
