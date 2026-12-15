@@ -16,7 +16,9 @@ Use Python 3.11+, the [upstream prerequisites](docs/en/contribute/setup.mdx) and
 ./lite/install_macos.py
 ```
 
-The [installer](lite/install_macos.py) runs focused tests and builds the current checkout with locked dependencies. It moves the bundle out of the build folder so Alfred finds just `~/Applications/OpenIDEA Lite.app`. It signs the local build ad hoc, verifies the signature and runs the bundled launcher before atomically replacing the installed app. If you open Lite during the build, the installer stops before replacing it. Quit Lite and rerun the command.
+The [installer](lite/install_macos.py) runs focused tests and builds the current checkout with locked dependencies. Local builds default to two Cargo jobs, optimization level 1, 16 codegen units and no link-time optimization. You can override these with `CARGO_BUILD_JOBS` and `CARGO_PROFILE_RELEASE_*`.
+
+The installer moves the bundle out of the build folder so Alfred finds just `~/Applications/OpenIDEA Lite.app`. It signs the local build ad hoc, verifies the signature and runs the bundled launcher before atomically replacing the installed app. If you open Lite during the build, the installer stops before replacing it. Quit Lite and rerun the command.
 
 Your profile and shell commands stay in place. To check the installed revision, run `"$HOME/Applications/OpenIDEA Lite.app/Contents/Resources/bin/openidea" --version`. The upstream download links and dogfood install scripts below are for upstream OpenIDEA.
 

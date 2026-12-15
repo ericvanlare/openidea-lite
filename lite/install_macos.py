@@ -41,6 +41,11 @@ def check_destination(app):
 def build():
     tools = tomllib.loads((ROOT / "mise.toml").read_text())["tools"]
     env = dict(os.environ, CARGO_TARGET_DIR=str(ROOT / "target"), RUSTUP_TOOLCHAIN=tools["rust"]["version"])
+    # Keep local rebuilds responsive without changing upstream's distribution profile.
+    env.setdefault("CARGO_BUILD_JOBS", "2")
+    env.setdefault("CARGO_PROFILE_RELEASE_OPT_LEVEL", "1")
+    env.setdefault("CARGO_PROFILE_RELEASE_LTO", "false")
+    env.setdefault("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "16")
     local_bin = ROOT / "target/lite-tools/node_modules/.bin"
     if (local_bin / "pnpm").exists():
         env["PATH"] = f"{local_bin}:{env['PATH']}"
