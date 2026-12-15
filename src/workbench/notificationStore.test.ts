@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useProject } from "@/platform/project";
+import type { Settings } from "@/bindings";
 import { notify, useNotifications } from "./notificationStore";
 
 const { showSystemNotification } = vi.hoisted(() => ({
@@ -18,6 +20,29 @@ beforeEach(() => {
 afterEach(() => {
   vi.runAllTimers();
   vi.useRealTimers();
+});
+
+describe("Lite notification delivery", () => {
+  afterEach(() => {
+    useProject.setState({ settings: null });
+    useNotifications.setState({ items: [] });
+  });
+
+  it("keeps unmarked failures without delivery and preserves command responses", () => {
+    useProject.setState({
+      settings: {
+        lite: { notifications: false },
+        notifications: { groups: { system: { display: "none", log: false } } },
+      } as Settings,
+    });
+    notify({ level: "error", title: "Command failed" });
+    expect(useNotifications.getState().items[0]).toMatchObject({ logged: true, read: true, balloon: false });
+    expect(showSystemNotification).not.toHaveBeenCalled();
+    notify({ level: "warning", title: "External edit", key: "disk-conflict:/src/app.ts" });
+    expect(useNotifications.getState().items[0]).toMatchObject({ balloon: true, read: false });
+    notify({ level: "info", title: "Saved", userInitiated: true });
+    expect(useNotifications.getState().items[0]).toMatchObject({ balloon: true });
+  });
 });
 
 describe("system toast coalescing", () => {

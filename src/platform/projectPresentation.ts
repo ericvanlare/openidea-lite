@@ -58,7 +58,8 @@ let generation = 0;
 let dispose: (() => void) | undefined;
 async function load() {
   const gen = ++generation;
-  if (!useProject.getState().project || !isTauri()) {
+  const { project, settings } = useProject.getState();
+  if (!project || settings?.lite?.buildDiscovery === false || !isTauri()) {
     useBuildPresentation.setState(EMPTY);
     return;
   }

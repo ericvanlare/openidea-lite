@@ -27,6 +27,7 @@ let dispose: (() => void) | undefined;
 let users = 0;
 
 function enqueue(path: string) {
+  if (useProject.getState().settings?.lite?.backgroundIndexing === false) return;
   if (!JVM.test(path) || cache.getState().entries.has(path) || !isTauri()) return;
   pending.set(path, versions.get(path) ?? 0);
   if (!running && !timer)

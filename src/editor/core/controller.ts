@@ -389,7 +389,7 @@ export class EditorController implements SlotHost {
       backend,
       {
         settings: () => useProject.getState().settings ?? useProject.getState().project?.settings,
-        notify: (n) => notifications().notify(n),
+        notify: (n) => notifications().notify({ ...n, userInitiated: n.level === "error" }),
         saveAs: (model) => this.saveUntitled(model),
       },
       scheduler,
@@ -1454,6 +1454,7 @@ export class EditorController implements SlotHost {
     } catch (e) {
       notifications().notify({
         level: "error",
+        userInitiated: true,
         title: "Cannot save file",
         body: e instanceof Error ? e.message : String(e),
       });
@@ -1858,6 +1859,7 @@ export class EditorController implements SlotHost {
   private documentError(error: unknown) {
     notifications().notify({
       level: "error",
+      userInitiated: true,
       title: t("app.unsaved.saveFailed"),
       body: error instanceof Error ? error.message : String(error),
     });
@@ -2164,6 +2166,7 @@ export class EditorController implements SlotHost {
             this.manager.backend.reloadDiscarding(doc).catch((e: unknown) =>
               notifications().notify({
                 level: "error",
+                userInitiated: true,
                 title: tx("Cannot reload from disk"),
                 body: e instanceof Error ? e.message : String(e),
               }),
@@ -2182,6 +2185,7 @@ export class EditorController implements SlotHost {
       if (meta.dirty) {
         notifications().notify({
           level: "warning",
+          userInitiated: true,
           title: `${path.slice(path.lastIndexOf("/") + 1)} has unsaved changes`,
           body: "Save or roll back the changes before reloading it from disk.",
         });
@@ -2194,6 +2198,7 @@ export class EditorController implements SlotHost {
       } catch (e) {
         notifications().notify({
           level: "error",
+          userInitiated: true,
           title: "Cannot reload from disk",
           body: e instanceof Error ? e.message : String(e),
         });

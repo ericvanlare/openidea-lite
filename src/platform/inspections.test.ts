@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { Diagnostic } from "@/bindings";
+import type { Diagnostic, Settings } from "@/bindings";
 import {
   activeProfileId,
   applyProfile,
@@ -30,6 +30,14 @@ const diag = (code: string | null, severity: Diagnostic["severity"] = "warning",
 
 describe("inspection profiles", () => {
   afterEach(() => useProject.setState({ project: null, settings: null }));
+
+  it("respects Lite diagnostics even when the inspection is enabled", () => {
+    const error = diag("E1", "error", "ruff");
+    for (const diagnostics of [false, true]) {
+      useProject.setState({ settings: { lite: { diagnostics } } as Settings });
+      expect(applyProfile({}, "ruff", [error])).toEqual(diagnostics ? [error] : []);
+    }
+  });
 
   it("validates leniently", () => {
     expect(

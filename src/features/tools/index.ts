@@ -6,6 +6,7 @@
  * `tools.promptInstall` (arg: `{ name, sticky?, formatter?, refactoring?: label }`),
  * `java.downloadJdk` (arg: `DownloadJdkArgs`).
  */
+import { useProject } from "@/platform/project";
 import { executeAction, registerActions } from "@/platform/actions";
 import { installExpiredServerPrompts } from "./expired";
 import { installJdkPrompts, registerJdkActions } from "./jdk";
@@ -102,7 +103,7 @@ export function activate(): () => void {
     installServerReadyExpiry(),
     installServerWarningPrompts(),
     installCssModulesHint(),
-    installXcodeBspHint(),
+    ...(useProject.getState().settings?.lite?.buildDiscovery === false ? [] : [installXcodeBspHint()]),
     installStyledTemplatesHint(),
     installExpiredServerPrompts(),
     registerJdkActions(),

@@ -78,8 +78,9 @@ export function activate(): () => void {
   const disposers = [
     trackRuntimeSettings({ probeSystemHotkeys: true }),
     trackIconThemePages(),
-    activatePythonStatus(),
-    activatePhpStatus(),
+    ...(useProject.getState().settings?.lite?.dependencyDiscovery === false
+      ? []
+      : [activatePythonStatus(), activatePhpStatus()]),
     unloadBuiltinPages,
     registerOverlay({ id: "settings.dialog", component: LazySettingsDialog }),
     registerOverlay({ id: "settings.projectStructure", component: LazyProjectStructureDialog }),

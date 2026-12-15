@@ -712,12 +712,11 @@ export function activate(): () => void {
     syncCMakeBuildMenu(),
     registerCocoaPodsActions(),
     registerRunTabActions(),
-    registerComposerInstall(),
-    registerNpmInstall(),
-    registerInstallDependencies(),
+    ...(useProject.getState().settings?.lite?.dependencyDiscovery === false
+      ? []
+      : [registerComposerInstall(), registerNpmInstall(), registerInstallDependencies(), registerPubspecCommands()]),
     syncClangdDatabase(),
     registerXcodeFiles(),
-    registerPubspecCommands(),
     registerOverlay({ id: "run.chooser", component: ConfigChooserOverlay }),
     registerOverlay({
       id: "run.editConfigs",

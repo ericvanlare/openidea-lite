@@ -511,6 +511,7 @@ export function applyProfile<D extends Diagnostic>(
   producer: string,
   items: readonly D[],
 ): readonly D[] {
+  if (useProject.getState().settings?.lite?.diagnostics === false) return [];
   const base = producerInspectionId(producer);
   const own = profile[base];
   if (!(own?.enabled ?? enabledByDefault(base))) return [];

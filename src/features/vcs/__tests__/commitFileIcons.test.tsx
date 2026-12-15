@@ -107,6 +107,16 @@ describe("Commit changes tree file icons", () => {
     cleanup();
   });
 
+  it("uses Lite filename icons without asking for a build model or source text", async () => {
+    useProject.setState({ settings: { lite: { backgroundIndexing: false, buildDiscovery: false } } as never });
+    useVcs.setState({ status: [statusFile("src/main/java/Quiet.java")] });
+    render(<ChangesTree mode="commit" />);
+    expect(iconOf("Quiet.java")).toBe("icon-file-java");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mocks.buildModel).not.toHaveBeenCalled();
+    expect(mocks.presentations).not.toHaveBeenCalled();
+  });
+
   it("shows Project-tree declaration and Spring icons in Commit and skips deleted files", async () => {
     useVcs.setState({
       status: [

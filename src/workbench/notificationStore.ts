@@ -179,11 +179,15 @@ export function notify(n: Parameters<NotificationService["notify"]>[0]): number 
   const id = ++seq;
   const group = groupOf(n);
   const prefs = notificationPrefs(group);
-  // The answer to a command the user ran is not a notification they opted out of.
-  const balloon = n.userInitiated === true || (prefs.balloons && prefs.display !== "none");
+  // External edits to a dirty buffer always need a decision before saving.
+  const important = n.userInitiated === true || n.key?.startsWith("disk-conflict:") === true;
+  const quiet = !important && useProject.getState().settings?.lite?.notifications === false;
+  const balloon = important || (!quiet && prefs.balloons && prefs.display !== "none");
+  // Some commands omit userInitiated, so retain their failures in history.
+  const logged = quiet || prefs.log;
   const sticky = prefs.display === "sticky" || (n.sticky ?? BALLOON_TIMEOUT[n.level] === null);
   // Neither shown nor listed: dropped, as IDEA's "No popup" + no log.
-  if (!balloon && !prefs.log) return id;
+  if (!balloon && !logged) return id;
   const item: IdeNotification = {
     id,
     key: n.key,
@@ -193,12 +197,12 @@ export function notify(n: Parameters<NotificationService["notify"]>[0]): number 
     actions: n.actions,
     verbatim: n.verbatim,
     time: Date.now(),
-    read: false,
+    read: quiet,
     balloon,
     sticky,
     suppressGroupAction: n.suppressGroupAction,
     group,
-    logged: prefs.log,
+    logged,
   };
   useNotifications.setState((s) => {
     const rest = n.key ? s.items.filter((x) => x.key !== n.key) : s.items;

@@ -1,6 +1,7 @@
 import { allActions, isActionEnabled } from "@/platform/actions";
 import type { ContextKeys } from "@/platform/context";
 import { call, commands, nextRequestId, type LanguageInfo } from "@/platform/ipc";
+import { useProject } from "@/platform/project";
 import { inFileSet } from "@/platform/projectRoots";
 import { searchCategories, searchEndpoints, searchableSettings, useProjectViewRoots } from "@/workbench/contributions";
 import { projectRoot } from "../common/open";
@@ -12,9 +13,10 @@ import { recentActions } from "./store";
 /** Backend-backed sources; action enablement is judged against `ctx` (captured on open). */
 export function ipcDeps(ctx: ContextKeys): SeDeps {
   let outside: Promise<OutsideFile[]> | null = null;
+  const onDemand = useProject.getState().settings?.lite?.backgroundIndexing === false;
   return {
-    findFiles: (q, limit) => call(commands.findFiles(q, limit)),
-    findDirs: (q, limit) => call(commands.findDirs(q, limit)),
+    findFiles: (q, limit) => call(onDemand ? commands.searchFileNames(q, limit, false) : commands.findFiles(q, limit)),
+    findDirs: (q, limit) => call(onDemand ? commands.searchFileNames(q, limit, true) : commands.findDirs(q, limit)),
     // Listed once per popup: scratch files are few and change only through the IDE.
     outsideFiles: () => (outside ??= listScratchFiles()),
     findSymbols: (q, filter, limit) => call(commands.findSymbols(q, filter, limit)),
