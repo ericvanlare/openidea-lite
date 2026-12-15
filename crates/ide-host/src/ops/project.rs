@@ -55,6 +55,7 @@ fn own_name(root: &Path) -> Option<String> {
 
 pub fn info(project: &Project) -> ProjectInfo {
     let settings = project.settings.effective();
+    let build_discovery = settings.lite.is_none_or(|p| p.build_discovery);
     let custom = settings.general.project_name.trim();
     let primary = if custom.is_empty() {
         project.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
@@ -73,8 +74,8 @@ pub fn info(project: &Project) -> ProjectInfo {
         settings,
         root: project.root.clone().into(),
         workspace,
-        unity: ide_workspace::unity::detect(&project.root),
-        unreal: ide_workspace::unreal::detect(&project.root),
+        unity: build_discovery.then(|| ide_workspace::unity::detect(&project.root)).flatten(),
+        unreal: build_discovery.then(|| ide_workspace::unreal::detect(&project.root)).flatten(),
         carried_untitled: None,
     }
 }
@@ -227,6 +228,7 @@ pub struct WorkspaceMember {
 #[command(trust = always, desktop_body = spawn)]
 pub fn project_workspace_members(host: &Host, window: &str) -> IdeResult<Vec<WorkspaceMember>> {
     let project = host.project(window)?;
+    let build_discovery = project.settings.read_effective(|s| s.lite.is_none_or(|p| p.build_discovery));
     Ok(project
         .attached_roots()
         .into_iter()
@@ -236,7 +238,7 @@ pub fn project_workspace_members(host: &Host, window: &str) -> IdeResult<Vec<Wor
             WorkspaceMember {
                 name: (!name.is_empty()).then(|| name.to_owned()),
                 structure: settings.project_structure,
-                detected: ide_workspace::roots::detect(&root),
+                detected: if build_discovery { ide_workspace::roots::detect(&root) } else { Vec::new() },
                 root: root.into(),
             }
         })

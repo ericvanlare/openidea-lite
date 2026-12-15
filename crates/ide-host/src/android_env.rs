@@ -112,6 +112,9 @@ pub fn project_closed(project: &Project) {
 /// Applies the project's Android SDK to its environment, or clears it; returns whether it changed.
 /// Whether the project is an Android one is what its last successful Gradle sync says.
 pub fn apply(project: &Project) -> bool {
+    if project.settings.read_effective(|s| s.lite.is_some_and(|p| !p.build_discovery)) {
+        return false;
+    }
     apply_with(project, true)
 }
 

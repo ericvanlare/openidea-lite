@@ -320,7 +320,11 @@ impl Host {
         let settings = SettingsStore::load(&self.config_dir, Some(&root));
         // Builds may have changed while no watcher was looking.
         ide_build::gradle::forget_build_dirs(&root);
-        let detected_roots = Arc::new(RwLock::new(ide_workspace::roots::detect(&root)));
+        let lite = settings.read_effective(|s| s.lite);
+        let build_discovery = lite.is_none_or(|p| p.build_discovery);
+        let language_servers = lite.is_none_or(|p| p.language_servers);
+        let diagnostics = lite.is_none_or(|p| p.diagnostics);
+        let detected_roots = Arc::new(RwLock::new(detect_roots(&root, &settings.effective())));
         let member_excludes: MemberExcludes = Arc::new(RwLock::new(member_excludes(&settings, &root)));
         let initial_member_trust: BTreeMap<PathBuf, bool> = ide_workspace::workspace::Workspace::load(&root)
             .ok()
@@ -368,33 +372,40 @@ impl Host {
             })?;
         }
         let project_key = project_key(&root);
-        let index = ProjectIndex::open(
-            &root,
-            &self.local_data_dir.join("index").join(&project_key),
-            index_roots(&root, extra_roots.clone(), &settings.effective(), &member_excludes.read()),
-            excludes.clone(),
-            languages.clone(),
-            self.syntax(),
-            sink.clone(),
-        )?;
+        let scope = index_roots(&root, extra_roots.clone(), &settings.effective(), &member_excludes.read());
+        let index = if lite.is_some_and(|p| !p.background_indexing) {
+            ProjectIndex::on_demand(&root, scope, excludes.clone(), languages.clone(), self.syntax(), sink.clone())
+        } else {
+            ProjectIndex::open(
+                &root,
+                &self.local_data_dir.join("index").join(&project_key),
+                scope,
+                excludes.clone(),
+                languages.clone(),
+                self.syntax(),
+                sink.clone(),
+            )
+        }?;
         mark("index");
         let lsp = LspManager::new(root.clone(), languages.clone(), sink.clone());
         lsp.set_java_build_coordinator(self.java_build_coordinator.clone());
         crate::plugins::injections::configure_lsp(&lsp);
-        lsp.set_execution_allowed(trusted.load(Ordering::Acquire));
+        lsp.set_execution_allowed(language_servers && trusted.load(Ordering::Acquire));
         lsp.set_content_roots(language_server_roots(&root, extra_roots.clone()));
-        lsp.set_jdtls_import_roots(ide_build::maven_external_roots(
-            &root,
-            &build_cache,
-            &settings.effective().languages.java.maven,
-            trusted.load(Ordering::Acquire),
-        ));
-        lsp.set_linked_build_roots(ide_build::maven::internal_pom_dirs(
-            &root,
-            &settings.effective().languages.java.maven.linked_projects,
-        ));
-        lsp.set_java_workspace_projects(workspace_projects(&root));
-        lsp.set_java_source_attachments(crate::ops::lsp::load_java_source_attachments(&build_cache));
+        if build_discovery {
+            lsp.set_jdtls_import_roots(ide_build::maven_external_roots(
+                &root,
+                &build_cache,
+                &settings.effective().languages.java.maven,
+                trusted.load(Ordering::Acquire),
+            ));
+            lsp.set_linked_build_roots(ide_build::maven::internal_pom_dirs(
+                &root,
+                &settings.effective().languages.java.maven.linked_projects,
+            ));
+            lsp.set_java_workspace_projects(workspace_projects(&root));
+            lsp.set_java_source_attachments(crate::ops::lsp::load_java_source_attachments(&build_cache));
+        }
         let settings = Arc::new(settings);
         {
             let settings = settings.clone();
@@ -582,7 +593,7 @@ impl Host {
                     } else {
                         let members = member_excludes.read().clone();
                         let own = root_globs(&settings.effective(), &members, root).unwrap_or_else(|| {
-                            exclude_globs(root, &effective, &ide_workspace::roots::detect(root), &BTreeMap::new())
+                            exclude_globs(root, &effective, &detect_roots(root, &effective), &BTreeMap::new())
                         });
                         (root, own)
                     };
@@ -611,7 +622,7 @@ impl Host {
                     let detected = if root == window_root {
                         detected_roots.read().clone()
                     } else {
-                        ide_workspace::roots::detect(root)
+                        detect_roots(root, &effective)
                     };
                     for folder in linked_roots(root, &effective, &detected).roots {
                         if folder.is_detected_worktree()
@@ -666,6 +677,9 @@ impl Host {
             let settings = settings.clone();
             let data_dir = self.local_data_dir.clone();
             lsp.set_servers_hook(Box::new(move |language, defined| {
+                if !language_servers {
+                    return Vec::new();
+                }
                 let mut servers = ide_sdk::apply::language_servers(language.as_str(), defined, &settings.effective());
                 if language.as_str() == "css" && ide_tools::managed_npm_plugin(&data_dir, "css-modules-kit").is_none() {
                     ide_sdk::apply::drop_css_modules_route(&mut servers);
@@ -717,29 +731,43 @@ impl Host {
         let unity_editor = UnityEditor::new(root.clone(), sink.clone(), trusted.clone(), closed.clone());
         documents.add_observer(Arc::new(UnityObserver { editor: unity_editor.clone(), settings: settings.clone() }));
 
-        let kotlin_bridge = crate::kotlin_bridge::KotlinBridge::new(
-            root.clone(),
-            build_cache.clone(),
-            &self.local_data_dir,
-            settings.clone(),
-            lsp.clone(),
-            sink.clone(),
-            trusted.clone(),
-        );
-        documents.add_observer(kotlin_bridge.clone());
-        let phpstan = crate::phpstan::Phpstan::new(
-            root.clone(),
-            self.config_dir.clone(),
-            self.data_dir.clone(),
-            settings.clone(),
-            sink.clone(),
-            trusted.clone(),
-        );
-        documents.add_observer(phpstan.clone());
-        let swiftlint = crate::swiftlint::SwiftLint::new(root.clone(), settings.clone(), sink.clone(), trusted.clone());
-        documents.add_observer(swiftlint.clone());
-        let tsc_watch = crate::tsc_watch::TscWatch::new(root.clone(), settings.clone(), sink.clone(), trusted.clone());
-        documents.add_observer(tsc_watch.clone());
+        let kotlin_bridge = (build_discovery && diagnostics).then(|| {
+            let observer = crate::kotlin_bridge::KotlinBridge::new(
+                root.clone(),
+                build_cache.clone(),
+                &self.local_data_dir,
+                settings.clone(),
+                lsp.clone(),
+                sink.clone(),
+                trusted.clone(),
+            );
+            documents.add_observer(observer.clone());
+            observer
+        });
+        let phpstan = diagnostics.then(|| {
+            let observer = crate::phpstan::Phpstan::new(
+                root.clone(),
+                self.config_dir.clone(),
+                self.data_dir.clone(),
+                settings.clone(),
+                sink.clone(),
+                trusted.clone(),
+            );
+            documents.add_observer(observer.clone());
+            observer
+        });
+        let swiftlint = diagnostics.then(|| {
+            let observer =
+                crate::swiftlint::SwiftLint::new(root.clone(), settings.clone(), sink.clone(), trusted.clone());
+            documents.add_observer(observer.clone());
+            observer
+        });
+        let tsc_watch = diagnostics.then(|| {
+            let observer =
+                crate::tsc_watch::TscWatch::new(root.clone(), settings.clone(), sink.clone(), trusted.clone());
+            documents.add_observer(observer.clone());
+            observer
+        });
         let repos = Arc::new(RwLock::new(Repos::enclosing(&root)?));
         let backends: Arc<RwLock<Vec<Arc<dyn Backend>>>> = Arc::default();
         // Subversion's settings and prompts belong to this project (and its window).
@@ -834,9 +862,15 @@ impl Host {
                     let (ignored, ignored_gone) = ignored_changes(batch);
                     index.ignore_rules_changed(&batch.ignore_rules);
                     index.update(&[&changed[..], &ignored].concat(), &[&batch.removed[..], &ignored_gone].concat());
-                    kotlin_bridge.files_changed(changed.iter().chain(&batch.removed));
-                    phpstan.files_removed(batch.removed.iter());
-                    swiftlint.files_removed(batch.removed.iter());
+                    if let Some(worker) = &kotlin_bridge {
+                        worker.files_changed(changed.iter().chain(&batch.removed));
+                    }
+                    if let Some(worker) = &phpstan {
+                        worker.files_removed(batch.removed.iter());
+                    }
+                    if let Some(worker) = &swiftlint {
+                        worker.files_removed(batch.removed.iter());
+                    }
                     lsp.project_files_changed(batch.created.iter().chain(&batch.removed));
                     watched_files_changed(&lsp, batch);
                     if composer_changed(&root, changed.iter().chain(&batch.removed))
@@ -948,7 +982,7 @@ impl Host {
                         && detected_roots.read().iter().any(|r| {
                             r.is_detected_worktree() && batch.removed.iter().any(|p| *p == root.join(&r.path))
                         });
-                    if build_roots_changed || git_dirs || removed_worktree {
+                    if build_discovery && (build_roots_changed || git_dirs || removed_worktree) {
                         if build_roots_changed {
                             ide_build::gradle::forget_build_dirs(&root);
                         }
@@ -1130,8 +1164,8 @@ impl Host {
                     &documents,
                     &history,
                     &lsp,
-                    Some(&kotlin_bridge),
-                    Some(&phpstan),
+                    kotlin_bridge.as_ref(),
+                    phpstan.as_ref(),
                     &repos,
                 )?;
                 Some((r.clone(), w))
@@ -1228,10 +1262,10 @@ impl Host {
             http_globals: Arc::default(),
             agents,
             notebooks,
-            kotlin_bridge: Some(kotlin_bridge),
-            phpstan: Some(phpstan),
-            swiftlint: Some(swiftlint),
-            tsc_watch: Some(tsc_watch),
+            kotlin_bridge,
+            phpstan,
+            swiftlint,
+            tsc_watch,
             watcher,
             content_watchers: Mutex::new(content_watchers),
             lsp_watchers: Mutex::default(),
@@ -1303,7 +1337,7 @@ impl Host {
         let carried_untitled = Some(restore_untitled(&project, carried));
         // A module's sources use the encoding of its POM. Reading the build model can take a while in a
         // large reactor, so it doesn't hold up the window: files it restores before then are decoded again.
-        if project.is_trusted() {
+        if build_discovery && project.is_trusted() {
             let (project, config) = (project.clone(), self.config_dir.clone());
             self.runtime.spawn_blocking(move || {
                 if let Err(e) = crate::ops::build::load_source_encodings(&project, &config) {
@@ -1312,7 +1346,9 @@ impl Host {
             });
         }
         project.start_unwatched_document_sync(&self.runtime);
-        project.lsp.prewarm_java_configuration();
+        if language_servers && build_discovery {
+            project.lsp.prewarm_java_configuration();
+        }
         if let Some(bridge) = &project.kotlin_bridge {
             bridge.start(&self.runtime);
         }
@@ -2475,6 +2511,9 @@ impl Project {
     /// Effective source / test / resource / excluded roots (detected + Project Structure marks).
     pub fn roots(&self) -> ProjectRoots {
         let settings = self.settings.effective();
+        if settings.lite.is_some_and(|p| !p.build_discovery) {
+            return ProjectRoots::compute(Vec::new(), &settings.project_structure);
+        }
         let sbt = with_sbt_roots(
             &self.root,
             &self.build_cache_dir(),
@@ -2698,7 +2737,7 @@ impl Project {
     /// Re-detects project roots (build files, environments, linked worktrees) and refreshes
     /// index and watcher scopes when they changed.
     pub fn refresh_detected_roots(&self) {
-        if self.light {
+        if self.light || self.settings.read_effective(|s| s.lite.is_some_and(|p| !p.build_discovery)) {
             return;
         }
         let fresh = ide_workspace::roots::detect(&self.root);
@@ -2725,17 +2764,19 @@ impl Project {
         }
         let (roots, excludes) = (self.content_roots(), self.exclude_globs());
         self.lsp.set_content_roots(language_server_roots(&self.root, roots.clone()));
-        self.lsp.set_jdtls_import_roots(ide_build::maven_external_roots(
-            &self.root,
-            &self.build_cache_dir(),
-            &self.settings.effective().languages.java.maven,
-            self.is_trusted(),
-        ));
-        self.lsp.set_linked_build_roots(ide_build::maven::internal_pom_dirs(
-            &self.root,
-            &self.settings.effective().languages.java.maven.linked_projects,
-        ));
-        self.lsp.set_java_workspace_projects(workspace_projects(&self.root));
+        if self.settings.read_effective(|s| s.lite.is_none_or(|p| p.build_discovery)) {
+            self.lsp.set_jdtls_import_roots(ide_build::maven_external_roots(
+                &self.root,
+                &self.build_cache_dir(),
+                &self.settings.effective().languages.java.maven,
+                self.is_trusted(),
+            ));
+            self.lsp.set_linked_build_roots(ide_build::maven::internal_pom_dirs(
+                &self.root,
+                &self.settings.effective().languages.java.maven.linked_projects,
+            ));
+            self.lsp.set_java_workspace_projects(workspace_projects(&self.root));
+        }
         let settings = self.settings.effective();
         self.index.set_scope(
             index_roots(&self.root, roots.clone(), &settings, &self.member_excludes.read()),
@@ -2880,7 +2921,7 @@ fn member_excludes(settings: &SettingsStore, root: &Path) -> BTreeMap<PathBuf, V
         .map(|p| {
             let own = reader.effective(&p);
             let mut globs = shared.clone();
-            globs.extend(linked_roots(&p, &own, &ide_workspace::roots::detect(&p)).excluded_globs());
+            globs.extend(linked_roots(&p, &own, &detect_roots(&p, &own)).excluded_globs());
             (p, globs)
         })
         .collect()
@@ -3111,6 +3152,13 @@ fn python_dependency_roots(settings: &ide_core::settings::Settings, root: &Path)
         .collect()
 }
 
+fn detect_roots(root: &Path, settings: &ide_core::settings::Settings) -> Vec<SourceFolder> {
+    if settings.lite.is_some_and(|p| !p.build_discovery) {
+        return Vec::new();
+    }
+    ide_workspace::roots::detect(root)
+}
+
 fn extra_content_roots(
     settings: &ide_core::settings::Settings,
     root: &Path,
@@ -3124,10 +3172,12 @@ fn extra_content_roots(
         .iter()
         .chain(settings.project_structure.dependencies.iter())
         .map(|r| PathBuf::from(r.trim()));
-    for p in user
-        .chain(ide_build::gradle_external_roots(root, build_cache, &settings.languages.java.gradle))
-        .chain(ide_build::maven_external_roots(root, build_cache, &settings.languages.java.maven, trusted))
-    {
+    let builds = settings.lite.is_none_or(|p| p.build_discovery).then(|| {
+        ide_build::gradle_external_roots(root, build_cache, &settings.languages.java.gradle)
+            .into_iter()
+            .chain(ide_build::maven_external_roots(root, build_cache, &settings.languages.java.maven, trusted))
+    });
+    for p in user.chain(builds.into_iter().flatten()) {
         if p.is_absolute() && p.is_dir() && !p.starts_with(root) && !out.contains(&p) {
             out.push(p);
         }
@@ -3273,6 +3323,9 @@ fn agent_worktrees_dir(root: &Path, fallback: impl FnOnce() -> PathBuf) -> PathB
 }
 
 pub(crate) fn unlinked_maven_poms(root: &Path, settings: &ide_core::settings::Settings) -> Vec<PathBuf> {
+    if settings.lite.is_some_and(|p| !p.build_discovery) {
+        return Vec::new();
+    }
     ide_build::maven::UnlinkedProjects::load(root, &settings.languages.java.maven).poms().map(PathBuf::from).collect()
 }
 
@@ -3285,6 +3338,9 @@ pub(crate) fn jdtls_maven_import(
     root: &Path,
     settings: &ide_core::settings::Settings,
 ) -> (Vec<PathBuf>, Option<Vec<String>>) {
+    if settings.lite.is_some_and(|p| !p.build_discovery) {
+        return (Vec::new(), Some(Vec::new()));
+    }
     let maven = &settings.languages.java.maven;
     let gradle = &settings.languages.java.gradle;
     let hidden_links = !ide_build::maven::linked_poms_below_projects(root, &maven.linked_projects).is_empty();
@@ -3457,6 +3513,9 @@ fn external_maven_roots(
     build_cache: &Path,
     trusted: bool,
 ) -> Vec<SourceFolder> {
+    if settings.lite.is_some_and(|p| !p.build_discovery) {
+        return Vec::new();
+    }
     let mut out: Vec<SourceFolder> = Vec::new();
     for dir in ide_build::maven_external_roots(root, build_cache, &settings.languages.java.maven, trusted) {
         let dir = dunce::canonicalize(&dir).unwrap_or(dir);
@@ -3516,6 +3575,9 @@ fn attached_in_root(root: &Path, settings: &ide_core::settings::Settings) -> Vec
 }
 
 fn linked_roots(root: &Path, settings: &ide_core::settings::Settings, detected: &[SourceFolder]) -> ProjectRoots {
+    if settings.lite.is_some_and(|p| !p.build_discovery) {
+        return ProjectRoots::compute(Vec::new(), &settings.project_structure);
+    }
     let unlinked = ide_build::maven::UnlinkedProjects::load(root, &settings.languages.java.maven);
     let attached = attached_in_root(root, settings);
     let detected = detected
@@ -3594,7 +3656,7 @@ fn exclude_globs(
 /// Glob matcher for directories excluded below `root` (user `files.exclude`, Project Structure
 /// excludes, agent worktree directories, and auto-detected excluded roots/worktrees).
 pub(crate) fn excluded_dir_matcher(root: &Path, settings: &ide_core::settings::Settings) -> globset::GlobSet {
-    let detected = ide_workspace::roots::detect(root);
+    let detected = detect_roots(root, settings);
     dir_matcher(&exclude_globs(root, settings, &detected, &BTreeMap::new()))
 }
 

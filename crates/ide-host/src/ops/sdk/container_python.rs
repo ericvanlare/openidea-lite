@@ -183,6 +183,9 @@ pub async fn sdk_container_python_refresh(host: &Host, window: &str) -> IdeResul
 /// Takes a snapshot when the project interpreter is a run target's and the current image
 /// has none yet (a new choice, a rebuilt image), in the background. Errors are notified.
 pub(crate) fn ensure(host: &Host, project: &Arc<Project>) {
+    if project.settings.read_effective(|s| s.lite.is_some_and(|p| !p.dependency_discovery)) {
+        return;
+    }
     if !project.is_trusted() || project.settings.effective().languages.python.run_target().is_none() {
         return;
     }

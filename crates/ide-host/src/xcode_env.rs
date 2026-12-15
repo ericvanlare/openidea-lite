@@ -16,6 +16,9 @@ fn developer_dir(trusted: bool, swift: &SwiftSettings) -> Option<PathBuf> {
 /// Applies the project's Xcode to its environment, or clears it for an untrusted project; returns
 /// whether it changed.
 pub fn apply(project: &Project) -> bool {
+    if project.settings.read_effective(|s| s.lite.is_some_and(|p| !p.build_discovery)) {
+        return false;
+    }
     let trusted = project.is_trusted() && !project.light;
     let dir = developer_dir(trusted, &project.settings.effective().languages.swift).map(Into::into);
     let root = ide_core::project_env::set_developer_dir(&project.root, dir.clone());

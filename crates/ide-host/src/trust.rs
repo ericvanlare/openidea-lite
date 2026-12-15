@@ -425,8 +425,11 @@ impl crate::Host {
                         crate::github_auth::apply_to_project(&p);
                     });
                 }
-                project.lsp.set_execution_allowed(true);
-                project.lsp.prewarm_java_configuration();
+                let lite = project.settings.read_effective(|s| s.lite);
+                project.lsp.set_execution_allowed(lite.is_none_or(|p| p.language_servers));
+                if lite.is_none_or(|p| p.language_servers && p.build_discovery) {
+                    project.lsp.prewarm_java_configuration();
+                }
             } else {
                 self.environment.project_closed();
                 self.environment.direnv_closed(&project.root);
