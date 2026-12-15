@@ -47,6 +47,16 @@ fn client(identifier: &str, args: &[String]) -> Result<(), String> {
             println!("Build #{}", option_env!("OPENIDEA_BUILD").unwrap_or("dev"));
             return Ok(());
         }
+        Command::Activity => {
+            let path = socket::socket_path(identifier).ok_or("no cache directory for the OpenIDEA socket")?;
+            let reply = socket::send(&path, &Request::activity())
+                .map_err(|e| format!("cannot read activity, check that OpenIDEA Lite is running: {e}"))?;
+            let Response::Activity { snapshot } = reply else {
+                return Err("the running app does not support --activity, restart with an updated Lite build".into());
+            };
+            println!("{snapshot}");
+            return Ok(());
+        }
         Command::Open(targets) | Command::Diff(targets) => targets,
     };
     let socket = socket::socket_path(identifier).ok_or("no cache directory for the OpenIDEA socket")?;
@@ -60,6 +70,7 @@ fn client(identifier: &str, args: &[String]) -> Result<(), String> {
     };
     match response {
         Response::Ok => Ok(()),
+        Response::Activity { .. } => Err("unexpected activity response".into()),
         Response::Error { message } => Err(message),
     }
 }
@@ -111,8 +122,12 @@ fn app_bundle(exe: &Path) -> Option<PathBuf> {
 /// Answers the `openidea` command for this app: its targets open like paths from Finder.
 pub fn serve(app: &AppHandle, identifier: &str) {
     let Some(socket) = socket::socket_path(identifier) else { return };
+    ide_core::activity::enable(|| ide_workspace::memory::cpu_time(std::process::id()));
     let app = app.clone();
     let served = socket::serve(&socket, move |request| {
+        if request.activity {
+            return Response::Activity { snapshot: ide_core::activity::snapshot().unwrap_or_default() };
+        }
         let handle = app.clone();
         match app.run_on_main_thread(move || {
             if request.diff {

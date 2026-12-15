@@ -11,9 +11,7 @@ const MAX_MESSAGE: u64 = 1024 * 1024;
 
 fn answer(line: &str, handle: &dyn Fn(Request) -> Response) -> Response {
     match serde_json::from_str::<Request>(line) {
-        Ok(request) if request.version == crate::PROTOCOL_VERSION && (!request.diff || request.targets.len() == 2) => {
-            handle(request)
-        }
+        Ok(request) if request.valid() => handle(request),
         Ok(_) => Response::Error { message: "unsupported or invalid CLI request".into() },
         Err(e) => Response::Error { message: format!("invalid request: {e}") },
     }
@@ -216,6 +214,28 @@ mod tests {
         assert!(matches!(answer("garbage", &ok), Response::Error { .. }));
     }
 
+    #[test]
+    fn only_a_standalone_v2_request_can_read_activity() {
+        let request = Request::activity();
+        assert_ne!(request.version, crate::PROTOCOL_VERSION);
+        let line = serde_json::to_string(&request).unwrap();
+        assert_eq!(
+            answer(&line, &|r| {
+                assert!(r.activity);
+                Response::Ok
+            }),
+            Response::Ok
+        );
+        for line in [
+            r#"{"version":1,"activity":true,"targets":[]}"#,
+            r#"{"version":2,"targets":[]}"#,
+            r#"{"version":2,"activity":true,"diff":true,"targets":[]}"#,
+            r#"{"version":2,"activity":true,"targets":[{"path":"/private"}]}"#,
+        ] {
+            assert!(matches!(answer(line, &|_| unreachable!()), Response::Error { .. }));
+        }
+    }
+
     #[cfg(windows)]
     #[test]
     fn named_pipe_round_trip() {
@@ -243,13 +263,23 @@ mod tests {
         drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
         let (tx, rx) = std::sync::mpsc::channel();
         serve(&socket, move |request| {
+            if request.activity {
+                return Response::Activity { snapshot: serde_json::json!({"events":[]}) };
+            }
             tx.send(request).unwrap();
             Response::Ok
         })
         .unwrap();
         let target = crate::Target { path: "/p/a.rs".into(), line: Some(3), column: None };
         assert_eq!(send(&socket, &Request::open(vec![target.clone()])).unwrap(), Response::Ok);
-        assert_eq!(rx.recv().unwrap().targets, vec![target]);
+        assert_eq!(rx.recv().unwrap().targets, vec![target.clone()]);
+        assert_eq!(
+            send(&socket, &Request::activity()).unwrap(),
+            Response::Activity { snapshot: serde_json::json!({"events":[]}) }
+        );
+        let diff = Request { diff: true, ..Request::open(vec![target.clone(), target]) };
+        assert_eq!(send(&socket, &diff).unwrap(), Response::Ok);
+        assert_eq!(rx.recv_timeout(TIMEOUT).unwrap(), diff);
         // A live server keeps its socket.
         assert_eq!(serve(&socket, |_| Response::Ok).unwrap_err().kind(), io::ErrorKind::AddrInUse);
     }

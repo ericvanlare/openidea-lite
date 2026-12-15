@@ -10,6 +10,7 @@ use std::{
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn lite_mixed_project_warms_names_without_symbol_indexing() {
+    ide_core::activity::enable(|| ide_workspace::memory::cpu_time(std::process::id()));
     let tmp = tempfile::tempdir().unwrap();
     let base = dunce::canonicalize(tmp.path()).unwrap();
     let root = base.join("workspace");
@@ -20,6 +21,15 @@ async fn lite_mixed_project_warms_names_without_symbol_indexing() {
         fs::create_dir_all(&repo).unwrap();
         assert!(std::process::Command::new("git").args(["init", "-q"]).arg(repo).status().unwrap().success());
     }
+    assert!(
+        std::process::Command::new("git")
+            .args(["remote", "add", "origin"])
+            .arg(root.join("jvm"))
+            .current_dir(root.join("web"))
+            .status()
+            .unwrap()
+            .success()
+    );
     let file = root.join("jvm/Dangling.kt");
     fs::write(&file, "class C {\n    @[Ann]\n}\n\n@[Ann]").unwrap();
     fs::write(root.join("jvm/pom.xml"), "<project/>").unwrap();
@@ -68,6 +78,48 @@ async fn lite_mixed_project_warms_names_without_symbol_indexing() {
     assert!(main.lsp.servers().is_empty());
     assert!(!base.join("data/index").exists());
     assert!(!root.join(".openidea/settings.toml").exists());
+    let scoped = ops::vcs::vcs_status_paths(&host, "second", vec![file.clone()]).await.unwrap();
+    assert!(!scoped.is_empty());
+    for background in [true, false] {
+        let op = ops::vcs::RemoteOp::Fetch { background, report: true, skip_remotes: vec![] };
+        ops::vcs::vcs_remote(
+            &host,
+            "second",
+            Some(root.join("web")),
+            ide_core::RequestId::next(),
+            op,
+            ops::Channel::new(|_| {}),
+            None,
+        )
+        .await
+        .unwrap();
+    }
+    main.index.ignore_rules_changed(&[root.join("web")]);
+    assert!(main.index.wait_idle(Duration::from_secs(5)));
+    main.index.update(&[root.join("jvm")], &[]);
+    assert!(main.index.wait_idle(Duration::from_secs(5)));
+    let snapshot = ide_core::activity::snapshot().unwrap();
+    let events = snapshot["events"].as_array().unwrap();
+    for (operation, trigger) in [
+        ("filename_walk", "project_open"),
+        ("index_scan", "ignore_rules"),
+        ("directory_walk", "watcher"),
+        ("git_status", "unknown"),
+        ("git_status_paths", "unknown"),
+        ("git_fetch", "background"),
+        ("git_fetch", "other"),
+    ] {
+        assert!(
+            events.iter().any(|e| e["operation"] == operation
+                && e["trigger"] == trigger
+                && e["running"] == false
+                && e["count"].as_u64().is_some_and(|n| n > 0)),
+            "{operation}: {snapshot}"
+        );
+    }
+    for private in ["Dangling.kt", "needle", "origin", "jvm", "query.txt", "workspace"] {
+        assert!(!snapshot.to_string().contains(private));
+    }
     host.close_project("second");
     host.shutdown().await;
 }

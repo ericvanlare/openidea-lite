@@ -15,6 +15,7 @@ With a third file, diff compares left and right against it as their common base.
 Options:
   --line <n>     Put the caret on line <n> of the next file
   --column <n>   Put the caret in column <n> of that line
+  --activity     Print recent Lite activity as JSON without starting the app
   -h, --help     Show this help
   -v, --version  Show the version
 ";
@@ -23,6 +24,7 @@ Options:
 pub enum Command {
     Help,
     Version,
+    Activity,
     Open(Vec<Target>),
     Diff(Vec<Target>),
 }
@@ -33,6 +35,9 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Command, String> {
 }
 
 fn parse_with(args: &[String], cwd: &Path, exists: &dyn Fn(&Path) -> bool) -> Result<Command, String> {
+    if args.iter().take_while(|arg| *arg != "--").any(|arg| arg == "--activity") {
+        return if args.len() == 1 { Ok(Command::Activity) } else { Err("use --activity on its own".into()) };
+    }
     if args.first().is_some_and(|arg| arg == "diff") {
         return match parse_paths(&args[1..], cwd, exists)? {
             Command::Open(targets) if matches!(targets.len(), 2 | 3) => Ok(Command::Diff(targets)),
@@ -134,6 +139,19 @@ mod tests {
 
     fn at(path: &str, line: Option<u32>, column: Option<u32>) -> Target {
         Target { path: path.into(), line, column }
+    }
+
+    #[test]
+    fn activity_must_stand_alone() {
+        assert_eq!(parse_in(&["--activity"], &[]), Ok(Command::Activity));
+        for arg in ["--scheduler", "--mcp-stdio", "diff", "file", "--help", "--version"] {
+            assert!(parse_in(&[arg, "--activity"], &[]).is_err());
+            assert!(parse_in(&["--activity", arg], &[]).is_err());
+        }
+        assert_eq!(
+            parse_in(&["--", "--activity"], &["/work/--activity"]),
+            Ok(Command::Open(vec![at("/work/--activity", None, None)]))
+        );
     }
 
     #[test]

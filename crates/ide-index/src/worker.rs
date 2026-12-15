@@ -4,6 +4,7 @@
 use crate::data::{FileEntry, FileRecord, IndexData, StoredSymbol, safe_rel};
 use crate::filter::{Found, PathFilter, mtime_of};
 use crate::store::Store;
+use ide_core::activity::{self, Work};
 use ide_core::event::IndexScan;
 use ide_core::{IdeEvent, SharedSink, TaskId};
 use ide_language::{LanguageRegistry, Syntax};
@@ -242,17 +243,20 @@ impl Shared {
                 self.wake.wait_for(&mut q, Duration::from_millis(250));
             }
         }
+        let mut interval = activity::start(Work::FilenameWarmup, None);
+        let mut published = 0;
         let filter = self.filter();
         let mut files =
             filter.filenames(&self.cancelled).filter_map(|f| self.parse_found(&f, None, &filter)).peekable();
         let mut last = None;
         while files.peek().is_some() {
-            self.publish(files.by_ref().take(CHUNK));
+            published += self.publish(files.by_ref().take(CHUNK)).outcomes.total();
             if last.is_none_or(|t: Instant| t.elapsed() >= Duration::from_millis(750)) {
                 self.emit_state();
                 last = Some(Instant::now());
             }
         }
+        interval.count = Some(published);
         self.indexing.store(false, Ordering::SeqCst);
         self.emit_state();
     }
@@ -620,10 +624,11 @@ impl Shared {
         found
     }
 
-    fn full_scan(&self, found: Option<Vec<Found>>, guard: SystemTime) {
-        self.scan(None, &[], found, guard);
+    fn full_scan(&self, found: Option<Vec<Found>>, guard: SystemTime) -> Option<ScanCounts> {
+        let counts = self.scan(None, &[], found, guard);
         // Parsing every file churns through far more memory than the index keeps.
         ide_core::memory::release_free_pages();
+        counts
     }
 
     /// Shows "Indexing" (the status flag and a background task) for a scan.
@@ -1210,14 +1215,17 @@ impl Shared {
                 }
             }
             if !rescan {
-                self.scan(Some(&roots), &[], None, SystemTime::now());
+                let mut interval = activity::start(Work::IgnoreRules, None);
+                interval.count = self.scan(Some(&roots), &[], None, SystemTime::now()).map(|c| c.discovered);
+                drop(interval);
                 changed.retain(|p| !roots.iter().any(|root| p.starts_with(root)));
                 removed.retain(|p| !roots.iter().any(|root| p.starts_with(root)));
             }
         }
         if rescan {
             // The scan also picks up whatever `changed` / `removed` reported.
-            self.full_scan(None, SystemTime::now());
+            let mut interval = activity::start(Work::ScopeChange, None);
+            interval.count = self.full_scan(None, SystemTime::now()).map(|c| c.discovered);
             changed.clear();
             removed.clear();
         }
@@ -1254,6 +1262,7 @@ impl Shared {
         let mut files: Vec<Found> = Vec::new();
         let mut seen = HashSet::new();
         let mut by_dir: HashMap<PathBuf, HashSet<PathBuf>> = HashMap::new();
+        let mut walk = None;
         for path in changed {
             // A watcher path may have a symlink ancestor even when its spelling
             // is inside the root. Resolve it on the worker before reading it.
@@ -1266,13 +1275,17 @@ impl Shared {
                 continue;
             }
             if meta.is_dir() {
-                files.extend(filter.walk(&path, &self.cancelled));
+                let interval = walk.get_or_insert_with(|| activity::start(Work::DirectoryWalk, None));
+                let found = filter.walk(&path, &self.cancelled);
+                *interval.count.get_or_insert(0) += found.len();
+                files.extend(found);
             } else if meta.is_file()
                 && let Some(dir) = path.parent()
             {
                 by_dir.entry(dir.to_owned()).or_default().insert(path);
             }
         }
+        drop(walk);
         // Listing the folder applies every ignore file (nested, global) to tell ignored files apart.
         let wanted = |path: &Path| path.parent().and_then(|dir| by_dir.get(dir)).is_some_and(|w| w.contains(path));
         // Folders with few changed files are read one after another; a folder

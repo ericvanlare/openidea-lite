@@ -104,16 +104,16 @@ pub fn run() {
     let context = tauri::generate_context!();
     #[cfg(debug_assertions)]
     let context = dev::configure(context);
+    // Parse launcher arguments before looking for service flags anywhere in argv.
+    if let Some(code) = cli::run(&context.config().identifier) {
+        std::process::exit(code);
+    }
     if let Some(project) = ide_mcp::stdio_request(&std::env::args().collect::<Vec<_>>()) {
         let app_data = ide_host::data_dirs::data_dir(&context.config().identifier).unwrap_or_default();
         std::process::exit(ide_mcp::stdio::run(&ide_mcp::discovery_path(&app_data), project));
     }
     if std::env::args().skip(1).any(|a| a == "--scheduler") {
         std::process::exit(run_headless_scheduler(&context.config().identifier));
-    }
-    // The `openidea` command: answer and exit, no UI.
-    if let Some(code) = cli::run(&context.config().identifier) {
-        std::process::exit(code);
     }
     // Before the first window: one taskbar identity for every launch path.
     jump_list::set_app_id(&context.config().identifier);

@@ -2074,6 +2074,11 @@ pub async fn vcs_remote(
             project.refresh_backends();
             return result;
         }
+        let _fetch = match op {
+            RemoteOp::Fetch { background: true, .. } => Some(activity::start(Work::BackgroundFetch, Some(1))),
+            RemoteOp::Fetch { .. } | RemoteOp::FetchRemote { .. } => Some(activity::start(Work::OtherFetch, Some(1))),
+            _ => None,
+        };
         with_shelf_batch(&project, shelf_batch, || {
             project.with_repo_recorded(repo.as_deref(), recorded, |r| match op {
                 RemoteOp::Fetch { background: true, report, skip_remotes } => {

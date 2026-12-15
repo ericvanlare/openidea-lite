@@ -8,6 +8,8 @@ Open a folder anywhere. The project tree, Git, terminal, Vim support, syntax hig
 
 All six start off. Set `backgroundIndexing` for the full symbol index, `languageServers` for server-based navigation, `diagnostics` for underlines and Problems, `buildDiscovery` for run and build integrations, `dependencyDiscovery` for package and library discovery, or `notifications` for background alerts. Some integrations need more than one switch. With the full index off, project-wide TODO scanning waits until you open its Project or Changes tab or request a refresh. Power Save Mode is an ordinary preference and starts on. Disk conflicts and marked command responses stay visible. Other notifications go to history as read.
 
+**Investigating a spike?** Run `openidea --activity` while Lite is open. It prints [a JSON snapshot](lite/OBSERVABILITY.md) of running and recent filename walks, index refreshes, Git status checks and fetches across windows. Lite keeps up to 512 completions for 15 minutes in memory, without paths or file contents. Each `processCpuMs` covers the whole backend during that interval. Overlapping intervals can count the same CPU time, and child processes have separate counters.
+
 ## Rebuild and install Lite on macOS
 
 Use Python 3.11+, the [upstream prerequisites](docs/en/contribute/setup.mdx) and the tool versions in [mise.toml](mise.toml). Quit Lite, then run this from the `lite` branch

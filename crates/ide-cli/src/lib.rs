@@ -15,6 +15,8 @@ use std::path::PathBuf;
 /// Bumped when [`Request`] changes incompatibly; an app still running an older
 /// version answers with an error instead of misreading it.
 pub const PROTOCOL_VERSION: u32 = 1;
+// A v1 listener would otherwise treat a read as a request to focus the app.
+const ACTIVITY_VERSION: u32 = 2;
 
 /// A file or folder to open, with an optional 1-based position in a file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,11 +34,25 @@ pub struct Request {
     pub targets: Vec<Target>,
     #[serde(default)]
     pub diff: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub activity: bool,
 }
 
 impl Request {
     pub fn open(targets: Vec<Target>) -> Self {
-        Self { version: PROTOCOL_VERSION, targets, diff: false }
+        Self { version: PROTOCOL_VERSION, targets, diff: false, activity: false }
+    }
+
+    pub fn activity() -> Self {
+        Self { version: ACTIVITY_VERSION, activity: true, ..Self::open(Vec::new()) }
+    }
+
+    fn valid(&self) -> bool {
+        if self.activity {
+            self.version == ACTIVITY_VERSION && !self.diff && self.targets.is_empty()
+        } else {
+            self.version == PROTOCOL_VERSION && (!self.diff || self.targets.len() == 2)
+        }
     }
 }
 
@@ -45,6 +61,7 @@ impl Request {
 pub enum Response {
     Ok,
     Error { message: String },
+    Activity { snapshot: serde_json::Value },
 }
 
 /// A GUI subsystem executable inherits redirected handles, but needs its parent's

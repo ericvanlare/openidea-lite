@@ -1,6 +1,7 @@
 use crate::Host;
 use ide_command::command;
 use ide_core::IdeResult;
+use ide_core::activity::{self, Work};
 use ide_vcs::FileStatus;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -109,6 +110,10 @@ fn merged_status(project: &crate::Project, paths: Option<&[std::path::PathBuf]>)
     let mut status = if repos.is_empty() {
         Vec::new()
     } else {
+        let _status = match paths {
+            Some(paths) => activity::start(Work::GitStatusPaths, Some(paths.len())),
+            None => activity::start(Work::GitStatus, Some(repos.all().len())),
+        };
         match paths {
             Some(paths) => repos.status_paths(paths)?,
             None => repos.status()?,
