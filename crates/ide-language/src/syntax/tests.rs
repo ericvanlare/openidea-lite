@@ -413,6 +413,21 @@ public class A extends B {
 }
 
 #[test]
+fn kotlin_dangling_annotation_at_eof() {
+    let (done, wait) = std::sync::mpsc::channel();
+    let syntax = syntax();
+    std::thread::spawn(move || {
+        let kotlin = lang("kotlin");
+        for ending in ["", "\n"] {
+            let _ = syntax.tags(&kotlin, &format!("class C {{\n    @[Ann]\n}}\n\n@[Ann]{ending}"));
+        }
+        assert!(!syntax.tags(&kotlin, "class Example {}").is_empty());
+        done.send(()).unwrap();
+    });
+    wait.recv_timeout(std::time::Duration::from_secs(5)).expect("Kotlin scanner stalled");
+}
+
+#[test]
 fn outline_kotlin() {
     check_outline(
         "kotlin",
