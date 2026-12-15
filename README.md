@@ -1,3 +1,26 @@
+# OpenIDEA Lite
+
+An independent macOS fork of [OpenIDEA v0.1.60](https://github.com/l0ng-ai/openidea/tree/v0.1.60) for browsing, editing and reviewing changes across local checkouts. The [engineering design](EDD.md) describes the scope and tradeoffs.
+
+Open a folder anywhere. The project tree, Git, terminal, Vim support, syntax highlighting and Find in Files stay available. Go to File and Search Everywhere build an in-memory list of filenames on first use. That first search can take seconds in a large folder. The list follows file changes until the last window closes. There is no persistent index in this mode.
+
+**One profile for every folder.** Lite seeds [the starter settings](lite/settings.toml) once at `~/Library/Application Support/local.openidea.lite/settings.toml`. Edit that file and restart the app. Existing profiles survive upgrades. No project configuration is required. Project settings cannot override the six switches in `[lite]`.
+
+All six start off. Set `backgroundIndexing` for the full symbol index, `languageServers` for server-based navigation, `diagnostics` for underlines and Problems, `buildDiscovery` for run and build integrations, `dependencyDiscovery` for package and library discovery, or `notifications` for background alerts. Some integrations need more than one switch. Power Save Mode is an ordinary preference and starts on. Disk conflicts and marked command responses stay visible. Other notifications go to history as read.
+
+## Build Lite locally
+
+Use the [upstream prerequisites](docs/en/contribute/setup.mdx) and the tool versions in [mise.toml](mise.toml). From this fork's `lite` branch on macOS, run
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec tauri build --bundles app --ci
+```
+
+The output is `target/release/bundle/macos/OpenIDEA Lite.app`. The bundled launcher is `Contents/Resources/bin/openidea` inside that app. Lite leaves the stock terminal command alone. Build updates locally. The upstream download links and dogfood install scripts below are for upstream OpenIDEA.
+
+## Upstream README
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="src-tauri/icons/source/openidea-wordmark-dark.svg">
