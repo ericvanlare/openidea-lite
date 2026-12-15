@@ -137,24 +137,13 @@ pub fn serve(app: &AppHandle, identifier: &str) {
     }
 }
 
-fn install_error(e: std::io::Error) -> IdeError {
-    if e.kind() == ErrorKind::Interrupted { IdeError::cancelled() } else { IdeError::internal(e.to_string()) }
-}
-
-/// Links the `openidea` command onto `PATH`; returns the link. Blocks while the
-/// administrator password prompt is up.
+// The bundled launcher is private to this app. Never replace stock PATH links.
 pub fn install() -> IdeResult<crate::commands::window::CliInstallation> {
-    let result = ide_cli::install::install_current().map_err(install_error)?;
-    Ok(crate::commands::window::CliInstallation {
-        path: result.path.into(),
-        path_directory: result.path_directory.map(Into::into),
-    })
+    Err(IdeError::unavailable("Use the OpenIDEA Lite bundle launcher"))
 }
 
-/// Removes every installed `openidea` command link; returns them.
 pub fn uninstall() -> IdeResult<Vec<IpcPath>> {
-    let links = ide_cli::install::uninstall_current().map_err(install_error)?;
-    Ok(links.into_iter().map(Into::into).collect())
+    Err(IdeError::unavailable("OpenIDEA Lite does not manage PATH links"))
 }
 
 #[cfg(test)]

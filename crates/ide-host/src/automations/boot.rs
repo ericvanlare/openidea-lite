@@ -11,9 +11,9 @@ use parking_lot::{Mutex, RwLock};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub const SERVICE_LABEL: &str = "ai.l0ng.openidea.scheduler";
-pub const SYSTEMD_UNIT_NAME: &str = "openidea-scheduler.service";
-const WINDOWS_SCRIPT_NAME: &str = "openidea-scheduler.cmd";
+pub const SERVICE_LABEL: &str = "local.openidea.lite.scheduler";
+pub const SYSTEMD_UNIT_NAME: &str = "openidea-lite-scheduler.service";
+const WINDOWS_SCRIPT_NAME: &str = "openidea-lite-scheduler.cmd";
 const OVERRIDE_ENV: &str = "OPENIDEA_BOOT_SERVICE_DIR";
 const DISABLE_OS_CALLS_ENV: &str = "OPENIDEA_DISABLE_OS_SERVICE_CALLS";
 
@@ -478,7 +478,7 @@ pub fn render_macos_plist(exe: &Path, base_dir: &Path) -> IdeResult<String> {
   <string>{SERVICE_LABEL}</string>
   <key>AssociatedBundleIdentifiers</key>
   <array>
-    <string>ai.l0ng.openidea</string>
+    <string>local.openidea.lite</string>
   </array>
   <key>LimitLoadToSessionType</key>
   <string>Aqua</string>
@@ -633,6 +633,31 @@ mod tests {
         use std::os::unix::ffi::OsStrExt;
         let bad = Path::new(OsStr::from_bytes(b"/tmp/openidea-\xff"));
         assert!(render_systemd_unit(bad, Path::new("/tmp/home")).is_err());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn lite_leaves_stock_launch_agent_and_launcher_alone() {
+        let home = tempfile::tempdir().unwrap();
+        let agents = home.path().join("Library/LaunchAgents");
+        std::fs::create_dir_all(&agents).unwrap();
+        let stock = agents.join("ai.l0ng.openidea.scheduler.plist");
+        std::fs::write(&stock, "stock").unwrap();
+        let link = home.path().join("openidea");
+        std::os::unix::fs::symlink("stock-launcher", &link).unwrap();
+        let mgr = BootServiceManager::with_override_dir(None);
+        mgr.set_command_runner_for_test(
+            ServicePlatform::Macos,
+            Some(Arc::new(|prog, args| {
+                assert_eq!(prog, "launchctl");
+                assert_eq!(args[0], "print");
+                assert!(args[1].ends_with("/local.openidea.lite.scheduler"));
+                Ok((113, String::new(), String::new()))
+            })),
+        );
+        mgr.sync(Some(home.path()), home.path(), false).unwrap();
+        assert_eq!(std::fs::read_to_string(stock).unwrap(), "stock");
+        assert_eq!(std::fs::read_link(link).unwrap(), PathBuf::from("stock-launcher"));
     }
 
     #[test]

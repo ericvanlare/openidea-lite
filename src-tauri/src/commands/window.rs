@@ -646,12 +646,11 @@ use ide_core::updates::UpdateInfo;
 pub use ide_core::updates::{UpdateChannel, UpdateCheck, UpdateSource, UpdateStatus};
 
 pub(crate) fn update_endpoint_env() -> Option<String> {
-    std::env::var("OPENIDEA_UPDATE_ENDPOINT").ok().filter(|s| !s.trim().is_empty())
+    // Never accept the stock app's release feed in Lite.
+    None
 }
 
-/// Whether an update endpoint is configured: `plugins.updater.endpoints` in
-/// tauri.conf.json, or the `OPENIDEA_UPDATE_ENDPOINT` environment variable. Empty by
-/// default, and "Check for Updates…" is hidden then.
+/// Lite ships without endpoints, which also hides Check for Updates.
 pub fn updates_configured<R: tauri::Runtime>(app: &AppHandle<R>) -> bool {
     !config_endpoints(app).is_empty() || update_endpoint_env().is_some()
 }
@@ -702,8 +701,7 @@ fn source_endpoints(official: Vec<String>, channel: UpdateChannel, source: Updat
     }
 }
 
-/// `OPENIDEA_UPDATE_ENDPOINT` when set, which overrides both channels; else the endpoints of
-/// the configured channel and `source`.
+/// Endpoints for the configured channel and source.
 fn update_endpoints(app: &AppHandle, source: UpdateSource) -> Vec<String> {
     use tauri::Manager;
     match update_endpoint_env() {
