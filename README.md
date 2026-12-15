@@ -8,16 +8,17 @@ Open a folder anywhere. The project tree, Git, terminal, Vim support, syntax hig
 
 All six start off. Set `backgroundIndexing` for the full symbol index, `languageServers` for server-based navigation, `diagnostics` for underlines and Problems, `buildDiscovery` for run and build integrations, `dependencyDiscovery` for package and library discovery, or `notifications` for background alerts. Some integrations need more than one switch. With the full index off, project-wide TODO scanning waits until you open its Project or Changes tab or request a refresh. Power Save Mode is an ordinary preference and starts on. Disk conflicts and marked command responses stay visible. Other notifications go to history as read.
 
-## Build Lite locally
+## Rebuild and install Lite on macOS
 
-Use the [upstream prerequisites](docs/en/contribute/setup.mdx) and the tool versions in [mise.toml](mise.toml). From this fork's `lite` branch on macOS, run
+Use Python 3.11+, the [upstream prerequisites](docs/en/contribute/setup.mdx) and the tool versions in [mise.toml](mise.toml). Quit Lite, then run this from the `lite` branch
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm exec tauri build --bundles app --ci
+./lite/install_macos.py
 ```
 
-The output is `target/release/bundle/macos/OpenIDEA Lite.app`. The bundled launcher is `Contents/Resources/bin/openidea` inside that app. Lite leaves the stock terminal command alone. Build updates locally. The upstream download links and dogfood install scripts below are for upstream OpenIDEA.
+The [installer](lite/install_macos.py) runs focused tests and builds the current checkout with locked dependencies. It moves the bundle out of the build folder so Alfred finds just `~/Applications/OpenIDEA Lite.app`. It signs the local build ad hoc, verifies the signature and runs the bundled launcher before atomically replacing the installed app. If you open Lite during the build, the installer stops before replacing it. Quit Lite and rerun the command.
+
+Your profile and shell commands stay in place. To check the installed revision, run `"$HOME/Applications/OpenIDEA Lite.app/Contents/Resources/bin/openidea" --version`. The upstream download links and dogfood install scripts below are for upstream OpenIDEA.
 
 ## Upstream README
 
