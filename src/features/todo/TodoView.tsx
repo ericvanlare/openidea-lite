@@ -561,6 +561,12 @@ export function TodoView() {
   const review = useTodoView((s) => s.reviewTabs.find(({ id }) => id === activeReview)?.review);
   const current = useEditorRegistry((s) => s.active?.ctx.path ?? null);
   const { scanning, error, limitHit, scannedOnce, scopedScanning, scopedKey } = useTodos();
+  const deferredRoot = useProject((s) => s.settings?.lite?.backgroundIndexing === false && s.project?.root);
+  useEffect(() => {
+    if (deferredRoot && !review && (tab === "project" || tab === "changes") && !scanning && !scannedOnce) {
+      void scanProject();
+    }
+  }, [deferredRoot, review, tab, scanning, scannedOnce]);
   const scope = useScopeQuery();
   const liveGroups = useTodoGroups(tab, scope.openPaths);
   useScopeScan(!review && tab === "scope", scope);

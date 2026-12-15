@@ -226,7 +226,14 @@ const pendingRemoved = new Set<string>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 const MAX_INCREMENTAL = 200;
 
+// In Lite, the TODO view or an explicit refresh starts the first content search.
+function deferred(): boolean {
+  const { scannedOnce, scanning } = useTodos.getState();
+  return !scannedOnce && !scanning && useProject.getState().settings?.lite?.backgroundIndexing === false;
+}
+
 export function queueRefresh(changed: string[], removed: string[] = [], delay = 600) {
+  if (deferred()) return;
   changed.forEach((p) => pending.add(p));
   removed.forEach((p) => pendingRemoved.add(p));
   if (timer) clearTimeout(timer);
@@ -249,6 +256,7 @@ export function installTodoIndex(): () => void {
   let startTimer: ReturnType<typeof setTimeout> | null = null;
   const start = () => {
     if (startTimer) clearTimeout(startTimer);
+    if (deferred()) return;
     // Let the workbench settle before scanning.
     startTimer = setTimeout(() => void scanProject(), 1500);
   };

@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import type { Channel } from "@tauri-apps/api/core";
+import type { Settings } from "@/bindings";
 import type { FileMatches, SearchEvent } from "@/platform/ipc";
 
 const backend = vi.hoisted(() => ({
@@ -44,6 +45,19 @@ afterEach(async () => {
   vi.clearAllMocks();
   vi.useRealTimers();
   useTodos.setState({ scanned: new Map(), scanning: false, scoped: new Map(), scopedScanning: false });
+});
+
+it("defers Lite TODO content searches until requested, including after watcher events", async () => {
+  vi.useFakeTimers();
+  const previous = useProject.getState().settings;
+  useProject.setState({ settings: { lite: { backgroundIndexing: false } } as Settings });
+  dispose.push(() => useProject.setState({ settings: previous }));
+  setup("/p");
+  queueRefresh(["/p/x.ts"]);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(backend.searchStart).not.toHaveBeenCalled();
+  void scanProject();
+  expect(backend.searchStart).toHaveBeenCalledTimes(1);
 });
 
 it("drops the previous project's scan after the project changes", async () => {

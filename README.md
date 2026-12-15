@@ -6,7 +6,7 @@ Open a folder anywhere. The project tree, Git, terminal, Vim support, syntax hig
 
 **One profile for every folder.** Lite seeds [the starter settings](lite/settings.toml) once at `~/Library/Application Support/local.openidea.lite/settings.toml`. Edit that file and restart the app. Existing profiles survive upgrades. No project configuration is required. Project settings cannot override the six switches in `[lite]`.
 
-All six start off. Set `backgroundIndexing` for the full symbol index, `languageServers` for server-based navigation, `diagnostics` for underlines and Problems, `buildDiscovery` for run and build integrations, `dependencyDiscovery` for package and library discovery, or `notifications` for background alerts. Some integrations need more than one switch. Power Save Mode is an ordinary preference and starts on. Disk conflicts and marked command responses stay visible. Other notifications go to history as read.
+All six start off. Set `backgroundIndexing` for the full symbol index, `languageServers` for server-based navigation, `diagnostics` for underlines and Problems, `buildDiscovery` for run and build integrations, `dependencyDiscovery` for package and library discovery, or `notifications` for background alerts. Some integrations need more than one switch. With the full index off, project-wide TODO scanning waits until you open its Project or Changes tab or request a refresh. Power Save Mode is an ordinary preference and starts on. Disk conflicts and marked command responses stay visible. Other notifications go to history as read.
 
 ## Build Lite locally
 
