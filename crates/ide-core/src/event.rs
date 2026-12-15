@@ -117,6 +117,8 @@ pub enum IdeEvent {
     McpBackgroundProjectsChanged,
     /// A phone paired with this desktop, connected, disconnected or was removed.
     MobileDevicesChanged,
+    /// The embedded web server started or stopped (any window may show its state).
+    WebServerStatusChanged,
     /// Agent automations, run history, or session schedules changed on the host.
     AutomationsChanged,
     /// A window entered or left full screen, itself or as a member of a full-screen window group.
@@ -156,6 +158,10 @@ pub enum IdeEvent {
     /// The Unity Editor that has the project open started, stopped, or changed state.
     UnityEditor {
         state: UnityEditorState,
+    },
+    /// The running Unity Editor's com.unity.pipeline service changed state.
+    UnityPipeline {
+        state: UnityPipelineState,
     },
     /// Files or directories changed on disk (after debouncing, ignore rules applied).
     FsChanged {
@@ -484,6 +490,45 @@ pub enum UnityEditorState {
     },
 }
 
+/// Unity Editor play mode, as the pipeline service reports it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum UnityPlayMode {
+    #[default]
+    Stopped,
+    Playing,
+    Paused,
+}
+
+/// The running Unity Editor's com.unity.pipeline service for the project.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum UnityPipelineState {
+    /// No pipeline service answers for this project.
+    #[default]
+    NotConnected,
+    /// The service answered before and is restarting or reloading the domain.
+    Reconnecting,
+    Connected {
+        play_mode: UnityPlayMode,
+        compiling: bool,
+        /// Unity is reloading the editor domain after compiling or entering Play mode.
+        domain_reload: bool,
+    },
+}
+
+/// The outcome of a Recompile Scripts command sent through the pipeline service.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum UnityRecompileResult {
+    Completed,
+    UpToDate,
+    Failed {
+        /// Number of compiler errors Unity reported.
+        errors: u32,
+    },
+}
+
 /// See [`IdeEvent::Direnv`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -520,6 +565,8 @@ pub enum LspRefreshKind {
     CodeLens,
     /// An import or classpath update may have changed inheritance search results.
     Inheritance,
+    /// A Java import completed. The resolved libraries may have changed.
+    JavaClasspath,
     /// The Dart server published a document's Flutter outline.
     FlutterOutline,
     /// Spring bean markers of open documents may have changed.

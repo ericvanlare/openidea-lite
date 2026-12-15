@@ -57,11 +57,19 @@ import { tx } from "@/platform/i18n";
 import { DiffFilesPopup } from "./DiffFilesPopup";
 import { useProject } from "@/platform/project";
 import { isVirtualUri } from "@/platform/virtualDocs";
+import { hasMachineRoute } from "@/platform/tauriCore";
 import { isRemoteWindow } from "@/platform/remote";
 import { useWorkflowSettings } from "@/platform/workflowSettings";
 import { Button, Icon, IconButton, Select, Spinner, T, isPopupOpen, showContextMenu, type MenuItem } from "@/ui";
 import { registerSoftWrapSurface } from "@/workbench/softWrap";
-import { editorService, notifications, usePaneShown, type EditorInput } from "@/workbench/contributions";
+import {
+  editorService,
+  notifications,
+  registerEditorTabViewTitle,
+  useEditorTabId,
+  usePaneShown,
+  type EditorInput,
+} from "@/workbench/contributions";
 import {
   cachedLanguageFor,
   changedLineGutters,
@@ -399,7 +407,7 @@ type Side = "a" | "b";
 type ViewUpdateFn = (u: { docChanged: boolean; selectionSet: boolean }) => void;
 
 /** Esc alone, not while composing text. */
-const plainEscape = (e: KeyboardEvent) =>
+export const plainEscape = (e: KeyboardEvent) =>
   e.key === "Escape" && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !e.nativeEvent.isComposing;
 
 /** Whether `e` is one of the strokes bound to `actionId`. */
@@ -452,6 +460,8 @@ export interface DiffEditorProps {
   onJumpToSource?: () => void;
   /** Closes the diff's editor tab (Esc, IDEA's Close Diff Editor); hosts that aren't tabs leave it out. */
   onClose?: () => void;
+  /** Original input of the enclosing diff tab, when this viewer owns its title. */
+  tabInput?: EditorInput;
   /**
    * A block of the all-in-one diff: as tall as its content (the host scrolls), without the
    * toolbar, side-by-side panes always aligned, and not taking the editor tab's focus.
@@ -541,6 +551,7 @@ export function ResolvedDiffEditor({
 
 function TwoPaneDiff({
   input,
+  tabInput,
   documentOwner,
   toolbarActions,
   onNeighbour,
@@ -571,6 +582,12 @@ function TwoPaneDiff({
     [input_, swapped],
   );
   const { path, left, right } = data;
+  const tabId = useEditorTabId();
+  const swappedTitle = swappedFor === input_ && !input_.title ? diffTitle(data) : undefined;
+  useLayoutEffect(() => {
+    if (tabId && tabInput && swappedTitle !== undefined)
+      return registerEditorTabViewTitle(tabId, tabInput, swappedTitle);
+  }, [tabId, tabInput, swappedTitle]);
   const gitlink = hasGitlink(data);
   const modeLeft = gitModes?.[swapped ? 1 : 0];
   const modeRight = gitModes?.[swapped ? 0 : 1];
@@ -693,9 +710,9 @@ function TwoPaneDiff({
   }, [asked]);
   const setOpts = (patch: Partial<DiffViewOptions>) =>
     setOptsState((o) => {
-      const next = { ...o, ...patch };
-      saveDiffOptions(next);
-      return next;
+      // Merge into what is stored now: options another viewer saved since this one opened stay.
+      saveDiffOptions({ ...loadDiffOptions(), ...patch });
+      return { ...o, ...patch };
     });
 
   // Live documents for file-backed sides (edits sync with editors, undo, save).
@@ -1374,9 +1391,9 @@ function TwoPaneDiff({
 
   // The editor area focuses the tab's host (`[data-editor-focus]`), e.g. after F7 opened the next
   // file: hand that focus on to the diff, so its keymap and Jump to Source apply right away.
-  useEffect(() => {
+  useLayoutEffect(() => {
     // The blocks of an all-in-one diff share one tab: none takes its focus.
-    const host = fit ? null : rootRef.current?.closest<HTMLElement>("[data-editor-focus]");
+    const host = fit || !shown ? null : rootRef.current?.closest<HTMLElement>("[data-editor-focus]");
     const views = viewsRef.current;
     if (!host || !views) return;
     const forward = () => (focusedSide.current === "a" && views.a ? views.a : views.b).focus();
@@ -1386,7 +1403,7 @@ function TwoPaneDiff({
     host.addEventListener("focus", onFocus);
     if (document.activeElement === host) forward();
     return () => host.removeEventListener("focus", onFocus);
-  }, [viewsGen, fit]);
+  }, [viewsGen, fit, shown]);
 
   useEffect(
     () => () => {
@@ -1739,7 +1756,7 @@ function TwoPaneDiff({
   };
   /** Show Diff in External Tool: the panes' text, or a saved file where a side is one. */
   const externalDiff = useWorkflowSettings((s) => s.externalDiff);
-  const canExternal = externalDiff.enabled && !!externalDiff.path && !binary && !metadataLoading;
+  const canExternal = externalDiff.enabled && !!externalDiff.path && !binary && !metadataLoading && !hasMachineRoute();
   const showInExternalTool = () => {
     const views = viewsRef.current;
     if (!views || !canExternal) return false;
@@ -1944,6 +1961,45 @@ function TwoPaneDiff({
     ];
   };
   /**
+   * Find Usages for the symbol at `pos` of a pane, in that pane's own attached document:
+   * the working copy's live document, or a revision's read-only `git-revision:` one (the
+   * host searches it in the revision's text).
+   */
+  const findUsagesItems = (pane: DiffViewerPane | undefined, pos: number | null): MenuItem[] => {
+    if (!pane || pos === null) return [];
+    const attachment =
+      viewMode === "split"
+        ? pane.side === "left"
+          ? attached?.a
+          : attached?.b
+        : unifiedOnLeft
+          ? attached?.a
+          : attached?.b;
+    if (!attachment) return [];
+    const line = pane.view.state.doc.lineAt(pos);
+    const word = pane.view.state.wordAt(pos);
+    return [
+      {
+        label: "Find Usages",
+        shortcut: shortcutLabel("find.usages"),
+        run: () => {
+          // Closing the menu moves focus off the pane; the action's `when`
+          // would then refuse to run. Focus first — the context keys follow
+          // the focusin synchronously.
+          pane.view.focus();
+          void executeAction("find.usages", {
+            doc: attachment.doc,
+            path: attachment.path,
+            line: line.number - 1,
+            col: pos - line.from,
+            word: word ? pane.view.state.sliceDoc(word.from, word.to) : null,
+            view: pane.view,
+          });
+        },
+      },
+    ];
+  };
+  /**
    * The panes' right-click menu: the contributions' items for the clicked line and Git annotations
    * (none: the default menu). The divider between the panes acts on the pane focused last.
    */
@@ -1952,9 +2008,8 @@ function TwoPaneDiff({
     if (!viewer || e.defaultPrevented) return;
     const hit = viewer.panes().find((p) => p.view.dom.contains(e.target as Node | null));
     const pane = hit ?? viewer.focusedPane();
-    const line = hit
-      ? hit.view.state.doc.lineAt(hit.view.posAtCoords({ x: e.clientX, y: e.clientY }, false)).number - 1
-      : -1;
+    const pos = hit ? hit.view.posAtCoords({ x: e.clientX, y: e.clientY }, false) : null;
+    const line = hit && pos !== null ? hit.view.state.doc.lineAt(pos).number - 1 : -1;
     const local = viewsRef.current?.b;
     const inclusion: MenuItem[] = [];
     if (includable && local && hit && line >= 0) {
@@ -1979,8 +2034,13 @@ function TwoPaneDiff({
         );
       }
     }
+    // A deleted row's original-text widget sits outside the main document: the
+    // position beside it is the replacement, not what was clicked. The same
+    // guard the commit-lines inclusion above uses.
+    const originalRow = e.target instanceof Element && !!e.target.closest(".cm-diffChunkRows-deleted");
     const groups = [
       ...(hit ? contribs.map((c) => c.contextMenuItems?.({ side: hit.side, line }) ?? []) : []),
+      originalRow ? [] : findUsagesItems(hit, pos),
       inclusion,
       blameItems(viewer, pane),
     ].filter((g) => g.length);
