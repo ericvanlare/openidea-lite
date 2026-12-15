@@ -11,9 +11,24 @@ pub use crate::proxy_settings::{ProxyKind, ProxyMode, ProxySettings};
 pub use crate::remote_settings::*;
 pub use crate::workflow_settings::*;
 
+/// Desktop permissions are read once, before any windows are opened.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LiteSettings {
+    pub background_indexing: bool,
+    pub language_servers: bool,
+    pub diagnostics: bool,
+    pub build_discovery: bool,
+    pub dependency_discovery: bool,
+    pub notifications: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub lite: Option<LiteSettings>,
     pub general: GeneralSettings,
     pub appearance: AppearanceSettings,
     pub editor: EditorSettings,
@@ -1050,6 +1065,7 @@ impl Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            lite: None,
             general: GeneralSettings::default(),
             appearance: AppearanceSettings::default(),
             editor: EditorSettings::default(),

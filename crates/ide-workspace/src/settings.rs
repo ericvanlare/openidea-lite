@@ -1,4 +1,4 @@
-use ide_core::settings::Settings;
+use ide_core::settings::{LiteSettings, Settings};
 use ide_core::{IdeError, IdeResult, project_dir};
 use parking_lot::RwLock;
 use serde_json::Value as Json;
@@ -21,6 +21,13 @@ pub fn ui_locale_for(language: &str) -> &'static str {
     UI_LOCALES.iter().copied().find(|locale| *locale == base).unwrap_or("en")
 }
 
+static DESKTOP_POLICY: std::sync::OnceLock<LiteSettings> = std::sync::OnceLock::new();
+
+/// Call only from desktop entry points. Other clients retain the upstream defaults.
+pub fn freeze_desktop_policy(config_dir: &Path) {
+    DESKTOP_POLICY.get_or_init(|| SettingsStore::load(config_dir, None).effective().lite.unwrap_or_default());
+}
+
 /// Seeds `appearance.locale` from the OS language when the profile has no global settings yet.
 pub fn initialize_global_locale(config_dir: &Path, system_language: impl FnOnce() -> Option<String>) -> io::Result<()> {
     let file = config_dir.join(PROJECT_FILE);
@@ -30,10 +37,8 @@ pub fn initialize_global_locale(config_dir: &Path, system_language: impl FnOnce(
         Err(error) => return Err(error),
     }
     let mut settings = tempfile::NamedTempFile::new_in(config_dir)?;
-    let mut appearance = Table::new();
-    appearance["locale"] = toml_edit::value(ui_locale_for(&system_language().unwrap_or_default()));
-    let mut document = DocumentMut::new();
-    document["appearance"] = Item::Table(appearance);
+    let mut document = include_str!("../../../lite/settings.toml").parse::<DocumentMut>().expect("Lite defaults");
+    document["appearance"]["locale"] = toml_edit::value(ui_locale_for(&system_language().unwrap_or_default()));
     settings.write_all(document.to_string().as_bytes())?;
     match settings.persist_noclobber(file) {
         Ok(_) => Ok(()),
@@ -67,6 +72,7 @@ pub enum SettingsScope {
 /// what agents may do without asking (commands run without asking, the modes new tasks start in,
 /// whether new tasks ask for approvals).
 const USER_ONLY: &[&[&str]] = &[
+    &["lite"],
     &["mcpServer"],
     &["remoteDevelopment"],
     &["settingsSync"],
@@ -307,6 +313,14 @@ fn project_settings(user: std::borrow::Cow<'_, UserLayer>, project_file: Option<
         settings.project_structure.content_roots =
             workspace.projects.iter().map(|p| ide_core::ipc_path::to_ipc(p)).collect();
     }
+    if let Some(policy) = DESKTOP_POLICY.get() {
+        settings.lite = Some(*policy);
+        if !policy.build_discovery {
+            settings.languages.java.maven.auto_discover = false;
+            settings.languages.java.maven.linked_projects.clear();
+            settings.languages.java.gradle.linked_projects = Some(Vec::new());
+        }
+    }
     settings
 }
 
@@ -525,7 +539,11 @@ impl SettingsStore {
         if segments.iter().any(|s| s.is_empty()) {
             return Err(IdeError::invalid(format!("invalid settings key {key:?}")));
         }
-        let defaults = defaults_json();
+        // Optional on non-desktop hosts, but still validate each switch by name.
+        let mut defaults = defaults_json();
+        if segments.first() == Some(&"lite") {
+            defaults["lite"] = serde_json::json!(LiteSettings::default());
+        }
         let mut cursor = &defaults;
         let mut map_entry = false;
         for (i, seg) in segments.iter().enumerate() {
@@ -996,7 +1014,7 @@ mod tests {
         let config = tempfile::tempdir().unwrap();
         initialize_global_locale(config.path(), || Some("tr-TR".into())).unwrap();
         let written = std::fs::read_to_string(config.path().join("settings.toml")).unwrap();
-        assert_eq!(written, "[appearance]\nlocale = \"tr\"\n");
+        assert!(written.contains("[lite]"));
         let store = SettingsStore::load(config.path(), None);
         assert_eq!(store.effective().appearance.locale, "tr");
         store.set(SettingsScope::Global, "appearance.locale", Json::from("en")).unwrap();

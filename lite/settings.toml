@@ -1,0 +1,30 @@
+# Copied once to the Lite user profile. Restart after changing [lite].
+[lite]
+backgroundIndexing = false
+languageServers = false
+diagnostics = false
+buildDiscovery = false
+dependencyDiscovery = false
+notifications = false
+
+[general]
+powerSaveMode = true
+
+[appearance]
+showToolWindowBadges = false
+
+[appearance.statusBarWidgets]
+"python.interpreter" = false
+"agents.status" = false
+
+[appearance.mainToolbar]
+left = ["project", "vcs.branch"]
+center = []
+right = ["action:navigate.searchEverywhere"]
+hidden = ["agents.newTask"]
+
+[editor]
+inlayHints = false
+
+[editor.inlay]
+codeVision = false

@@ -95,6 +95,7 @@ impl AppState {
         if let Err(error) = ide_workspace::settings::initialize_global_locale(&config_dir, system_ui_language) {
             tracing::warn!(%error, "cannot initialize the UI language");
         }
+        ide_workspace::settings::freeze_desktop_policy(&config_dir);
         let runtime = tauri::async_runtime::handle().inner().clone();
         let global_sink = coalescing_sink(Arc::new(TauriSink { app: app.clone(), window: None }), runtime.clone());
         let languages = Arc::new(LanguageRegistry::load(Some(&config_dir.join("languages")))?);

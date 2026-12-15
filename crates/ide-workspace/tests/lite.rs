@@ -1,0 +1,37 @@
+use ide_workspace::{SettingsScope, SettingsStore, settings::*, settings_sync};
+use serde_json::json;
+
+#[test]
+fn lite_global_policy_is_stable_across_roots_and_saves() {
+    let home = tempfile::tempdir().unwrap();
+    let first = tempfile::tempdir().unwrap();
+    let second = tempfile::tempdir().unwrap();
+    let dir = home.path();
+    initialize_global_locale(dir, || Some("fr".into())).unwrap();
+    let store = SettingsStore::load(dir, Some(first.path()));
+    let defaults = store.effective();
+    assert_eq!(defaults.appearance.locale, "fr");
+    assert!(defaults.general.power_save_mode && !defaults.editor.inlay.code_vision);
+    assert_eq!(defaults.lite, Some(Default::default()));
+    assert!(!store.file(SettingsScope::Project).unwrap().exists());
+    store.set(SettingsScope::Global, "lite.notifications", json!(true)).unwrap();
+    initialize_global_locale(dir, || panic!("existing profile")).unwrap();
+    let policy = store.reload().lite.unwrap();
+    assert!(policy.notifications);
+    freeze_desktop_policy(dir);
+    let file = store.file(SettingsScope::Project).unwrap();
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, "[lite]\nbackgroundIndexing=true\nnotifications=false\n").unwrap();
+    assert!(store.set(SettingsScope::Project, "lite.diagnostics", json!(true)).is_err());
+    assert_eq!(store.reload().lite, Some(policy));
+    store.set(SettingsScope::Global, "lite.languageServers", json!(true)).unwrap();
+    store.set(SettingsScope::Global, "editor.fontSize", json!(15)).unwrap();
+    assert!(store.layer(SettingsScope::Global).lite.unwrap().language_servers);
+    assert_eq!(store.effective().lite, Some(policy));
+    assert_eq!(store.for_project(second.path()).effective().lite, Some(policy));
+    assert_eq!(store.reader().effective(second.path()).lite, Some(policy));
+    let layer = json!({"lite":policy});
+    assert_eq!(settings_sync::clean("other", &layer), json!({}));
+    let remote = [(settings_sync::file_name("other"), settings_sync::to_file(&layer))].into();
+    assert_eq!(settings_sync::from_files(&remote, "other"), Some(json!({})));
+}

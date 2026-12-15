@@ -529,6 +529,7 @@ fn run_headless_scheduler(identifier: &str) -> i32 {
     let Ok(data_dir) = ide_host::data_dirs::data_dir(identifier) else { return 1 };
     let Ok(local_data_dir) = ide_host::data_dirs::startup_local_data_dir(identifier) else { return 1 };
     let _ = std::fs::create_dir_all(&config_dir);
+    ide_workspace::settings::freeze_desktop_policy(&config_dir);
     let _ = std::fs::create_dir_all(&data_dir);
     let _ = std::fs::create_dir_all(&local_data_dir);
     ide_tools::extend_process_path(&local_data_dir);

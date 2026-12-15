@@ -49,6 +49,7 @@ pub fn merge_plugins(remote: Option<&str>, machine: &str, local: &PluginList) ->
 /// version it last ran, Power Save Mode) and per-project or plugin-defined values. Besides these,
 /// [`is_local_key`] drops every environment, argument, command and path setting.
 const NEVER: &[&[&str]] = &[
+    &["lite"],
     &["settingsSync"],
     &["general", "lastRunVersion"],
     &["general", "powerSaveMode"],
