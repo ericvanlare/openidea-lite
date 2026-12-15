@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "./fixtures";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("built-in Select All skips inactive Markdown previews", async ({ workbench: page }) => {
   const preview = page.getByRole("document", { name: "Markdown preview" });

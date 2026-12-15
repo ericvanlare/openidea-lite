@@ -145,8 +145,8 @@ describe("Markdown split resizer", () => {
     expect(labels).toEqual(["Editor Only", "Editor and Preview", "Formatted Source", "Live Preview", "Preview Only"]);
   });
 
-  it("hides Live Preview for MDX files and falls back to split preview even when default mode is live", () => {
-    useMarkdownModes.setState({ byTab: {}, fallback: "live" });
+  it.each(["live", "formatted"] as const)("uses split for MDX when the last Markdown layout was %s", (fallback) => {
+    useMarkdownModes.setState({ byTab: {}, fallback });
     render(
       <MarkdownEditor path="/p/docs/page.mdx" tabId="mdx-tab">
         <div data-testid="mdx-source" />
