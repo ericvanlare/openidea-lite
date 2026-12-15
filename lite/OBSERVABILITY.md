@@ -1,6 +1,6 @@
 # Observing background work in OpenIDEA Lite
 
-**Status** Proposed for review · [Lite design](../EDD.md) · Local macOS desktop
+**Status** Accepted after [design review](https://github.com/ericvanlare/openidea-lite/commit/9b15ce0602b60e1689bf7daabc0b528e9d7317da) · [Lite design](../EDD.md) · Local macOS desktop
 
 ## Decision
 
