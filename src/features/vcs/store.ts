@@ -10,6 +10,8 @@
  */
 import { onWorkflowSettingsChange, workflowSettings } from "@/platform/workflowSettings";
 import { create } from "zustand";
+import { isPowerSaveMode } from "@/platform/editorSettings";
+import { logRead } from "./log/reads";
 import type { Branch, BranchInfo, FileStatus, Stash, TrackedTip, UnfetchedBranch, VcsKind } from "@/bindings";
 import { call, commands, isTauri, onIdeEvent } from "@/platform/ipc";
 import { setContext } from "@/platform/context";
@@ -836,9 +838,25 @@ export function applyStatus(
  */
 export const otherSystemLines = new Map<string, Promise<Branch[]>>();
 
+// The log, tree and filters ask for the same Git branches in one render.
+// Forget the batch before the next turn so a later refresh always gets a fresh read.
+const branchBatch = new Map<string, Promise<Branch[]>>();
+
 /** Shares a branch lookup across background refreshes, including while it waits for authentication. */
 export function branchLines(repo: string | null, refresh = false): Promise<Branch[]> {
-  if (!repo || vcsKindOf(repo) === "git") return call(commands.vcsBranches(repo));
+  if (!repo || vcsKindOf(repo) === "git") {
+    if (!repo || refresh || !isPowerSaveMode()) return call(commands.vcsBranches(repo));
+    const pending = branchBatch.get(repo);
+    if (pending) return pending;
+    if (!branchBatch.size) queueMicrotask(() => branchBatch.clear());
+    const generation = projectGeneration;
+    const read = logRead(
+      () => call(commands.vcsBranches(repo)),
+      () => projectGeneration === generation,
+    );
+    branchBatch.set(repo, read);
+    return read;
+  }
   const cached = otherSystemLines.get(repo);
   if (!refresh && cached) return cached;
   const request = call(commands.vcsBranches(repo));

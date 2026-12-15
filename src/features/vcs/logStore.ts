@@ -3,6 +3,8 @@ import { branchesByRepo, commitKey, commitRepo, mergeRepoLogs, type RepoCommit }
 import { create } from "zustand";
 import { useContext } from "react";
 import { LogIdContext } from "./logContext";
+import { logRead } from "./log/reads";
+import { isPowerSaveMode } from "@/platform/editorSettings";
 import { setContext } from "@/platform/context";
 import { maybeEditorService, notifications } from "@/workbench/contributions";
 import { tx } from "@/platform/i18n";
@@ -212,7 +214,7 @@ let me: { repo: string | null; value: Promise<string | null> } | null = null;
 function currentUser(): Promise<string | null> {
   const repo = currentRepo();
   if (me?.repo !== repo) {
-    const get = (key: string) => call(commands.vcsConfigGet(repo, key)).catch(() => null);
+    const get = (key: string) => logRead(() => call(commands.vcsConfigGet(repo, key))).catch(() => null);
     me = { repo, value: get("user.email").then(async (email) => email || (await get("user.name"))) };
   }
   return me.value;
@@ -1147,7 +1149,9 @@ function loadPage(replace: boolean, id: string, before = false): Promise<void> {
         return;
       }
       const limit = Math.min(replace ? Math.max(PAGE, s.commits.length) : PAGE, cap - loaded);
+      const current = () => logState(id).generation === gen;
       const refs = await branchesByRepo(roots.filter((r): r is string => !!r));
+      if (!current()) return;
       const knownRefs = new Set(
         Object.values(refs)
           .flat()
@@ -1164,15 +1168,21 @@ function loadPage(replace: boolean, id: string, before = false): Promise<void> {
               ]
             : f.branches.filter((ref) => !knownRefs.has(ref) || (repo && refs[repo]?.some((b) => b.name === ref)));
           if (f.branches.length && !branches.length) return [];
-          const config = (key: string) => call(commands.vcsConfigGet(repo, key)).catch(() => null);
-          const [userEmail, userName] = await Promise.all([config("user.email"), config("user.name")]);
+          const previous = s.commits.filter((c) => commitRepo(c) === repo) as RepoCommit[];
+          // Keep the same identity while paging. A reload always reads Git config again.
+          const identity = !replace && isPowerSaveMode() ? previous[0] : undefined;
+          const config = (key: string) =>
+            logRead(() => call(commands.vcsConfigGet(repo, key)), current).catch(() => null);
+          const [userEmail, userName] =
+            identity?.user && identity.userName
+              ? [identity.user, identity.userName]
+              : await Promise.all([config("user.email"), config("user.name")]);
           const user = userEmail || userName;
           const ownAuthors = [
             ...new Set([...resolveAuthors(f.authors, user), ...(f.authors.includes(ME) && userName ? [userName] : [])]),
           ];
           if (f.authors.length && !ownAuthors.length) return [];
-          if (logState(id).generation !== gen) return [];
-          const previous = s.commits.filter((c) => commitRepo(c) === repo);
+          if (!current()) return [];
           const boundary =
             !staleAuthors.has(id) &&
             replace &&
@@ -1197,7 +1207,6 @@ function loadPage(replace: boolean, id: string, before = false): Promise<void> {
             const request = nextRequestId();
             const requests = pageRequests.get(id) ?? new Set<RequestId>();
             pageRequests.set(id, requests);
-            requests.add(request);
             const query: LogQuery = {
               branch: null,
               branches,
@@ -1231,7 +1240,10 @@ function loadPage(replace: boolean, id: string, before = false): Promise<void> {
               sinceMs: f.date?.after ?? null,
               untilMs: f.date?.before ?? null,
             };
-            return call(commands.vcsLog(repo, query)).finally(() => requests.delete(request));
+            return logRead(() => {
+              requests.add(request);
+              return call(commands.vcsLog(repo, query)).finally(() => requests.delete(request));
+            }, current);
           };
           let page: RepoCommit[] = await fetchPage(boundary);
           if (boundary && page.at(-1)?.id === boundary) {

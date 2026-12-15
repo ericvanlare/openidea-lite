@@ -53,6 +53,7 @@ import {
   useGitLog,
 } from "./logStore";
 import { branchesByRepo } from "./multiRoot";
+import { logRead } from "./log/reads";
 import { stripSlash } from "./model";
 import { clearConsole, useVcsConsole } from "./ops";
 import { loadBranches, refreshNow, useAnyGit, useVcs } from "./store";
@@ -210,9 +211,11 @@ export function LogView() {
   const externalRefs = useRef<string | null>(null);
   useEffect(() => {
     let live = true;
+    const current = () => live;
+    const refsFor = (root: string) => logRead(() => call(commands.vcsLogRefs(root)), current);
     void Promise.all([
       branchesByRepo(repo),
-      Promise.all(repo.map(async (root) => [root, await call(commands.vcsLogRefs(root))] as const)),
+      Promise.all(repo.map(async (root) => [root, await refsFor(root)] as const)),
     ])
       .then(([all, refs]) => {
         if (!live) return;
@@ -232,8 +235,12 @@ export function LogView() {
   useEffect(() => {
     if (!readOnly) return;
     let live = true;
+    const current = () => live;
+    let polling = false;
     const timer = setInterval(() => {
-      void Promise.all(repo.map((root) => call(commands.vcsLogRefs(root))))
+      if (polling) return;
+      polling = true;
+      void Promise.all(repo.map((root) => logRead(() => call(commands.vcsLogRefs(root)), current)))
         .then((refs) => {
           if (!live) return;
           const signature = JSON.stringify(refs);
@@ -243,7 +250,10 @@ export function LogView() {
           }
           externalRefs.current = signature;
         })
-        .catch(() => undefined);
+        .catch(() => undefined)
+        .finally(() => {
+          polling = false;
+        });
     }, 5000);
     return () => {
       live = false;
