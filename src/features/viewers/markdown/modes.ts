@@ -1,12 +1,12 @@
-/** Markdown editor layout per editor tab: Editor only / Editor and Preview / Live Preview / Preview only. */
+/** Markdown editor layout per editor tab: Editor only / Editor and Preview / Formatted Source / Live Preview / Preview only. */
 import type { MarkdownDefaultViewMode } from "@/bindings";
 import { currentMarkdownDefaultViewMode, useMarkdownDefaultViewMode } from "@/platform/languageSettings";
 import { isMdxPath } from "../fileKinds";
 import { createLayoutModes, modeOf, type LayoutMode, type LayoutModesState } from "../layoutModes";
 
-export type MarkdownLayoutMode = LayoutMode | "live";
+export type MarkdownLayoutMode = LayoutMode | "live" | "formatted";
 
-const MARKDOWN_MODES: readonly MarkdownLayoutMode[] = ["editor", "split", "live", "preview"];
+const MARKDOWN_MODES: readonly MarkdownLayoutMode[] = ["editor", "split", "formatted", "live", "preview"];
 
 const markdown = createLayoutModes<MarkdownLayoutMode>("openidea.markdown.defaultMode", MARKDOWN_MODES, "split");
 const drafts = createLayoutModes<MarkdownLayoutMode>("openidea.markdown.draftMode", MARKDOWN_MODES, "live");
@@ -15,9 +15,9 @@ export const DRAFT_SCHEME = "markdown-draft:";
 /** Tabs auto-pinned on mount rather than explicitly switched by the user. */
 const autoPinnedTabs = new Set<string>();
 
-/** MDX files use `MdxPreviewPane` rather than TipTap Live Preview; clamp `"live"` to `"split"`. */
+/** MDX files use their own preview and fall back to split for Markdown-only modes. */
 export function effectiveMarkdownMode(mode: MarkdownLayoutMode, path: string): MarkdownLayoutMode {
-  return mode === "live" && isMdxPath(path) ? "split" : mode;
+  return (mode === "live" || mode === "formatted") && isMdxPath(path) ? "split" : mode;
 }
 
 /**

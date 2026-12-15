@@ -82,6 +82,8 @@ import { renderMath } from "@/editor/lsp/renderMarkdownMath";
 import type { renderMathSvg } from "./mathSvg";
 import { renderParallelMath } from "./parallelMathSvg";
 import { pinMarkdownMode, releaseMarkdownMode, useMarkdownMode } from "./modes";
+import { useFormattedSource } from "./formattedSource";
+import formattedStyles from "./FormattedSource.module.css";
 import { MarkdownLayoutActions } from "./MarkdownLayoutActions";
 import {
   ANCHOR_PREFIX,
@@ -151,6 +153,23 @@ function openExternal(url: string) {
   else window.open(url, "_blank", "noopener");
 }
 
+/** A plain click edits the label. Follow its hidden destination on ⌘/Ctrl-click. */
+async function followSourceLink(e: MouseEvent, path: string) {
+  if (e.button !== 0 || !(e.metaKey || e.ctrlKey) || !(e.target instanceof Element)) return;
+  const href = e.target.closest<HTMLElement>("[data-md-href]")?.dataset.mdHref;
+  const target = href && resolveLink(path, href);
+  if (!target) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (target.kind === "external") return openExternal(target.url);
+  const dest = target.kind === "anchor" ? { path, anchor: target.id, line: undefined } : target;
+  const line = dest.line ?? (dest.anchor ? await anchorLine(dest.path, dest.anchor) : undefined);
+  await maybeEditorService()?.openFile(dest.path, {
+    focus: true,
+    ...(line !== undefined ? { selection: { line, col: 0 } } : {}),
+  });
+}
+
 /** Wrapper that gives each preview image its own ⌘/Ctrl+wheel pan/zoom, like a Mermaid diagram. */
 const IMAGE_ZOOM = "image-zoom";
 
@@ -188,8 +207,11 @@ export function MarkdownEditor({
   draftView?: EditorView;
 }) {
   const isMdx = !draftView && isMdxPath(path);
-  const mode = useMarkdownMode(tabId, path);
+  const layout = useMarkdownMode(tabId, path);
+  const formatted = layout === "formatted";
+  const mode = formatted ? "editor" : layout;
   const tabError = useTabErrors((s) => s[tabId]);
+  useFormattedSource(tabId, formatted && !tabError);
   const shown = usePaneShown();
   const stacked = useMarkdownPreviewLayout() === "stacked";
   const sourcePath = usePreviewSourcePath(path, tabId, !draftView && shown && mode !== "editor");
@@ -300,7 +322,11 @@ export function MarkdownEditor({
           disabled={mode === "preview" || mode === "live"}
           {...splitBounds}
         >
-          <div ref={editorRef} className={styles.editor}>
+          <div
+            ref={editorRef}
+            className={clsx(styles.editor, formatted && formattedStyles.root)}
+            onMouseDownCapture={formatted ? (e) => void followSourceLink(e, path) : undefined}
+          >
             {children}
           </div>
         </SplitPanel>

@@ -3225,6 +3225,7 @@
   "Literal keyword": "Literal keyword",
   "Live": "Live",
   "Live Objects": "Live Objects",
+  "Formatted Source": "Formatted Source",
   "Live Preview": "Live Preview",
   "Live objects by type, largest first. Object Size is one object of the type, so totals of strings and arrays are estimates. Open the .gcdump file in PerfView or Visual Studio for paths to roots.": "Live objects by type, largest first. Object Size is one object of the type, so totals of strings and arrays are estimates. Open the .gcdump file in PerfView or Visual Studio for paths to roots.",
   "Live templates": "Live templates",

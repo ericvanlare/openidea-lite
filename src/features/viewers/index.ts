@@ -165,6 +165,19 @@ function markdownActions(): Action[] {
     mode("markdown.editorOnly", "Editor Only", "editor", "editor-only"),
     mode("markdown.editorAndPreview", "Editor and Preview", "split", "editor-preview"),
     {
+      id: "markdown.formattedSource",
+      title: "Formatted Source",
+      category: "Markdown",
+      icon: "edit",
+      keywords: ["markdown", "preview", "source", "layout"],
+      when: "textEditorActive && !markdownDraftTab",
+      enabled: ({ arg }) => !!markdownLiveTarget(arg),
+      run: ({ arg }) => {
+        const tabId = markdownLiveTarget(arg);
+        if (tabId) setMarkdownMode(tabId, "formatted");
+      },
+    },
+    {
       id: "markdown.livePreview",
       title: "Live Preview",
       category: "Markdown",
