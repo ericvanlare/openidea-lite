@@ -81,6 +81,7 @@ import { renderMath } from "@/editor/lsp/renderMarkdownMath";
 import type { renderMathSvg } from "./mathSvg";
 import { renderParallelMath } from "./parallelMathSvg";
 import { modeOf, pinMarkdownMode, useMarkdownModes } from "./modes";
+import { useLivePreview } from "./livePreview";
 import { MarkdownLayoutActions } from "./MarkdownLayoutActions";
 import {
   ANCHOR_PREFIX,
@@ -143,6 +144,23 @@ function openExternal(url: string) {
   else window.open(url, "_blank", "noopener");
 }
 
+/** A plain click edits the label. Follow its hidden destination on ⌘/Ctrl-click. */
+async function followLiveLink(e: MouseEvent, path: string) {
+  if (e.button !== 0 || !(e.metaKey || e.ctrlKey) || !(e.target instanceof Element)) return;
+  const href = e.target.closest<HTMLElement>("[data-md-href]")?.dataset.mdHref;
+  const target = href && resolveLink(path, href);
+  if (!target) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (target.kind === "external") return openExternal(target.url);
+  const dest = target.kind === "anchor" ? { path, anchor: target.id, line: undefined } : target;
+  const line = dest.line ?? (dest.anchor ? await anchorLine(dest.path, dest.anchor) : undefined);
+  await maybeEditorService()?.openFile(dest.path, {
+    focus: true,
+    ...(line !== undefined ? { selection: { line, col: 0 } } : {}),
+  });
+}
+
 /** Wrapper that gives each preview image its own ⌘/Ctrl+wheel pan/zoom, like a Mermaid diagram. */
 const IMAGE_ZOOM = "image-zoom";
 
@@ -181,7 +199,9 @@ export function MarkdownEditor({
   const tabError = useTabErrors((s) => s[tabId]);
   const shown = usePaneShown();
   const stacked = useMarkdownPreviewLayout() === "stacked";
-  const sourcePath = usePreviewSourcePath(path, tabId, shown && mode !== "editor");
+  const showPreview = mode === "split" || mode === "preview";
+  const sourcePath = usePreviewSourcePath(path, tabId, shown && showPreview);
+  useLivePreview(tabId, mode === "live" && !tabError);
   useEffect(() => pinMarkdownMode(tabId), [tabId]);
   const ref = useRef<HTMLDivElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
@@ -270,12 +290,16 @@ export function MarkdownEditor({
             single resizable panel: two enabled panels without a separator get an implicit resize region between
             them, which for a hidden panel spans everything left of the preview. */}
         <SplitPanel id="editor" style={{ overflow: "hidden" }} disabled={mode === "preview"} {...splitBounds}>
-          <div ref={editorRef} className={styles.editor}>
+          <div
+            ref={editorRef}
+            className={styles.editor}
+            onMouseDownCapture={mode === "live" ? (e) => void followLiveLink(e, path) : undefined}
+          >
             {children}
           </div>
         </SplitPanel>
         {mode === "split" && <SplitHandle aria-label={tx("Resize Markdown preview")} />}
-        {mode !== "editor" && (
+        {showPreview && (
           <SplitPanel id="preview" style={{ overflow: "hidden" }} {...splitBounds}>
             <Suspense
               fallback={

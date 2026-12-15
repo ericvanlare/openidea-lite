@@ -133,9 +133,9 @@ function markdownActions(): Action[] {
     title,
     category: "Markdown",
     icon,
-    keywords: ["markdown", "svg", "preview", "layout"],
+    keywords: m === "live" ? ["markdown", "preview", "layout"] : ["markdown", "svg", "preview", "layout"],
     when: "textEditorActive",
-    enabled: ({ arg }) => !!layoutTarget(arg),
+    enabled: ({ arg }) => (m === "live" ? layoutTarget(arg)?.set === setMarkdownMode : !!layoutTarget(arg)),
     run: ({ arg }) => {
       const target = layoutTarget(arg);
       target?.set(target.tabId, m);
@@ -143,6 +143,7 @@ function markdownActions(): Action[] {
   });
   return [
     mode("markdown.editorOnly", "Editor Only", "editor", "editor-only"),
+    mode("markdown.livePreview", "Live Preview", "live", "edit"),
     mode("markdown.editorAndPreview", "Editor and Preview", "split", "editor-preview"),
     mode("markdown.previewOnly", "Preview Only", "preview", "preview-only"),
     {

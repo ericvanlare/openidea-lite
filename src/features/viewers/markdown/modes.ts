@@ -1,9 +1,9 @@
-/** Markdown editor layout per editor tab: Editor only / Editor and Preview / Preview only. */
+/** Markdown also supports an editable preview in the source pane. */
 import { createLayoutModes, modeOf } from "../layoutModes";
 
 export { modeOf };
 
-const markdown = createLayoutModes("openidea.markdown.defaultMode");
+const markdown = createLayoutModes("openidea.markdown.defaultMode", "live");
 
 export const useMarkdownModes = markdown.useModes;
 export const useMarkdownSourceHidden = markdown.useSourceHidden;

@@ -5,7 +5,7 @@
  */
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 
-export type LayoutMode = "editor" | "split" | "preview";
+export type LayoutMode = "editor" | "split" | "preview" | "live";
 
 const MODES: readonly LayoutMode[] = ["editor", "split", "preview"];
 
@@ -27,11 +27,12 @@ export interface LayoutModes {
 }
 
 /** The layouts of one kind of file, the last one chosen kept under `storageKey`. */
-export function createLayoutModes(storageKey: string): LayoutModes {
+export function createLayoutModes(storageKey: string, ...extraModes: LayoutMode[]): LayoutModes {
+  const modes = [...MODES, ...extraModes];
   const stored = (): LayoutMode => {
     try {
       const v = localStorage.getItem(storageKey);
-      return MODES.includes(v as LayoutMode) ? (v as LayoutMode) : "split";
+      return modes.includes(v as LayoutMode) ? (v as LayoutMode) : "split";
     } catch {
       return "split";
     }
@@ -45,6 +46,7 @@ export function createLayoutModes(storageKey: string): LayoutModes {
       useModes.setState((s) => ({ byTab: { ...s.byTab, [tabId]: s.fallback } }));
     },
     set: (tabId, mode) => {
+      if (!modes.includes(mode)) return;
       useModes.setState((s) => ({ byTab: { ...s.byTab, [tabId]: mode }, fallback: mode }));
       try {
         localStorage.setItem(storageKey, mode);
