@@ -4,11 +4,11 @@ import type { LiteSettings } from "@/bindings";
 export function enabledInLite(name: string, policy: LiteSettings): boolean {
   switch (name) {
     case "editor-lsp":
-      return policy.languageServers || policy.diagnostics;
+      return policy.languageServers === true || policy.diagnostics === true;
     case "lsp-messages":
-      return policy.languageServers;
+      return policy.languageServers === true;
     case "tools":
-      return policy.languageServers && policy.dependencyDiscovery;
+      return policy.languageServers === true && policy.dependencyDiscovery === true;
     case "run":
     case "run-anything":
     case "build":
@@ -20,7 +20,7 @@ export function enabledInLite(name: string, policy: LiteSettings): boolean {
     case "unity":
     case "aspnet":
     case "logcat":
-      return policy.buildDiscovery;
+      return policy.buildDiscovery === true;
     case "dependencies":
     case "libraries":
     case "django":
@@ -28,9 +28,9 @@ export function enabledInLite(name: string, policy: LiteSettings): boolean {
     case "graphql":
     case "rails":
     case "pytest":
-      return policy.dependencyDiscovery;
+      return policy.dependencyDiscovery === true;
     case "whats-new":
-      return policy.notifications;
+      return policy.notifications === true;
     default:
       return true;
   }

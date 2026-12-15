@@ -2632,6 +2632,8 @@ export const commands = {
 	 *  `PATH`, in `/usr/bin` and `/usr/local/bin`, pyenv's, and the project's virtualenv. Empty off Windows.
 	 */
 	sdkWslPythons: (distro: string) => typedError<string[], IdeError>(__TAURI_INVOKE("sdk_wsl_pythons", { distro })),
+	/**  Only explicit file navigation may start a cold filename scan. */
+	searchFileNames: (query: string, limit: number, directories: boolean) => typedError<FileMatch[], IdeError>(__TAURI_INVOKE("search_file_names", { query, limit, directories })),
 	/**
 	 *  Find in Files. Results stream through `on_event`; ends with `Done`.
 	 *  Cancel with `cancel_request(request)`.
@@ -13904,6 +13906,16 @@ export type LinkTarget = "dir" | "file" |
 /**  Dangling, outside the repository (absolute or above its root), or a link loop. */
 "unresolved";
 
+/**  Desktop permissions are read once, before any windows are opened. */
+export type LiteSettings = {
+	backgroundIndexing?: boolean,
+	languageServers?: boolean,
+	diagnostics?: boolean,
+	buildDiscovery?: boolean,
+	dependencyDiscovery?: boolean,
+	notifications?: boolean,
+};
+
 /**  Settings › System Settings › Caches: where the local data lives. */
 export type LocalDataInfo = {
 	/**  The directory in use by this run. */
@@ -18485,6 +18497,7 @@ export type SettingsWindowInit_Serialize = {
 };
 
 export type Settings_Deserialize = {
+	lite?: LiteSettings | null,
 	general?: GeneralSettings,
 	appearance?: AppearanceSettings_Deserialize,
 	editor?: EditorSettings_Deserialize,
@@ -18568,6 +18581,7 @@ export type Settings_Deserialize = {
 };
 
 export type Settings_Serialize = {
+	lite?: LiteSettings | null,
 	general: GeneralSettings,
 	appearance: AppearanceSettings_Serialize,
 	editor: EditorSettings_Serialize,
