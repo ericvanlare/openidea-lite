@@ -650,22 +650,27 @@ pub(crate) fn update_endpoint_env() -> Option<String> {
     None
 }
 
-/// Lite ships without endpoints, which also hides Check for Updates.
+/// Only signed Lite releases opt in. Local builds hide Check for Updates.
 pub fn updates_configured<R: tauri::Runtime>(app: &AppHandle<R>) -> bool {
     !config_endpoints(app).is_empty() || update_endpoint_env().is_some()
 }
 
 const CNB_ENDPOINT: &str = "https://cnb.cool/l0ng-ai/openidea/-/releases/latest/download/latest.json";
 
+const LITE_ENDPOINT: &str = "https://github.com/ericvanlare/openidea-lite/releases/latest/download/latest.json";
+
 fn config_endpoints<R: tauri::Runtime>(app: &AppHandle<R>) -> Vec<String> {
-    app.config()
-        .plugins
-        .0
-        .get("updater")
-        .and_then(|u| u.get("endpoints"))
-        .and_then(|e| e.as_array())
-        .map(|e| e.iter().filter_map(|u| u.as_str().map(String::from)).collect())
-        .unwrap_or_default()
+    lite_endpoints(app.config().plugins.0.get("updater"))
+}
+
+fn lite_endpoints(config: Option<&serde_json::Value>) -> Vec<String> {
+    if let Some(updater) = config
+        && updater["endpoints"] == serde_json::json!([LITE_ENDPOINT])
+        && updater["requireSignedVersion"] == true
+    {
+        return vec![LITE_ENDPOINT.into()];
+    }
+    Vec::new()
 }
 
 /// The Stable channel's GitHub manifest, `plugins.updater.endpoints` of a stable build.
@@ -679,7 +684,8 @@ const NIGHTLY_ENDPOINT: &str = "https://github.com/l0ng-ai/openidea/releases/dow
 /// stable releases. Bundles of both channels are signed with one key, so any of them verifies.
 /// No configured endpoint (a build without updates) means no endpoint at all.
 fn source_endpoints(official: Vec<String>, channel: UpdateChannel, source: UpdateSource, version: &str) -> Vec<String> {
-    if official.is_empty() {
+    // A saved channel or mirror preference must never redirect a Lite update.
+    if official.is_empty() || official == [LITE_ENDPOINT] {
         return official;
     }
     let github = if channel == UpdateChannel::of_version(version) {
@@ -1149,11 +1155,23 @@ mod tests {
         }
     }
 
-    /// The constants are the URLs the release and nightly scripts publish to.
     #[test]
-    fn channel_endpoints_match_the_build_configuration() {
-        assert!(include_str!("../../tauri.conf.json").contains(STABLE_ENDPOINT));
-        assert!(include_str!("../../../scripts/nightly-prepare.ts").contains(NIGHTLY_ENDPOINT));
+    fn lite_update_routing() {
+        let local: serde_json::Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        assert!(local["plugins"]["updater"]["endpoints"] == serde_json::json!([]));
+        assert!(lite_endpoints(Some(&local["plugins"]["updater"])).is_empty());
+        assert!(update_endpoint_env().is_none());
+        let mut config = serde_json::json!({"endpoints": [LITE_ENDPOINT], "requireSignedVersion": true});
+        for channel in [UpdateChannel::Stable, UpdateChannel::Nightly] {
+            for source in [UpdateSource::Github, UpdateSource::Cnb] {
+                assert_eq!(source_endpoints(lite_endpoints(Some(&config)), channel, source, "1.0.1"), [LITE_ENDPOINT]);
+            }
+        }
+        config["endpoints"] = serde_json::json!([LITE_ENDPOINT, STABLE_ENDPOINT]);
+        assert!(lite_endpoints(Some(&config)).is_empty());
+        config["endpoints"] = serde_json::json!([LITE_ENDPOINT]);
+        config["requireSignedVersion"] = false.into();
+        assert!(lite_endpoints(Some(&config)).is_empty());
     }
 
     /// Switching a nightly back to Stable does not downgrade it: the updater installs only a
