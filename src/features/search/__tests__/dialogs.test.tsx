@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import type { Settings } from "@/bindings";
+import { installTaskEvents, useTasks } from "@/workbench/tasks";
 import { registerAction } from "@/platform/actions";
 import { clearContext, getContext, setContext, type ContextKeys } from "@/platform/context";
 import { useProject } from "@/platform/project";
@@ -228,6 +230,39 @@ describe("Search Everywhere dialog", () => {
     expect(within(reopened).getByRole("button", { name: "Match Case" })).toHaveAttribute("aria-pressed", "true");
     expect(within(reopened).getByRole("button", { name: "Words" })).toHaveAttribute("aria-pressed", "false");
     expect(within(reopened).getByRole("button", { name: "Regex" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("refreshes Lite filename matches mid-scan without a task or another text search", async () => {
+    const previous = useProject.getState().settings;
+    const uninstall = installTaskEvents();
+    try {
+      useProject.setState({ settings: { lite: { backgroundIndexing: false } } as Settings });
+      findFiles = async () => [];
+      render(<SearchEverywhereOverlay />);
+      act(() => {
+        emitLocalIdeEvent({ type: "indexState", indexing: true, files: 512, symbols: 0 });
+        showSearchEverywhere("all", { query: "order" });
+      });
+      await tick();
+      expect(document.getElementById("se-results")!.textContent).not.toContain("OrderController");
+      expect(screen.getByRole("status", { name: "Loading" })).toBeInTheDocument();
+      const calls = textSearch.mock.calls.length;
+      findFiles = defaultFindFiles;
+      act(() => emitLocalIdeEvent({ type: "indexState", indexing: true, files: 1024, symbols: 0 }));
+      await tick();
+      expect(document.getElementById("se-results")!.textContent).toContain("OrderController");
+      act(() => emitLocalIdeEvent({ type: "indexState", indexing: false, files: 1024, symbols: 0 }));
+      await tick();
+      expect(screen.queryByRole("status", { name: "Loading" })).toBeNull();
+      expect(textSearch).toHaveBeenCalledTimes(calls);
+      expect(useTasks.getState().tasks).toEqual([]);
+    } finally {
+      uninstall();
+      act(() => {
+        useTasks.setState({ indexing: null });
+        useProject.setState({ settings: previous });
+      });
+    }
   });
 
   it("refreshes the current file query after index invalidation finishes", async () => {

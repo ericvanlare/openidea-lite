@@ -67,7 +67,7 @@ fn assert_filename_only(idx: &ProjectIndex, path: &str) {
 }
 
 #[test]
-fn lite_names_share_a_cold_pass_and_never_read_sources() {
+fn lite_streams_searchable_names_at_open_without_tasks_or_source_reads() {
     for cancel in [false, true] {
         let f = Fixture::new(&[
             ("src/App.rs", "fn main() {}"),
@@ -76,18 +76,22 @@ fn lite_names_share_a_cold_pass_and_never_read_sources() {
             ("vendor/Skip.rs", ""),
             ("src/Old.rs", ""),
         ]);
+        for i in 0..600 {
+            f.write(&format!("many/File{i}.rs"), "fn sample() {}");
+        }
         let (started, scan) = std::sync::mpsc::sync_channel(1);
         let (release, gate) = std::sync::mpsc::sync_channel(1);
         let gate = Mutex::new(Some(gate));
         let sink: SharedSink = Arc::new(move |event| {
-            if let IdeEvent::IndexState { scan: Some(_), .. } = event
+            assert!(!matches!(event, IdeEvent::Task { .. }));
+            if let IdeEvent::IndexState { indexing: true, files: 1.., scan: None, .. } = event
                 && let Some(gate) = gate.lock().take()
             {
                 started.send(()).unwrap();
                 gate.recv_timeout(WAIT).unwrap();
             }
         });
-        let idx = ProjectIndex::on_demand(
+        let idx = ProjectIndex::filenames(
             &f.root,
             Vec::new(),
             vec![],
@@ -96,37 +100,30 @@ fn lite_names_share_a_cold_pass_and_never_read_sources() {
             sink,
         )
         .unwrap();
+        // The worker is paused after publishing the first batch. Neither lookup should wait.
+        scan.recv_timeout(WAIT).unwrap();
+        assert!(idx.status().indexing && idx.status().files < 600 && idx.shared.store.is_none());
+        assert!(!files(&idx, "File").is_empty());
+        assert_eq!(idx.find_dirs("many", 10).len(), 1);
         assert!(idx.set_scope(Vec::new(), vec!["**/vendor".into()]));
         let before = f.write("Before.rs", "fn before() {}");
         idx.update(std::slice::from_ref(&before), &[]);
         idx.mark_recent(&before);
-        assert!(idx.wait_idle(WAIT));
-        assert!(!idx.status().indexing && idx.shared.store.is_none());
-        assert!(files(&idx, "Before").is_empty() && idx.status().files == 0);
-        let request = || {
-            let idx = idx.clone();
-            let (tx, rx) = std::sync::mpsc::channel();
-            std::thread::spawn(move || tx.send(idx.prepare_file_search()).unwrap());
-            rx
-        };
-        let one = request();
-        scan.recv_timeout(WAIT).unwrap();
-        let two = request();
         let old = f.root.join("src/Old.rs");
         let new = f.root.join("src/New.rs");
         std::fs::rename(&old, &new).unwrap();
         idx.update(std::slice::from_ref(&new), &[old]);
         if cancel {
             idx.cancel_file_search();
-            assert!(one.recv_timeout(WAIT).unwrap().is_err());
-            assert!(two.recv_timeout(WAIT).unwrap().is_err());
             release.send(()).unwrap();
+            idx.worker.lock().take().unwrap().join().unwrap();
+            assert!(!idx.status().indexing && idx.status().files < 600);
             continue;
         }
         release.send(()).unwrap();
-        one.recv_timeout(WAIT).unwrap().unwrap();
-        two.recv_timeout(WAIT).unwrap().unwrap();
         assert!(idx.wait_idle(WAIT));
+        assert!(!idx.status().indexing && idx.status().files >= 600);
+        assert_eq!(files(&idx, "Before"), ["Before.rs"]);
         assert_eq!(idx.recent_files(), vec![before]);
         assert!(files(&idx, "Skip").is_empty() && files(&idx, "Old").is_empty());
         assert_eq!(files(&idx, "New"), ["src/New.rs"]);

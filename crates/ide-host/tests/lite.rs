@@ -9,7 +9,7 @@ use std::{
 };
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn lite_mixed_project_keeps_git_documents_and_text_search_without_indexing() {
+async fn lite_mixed_project_warms_names_without_symbol_indexing() {
     let tmp = tempfile::tempdir().unwrap();
     let base = dunce::canonicalize(tmp.path()).unwrap();
     let root = base.join("workspace");
@@ -58,11 +58,10 @@ async fn lite_mixed_project_keeps_git_documents_and_text_search_without_indexing
     });
     ops::search::search_start(&host, "main", ide_core::RequestId::next(), query, channel).await.unwrap();
     assert_eq!(*hits.lock().unwrap(), [root.join("web/query.txt")]);
-    assert!(ops::nav::find_files(&host, "main", "Dangling".into(), 10).await.unwrap().is_empty());
     assert!(main.index.wait_idle(Duration::from_secs(5)));
-    assert!(!main.index.status().indexing && main.index.status().files == 0);
+    assert!(!main.index.status().indexing && main.index.status().files >= 4);
     host.close_project("main");
-    let hits = ops::nav::search_file_names(&host, "second", "Dangling".into(), 10, false).await.unwrap();
+    let hits = ops::nav::find_files(&host, "second", "Dangling".into(), 10).await.unwrap();
     assert_eq!(hits[0].rel_path, "jvm/Dangling.kt");
     assert_eq!(main.index.status().symbols, 0);
     assert_eq!(unrelated.index.status().files, 0);
@@ -70,7 +69,5 @@ async fn lite_mixed_project_keeps_git_documents_and_text_search_without_indexing
     assert!(!base.join("data/index").exists());
     assert!(!root.join(".openidea/settings.toml").exists());
     host.close_project("second");
-    assert!(main.index.prepare_file_search().is_err());
     host.shutdown().await;
-    assert!(unrelated.index.prepare_file_search().is_err());
 }

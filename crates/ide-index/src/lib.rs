@@ -158,8 +158,8 @@ impl ProjectIndex {
         Self::start(shared, root, true)
     }
 
-    /// Retain normal scope and ranking, but only walk filenames when requested.
-    pub fn on_demand(
+    /// Warm an in-memory filename list on the project worker. Queries can use partial results.
+    pub fn filenames(
         root: &Path,
         content_roots: impl Into<IndexRoots>,
         excludes: Vec<String>,
@@ -170,12 +170,8 @@ impl ProjectIndex {
         let root = dunce::canonicalize(root).unwrap_or_else(|_| root.to_owned());
         let filter = filter::PathFilter::new(&root, &content_roots.into(), &excludes);
         let mut shared = Shared::new(filter, languages, syntax, sink, None);
-        shared.defer_names();
+        shared.names_only = true;
         Self::start(Arc::new(shared), root, false)
-    }
-
-    pub fn prepare_file_search(&self) -> IdeResult<()> {
-        self.shared.prepare_file_search()
     }
 
     pub fn cancel_file_search(&self) {

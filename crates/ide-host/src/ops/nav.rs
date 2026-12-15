@@ -103,27 +103,6 @@ pub fn index_file_extensions(host: &Host, window: &str) -> IdeResult<Vec<Extensi
     Ok(host.project(window)?.index.file_extensions())
 }
 
-/// Only explicit file navigation may start a cold filename scan.
-#[command(trust = always)]
-pub async fn search_file_names(
-    host: &Host,
-    window: &str,
-    query: String,
-    limit: u32,
-    directories: bool,
-) -> IdeResult<Vec<FileMatch>> {
-    let project = host.project(window)?;
-    blocking(move || {
-        project.index.prepare_file_search()?;
-        Ok(if directories {
-            project.index.find_dirs(&query, limit as usize)
-        } else {
-            project.index.find_files(&query, limit as usize)
-        })
-    })
-    .await
-}
-
 #[command(trust = always)]
 pub async fn find_files(host: &Host, window: &str, query: String, limit: u32) -> IdeResult<Vec<FileMatch>> {
     let project = host.project(window)?;
@@ -763,7 +742,6 @@ ide_command::domain!(
     nav:
     find_dirs,
     find_files,
-    search_file_names,
     find_files_named,
     find_symbols,
     find_symbols_named,

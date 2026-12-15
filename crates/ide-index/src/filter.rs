@@ -445,6 +445,26 @@ impl PathFilter {
             .expect("one content root")
     }
 
+    /// Stream the startup list on the caller's thread. A filename lookup needs no per-file stat.
+    pub(crate) fn filenames(&self, cancel: &AtomicBool) -> impl Iterator<Item = Found> {
+        self.roots().take_while(|_| !cancel.load(Ordering::Relaxed)).flat_map(move |root| {
+            let mut matcher = Self::matcher(root);
+            self.walker(root)
+                .into_iter()
+                .flat_map(|builder| builder.build())
+                .take_while(|_| !cancel.load(Ordering::Relaxed))
+                .filter_map(move |entry| {
+                    let entry = entry.ok()?;
+                    if !entry.file_type()?.is_file() {
+                        return None;
+                    }
+                    let ignored = matcher.matched(entry.path().strip_prefix(root).ok()?, false).is_ignore();
+                    // Watcher updates supply real metadata on first change. Nothing is persisted.
+                    Some(Found { path: entry.into_path(), mtime: 0, size: 0, ignored })
+                })
+        })
+    }
+
     fn walk_to(&self, dir: &Path, max_depth: Option<usize>, cancel: &AtomicBool) -> Vec<Found> {
         let Some(mut builder) = self.walker(dir) else { return Vec::new() };
         let Some((root, _)) = self.base_of(dir) else { return Vec::new() };

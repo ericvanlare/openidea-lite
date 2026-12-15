@@ -1,3 +1,5 @@
+import { useProject } from "@/platform/project";
+import { useTasks } from "@/workbench/tasks";
 import { writeClipboardText } from "@/platform/clipboard";
 import { onSearchCategoriesChanged, onEndpointsChanged } from "@/workbench/contributions";
 import { useFilePresentation } from "@/ui/filePresentation";
@@ -224,15 +226,17 @@ function SearchEverywhereDialog() {
     if (custom && !tabs.some((t) => t.id === tab)) selectSearchEverywhereTab("all");
   }, [custom, tab, tabs]);
   const [endpointVersion, setEndpointVersion] = useState(0);
+  const namesOnly = useProject((s) => s.settings?.lite?.backgroundIndexing === false);
+  const warming = useTasks((s) => namesOnly && s.indexing !== null && (tab === "files" || tab === "all"));
   const [filesVersion, setFilesVersion] = useState(0);
   useEffect(
     () =>
       onIdeEvent("indexState", (e) => {
-        if (e.indexing) return;
-        controller.invalidateFiles();
+        if (e.indexing && (!namesOnly || (tab !== "files" && tab !== "all"))) return;
+        controller.invalidateFiles(namesOnly);
         setFilesVersion((v) => v + 1);
       }),
-    [controller],
+    [controller, namesOnly, tab],
   );
   useEffect(
     () =>
@@ -575,7 +579,7 @@ function SearchEverywhereDialog() {
   const listHeight = Math.max(minList, rows.length * rowHeight);
   const previewTarget = previewOf(activeRow);
   const emptyQuery = !parsed.text.trim();
-  const showEmpty = !rows.length && snap && !snap.loading && (!emptyQuery || tab !== "all");
+  const showEmpty = !rows.length && snap && !snap.loading && !warming && (!emptyQuery || tab !== "all");
   // Nothing in the project: retry everywhere (IDEA), unless the user picked the scope.
   const nothingInProject =
     !custom &&
@@ -818,7 +822,7 @@ function SearchEverywhereDialog() {
               />
             </div>
           )}
-          {snap?.loading && !emptyQuery && <Spinner size={14} className={styles.spinner} />}
+          {(snap?.loading || warming) && !emptyQuery && <Spinner size={14} className={styles.spinner} />}
           {hint && (
             <span className={styles.hint} aria-hidden>
               {hint}

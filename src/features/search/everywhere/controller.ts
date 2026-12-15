@@ -140,7 +140,11 @@ export class SeController {
     this.notify();
   }
 
-  invalidateFiles() {
+  invalidateFiles(namesOnly = false) {
+    if (namesOnly) {
+      this.signatures.delete("files");
+      return;
+    }
     for (const id of ["files", "classes", "symbols", "text"] as const) this.signatures.delete(id);
   }
 

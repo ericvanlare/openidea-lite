@@ -82,17 +82,8 @@ pub(crate) enum Job {
     Reparse(std::sync::Arc<LanguageRegistry>),
 }
 
-#[derive(Default, PartialEq)]
-enum Names {
-    Dormant,
-    Building,
-    #[default]
-    Ready,
-}
-
 #[derive(Default)]
 struct Queue {
-    names: Names,
     jobs: VecDeque<Job>,
     busy: bool,
     started: bool,
@@ -166,37 +157,8 @@ impl Shared {
         *self.filter.write() = std::sync::Arc::new(filter);
     }
 
-    pub(crate) fn defer_names(&mut self) {
-        self.names_only = true;
-        self.indexing.store(false, Ordering::SeqCst);
-        self.queue.get_mut().names = Names::Dormant;
-    }
-
-    pub(crate) fn prepare_file_search(&self) -> ide_core::IdeResult<()> {
-        if !self.names_only {
-            return Ok(());
-        }
-        let mut q = self.queue.lock();
-        while !self.is_cancelled() {
-            match q.names {
-                Names::Dormant => {
-                    q.names = Names::Building;
-                    q.jobs.push_back(Job::Rescan);
-                    self.wake.notify_one();
-                }
-                Names::Building => self.idle.wait(&mut q),
-                Names::Ready => return Ok(()),
-            }
-        }
-        Err(ide_core::IdeError::cancelled())
-    }
-
     pub(crate) fn enqueue(&self, job: Job) {
-        let mut q = self.queue.lock();
-        if q.names == Names::Dormant {
-            return;
-        }
-        q.jobs.push_back(job);
+        self.queue.lock().jobs.push_back(job);
         self.wake.notify_one();
     }
 
@@ -263,13 +225,47 @@ impl Shared {
 
     // ---------------------------------------------------------------- thread
 
+    /// Use the existing project worker alone, without a parallel walk, parse pool or task popup.
+    fn warm_filenames(&self) {
+        #[cfg(target_os = "macos")]
+        {
+            unsafe extern "C" {
+                fn pthread_set_qos_class_self_np(class: u32, relative_priority: i32) -> i32;
+            }
+            // SAFETY: Darwin's QOS_CLASS_UTILITY and a valid priority, on this dedicated thread only.
+            unsafe { pthread_set_qos_class_self_np(0x11, 0) };
+        }
+        // Give the first frame a head start. Closing the project interrupts this wait.
+        {
+            let mut q = self.queue.lock();
+            if !self.is_cancelled() && q.jobs.is_empty() {
+                self.wake.wait_for(&mut q, Duration::from_millis(250));
+            }
+        }
+        let filter = self.filter();
+        let mut files =
+            filter.filenames(&self.cancelled).filter_map(|f| self.parse_found(&f, None, &filter)).peekable();
+        let mut last = None;
+        while files.peek().is_some() {
+            self.publish(files.by_ref().take(CHUNK));
+            if last.is_none_or(|t: Instant| t.elapsed() >= Duration::from_millis(750)) {
+                self.emit_state();
+                last = Some(Instant::now());
+            }
+        }
+        self.indexing.store(false, Ordering::SeqCst);
+        self.emit_state();
+    }
+
     /// `scan`: load the persisted index and scan the roots before serving updates.
     pub(crate) fn run(&self, scan: bool) {
         {
             let mut q = self.queue.lock();
             q.busy = true;
         }
-        if scan {
+        if self.names_only {
+            self.warm_filenames();
+        } else if scan {
             let startup_started = Instant::now();
             // A warm start can trust the snapshot when neither the scope nor any
             // directory/file metadata changed. Rebuilding the walk's file list is
@@ -661,7 +657,7 @@ impl Shared {
         guard: SystemTime,
     ) -> Option<ScanCounts> {
         let started = Instant::now();
-        let mut task = dirs.is_none().then(|| self.start_scan());
+        let mut task = (!self.names_only && dirs.is_none()).then(|| self.start_scan());
 
         let filter = self.filter();
         let walk_started = Instant::now();
@@ -703,7 +699,7 @@ impl Shared {
         }
 
         let total = todo.len();
-        if task.is_none() && total >= QUIET_SCAN_FILES {
+        if !self.names_only && task.is_none() && total >= QUIET_SCAN_FILES {
             task = Some(self.start_scan());
         }
         if let Some(id) = task.filter(|_| total > 0) {
@@ -1222,11 +1218,6 @@ impl Shared {
         if rescan {
             // The scan also picks up whatever `changed` / `removed` reported.
             self.full_scan(None, SystemTime::now());
-            let mut q = self.queue.lock();
-            if q.names == Names::Building {
-                q.names = Names::Ready;
-                self.idle.notify_all();
-            }
             changed.clear();
             removed.clear();
         }

@@ -2,7 +2,7 @@
 
 An independent macOS fork of [OpenIDEA v0.1.60](https://github.com/l0ng-ai/openidea/tree/v0.1.60) for browsing, editing and reviewing changes across local checkouts. The [engineering design](EDD.md) describes the scope and tradeoffs.
 
-Open a folder anywhere. The project tree, Git, terminal, Vim support, syntax highlighting and Find in Files stay available. Go to File and Search Everywhere build an in-memory list of filenames on first use. That first search can take seconds in a large folder. The list follows file changes until the last window closes. There is no persistent index in this mode.
+Open a folder anywhere. The project tree, Git, terminal, Vim support, syntax highlighting and Find in Files stay available. One low-priority worker starts listing filenames shortly after a project opens. Go to File and Search Everywhere show matches as they arrive. If a file is missing during startup, leave the query open. The list follows file changes and stays in memory until the last window closes.
 
 **One profile for every folder.** Lite seeds [the starter settings](lite/settings.toml) once at `~/Library/Application Support/local.openidea.lite/settings.toml`. Edit that file and restart the app. Existing profiles survive upgrades. No project configuration is required. Project settings cannot override the six switches in `[lite]`.
 

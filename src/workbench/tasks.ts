@@ -3,6 +3,7 @@ import type { IndexScan } from "@/bindings";
 import { create } from "zustand";
 import { commands, IpcError, isTauri, onIdeEvent } from "@/platform/ipc";
 import { tx } from "@/platform/i18n";
+import { useProject } from "@/platform/project";
 import { useRemote } from "@/platform/remote";
 import { progressFraction, type ProgressSnapshot } from "./contributions/tasks";
 
@@ -121,6 +122,8 @@ export function setIndexing(indexing: boolean, files: number, symbols: number, s
     indexBackendTask = { id: scan.id, message: null, fraction: null };
   }
   useTasks.setState({ indexing: indexing ? { files, symbols } : null });
+  // Lite reports partial filename counts to search without a global progress task.
+  if (useProject.getState().settings?.lite?.backgroundIndexing === false) return;
   if (!indexing && useTasks.getState().tasks.some((t) => t.id === INDEX_TASK_ID && t.done)) return;
   upsertTask({
     id: INDEX_TASK_ID,

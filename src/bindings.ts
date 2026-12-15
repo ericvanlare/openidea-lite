@@ -2632,8 +2632,6 @@ export const commands = {
 	 *  `PATH`, in `/usr/bin` and `/usr/local/bin`, pyenv's, and the project's virtualenv. Empty off Windows.
 	 */
 	sdkWslPythons: (distro: string) => typedError<string[], IdeError>(__TAURI_INVOKE("sdk_wsl_pythons", { distro })),
-	/**  Only explicit file navigation may start a cold filename scan. */
-	searchFileNames: (query: string, limit: number, directories: boolean) => typedError<FileMatch[], IdeError>(__TAURI_INVOKE("search_file_names", { query, limit, directories })),
 	/**
 	 *  Find in Files. Results stream through `on_event`; ends with `Done`.
 	 *  Cancel with `cancel_request(request)`.

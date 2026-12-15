@@ -374,7 +374,7 @@ impl Host {
         let project_key = project_key(&root);
         let scope = index_roots(&root, extra_roots.clone(), &settings.effective(), &member_excludes.read());
         let index = if lite.is_some_and(|p| !p.background_indexing) {
-            ProjectIndex::on_demand(&root, scope, excludes.clone(), languages.clone(), self.syntax(), sink.clone())
+            ProjectIndex::filenames(&root, scope, excludes.clone(), languages.clone(), self.syntax(), sink.clone())
         } else {
             ProjectIndex::open(
                 &root,
