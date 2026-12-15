@@ -2378,6 +2378,7 @@ impl Project {
         let settings = self.settings.effective();
         repo.set_ignored_names(settings.ignored_names());
         repo.set_cli_status(settings.vcs.git.cli_status);
+        repo.set_status_power_save(settings.general.power_save_mode);
         repo.set_automatic_shelf(
             (settings.vcs.git.save_changes_policy == ide_core::workflow_settings::GitSaveChangesPolicy::Shelve)
                 .then(|| ide_core::project_dir::path(&self.root, "shelf")),

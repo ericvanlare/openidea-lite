@@ -3742,6 +3742,9 @@ fn status_from_the_git_command_line_matches_the_in_process_one() {
     repo.set_ignored_names(ide_core::settings::Settings::default().ignored_names());
     let show = |s: Vec<FileStatus>| s.into_iter().map(|f| (f.rel_path, f.staged, f.unstaged)).collect::<Vec<_>>();
     let in_process = show(repo.status().unwrap());
+    repo.set_status_power_save(true);
+    assert_eq!(show(repo.status().unwrap()), in_process);
+    repo.set_status_power_save(false);
     repo.set_cli_status(true);
     let from_git = show(repo.status().unwrap());
     assert_eq!(from_git, in_process);

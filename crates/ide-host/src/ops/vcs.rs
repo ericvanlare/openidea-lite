@@ -106,6 +106,7 @@ fn merged_status(project: &crate::Project, paths: Option<&[std::path::PathBuf]>)
     for r in repos.all() {
         r.set_ignored_names(settings.ignored_names());
         r.set_cli_status(settings.vcs.git.cli_status);
+        r.set_status_power_save(settings.general.power_save_mode);
     }
     let mut status = if repos.is_empty() {
         Vec::new()
