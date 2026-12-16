@@ -1,0 +1,161 @@
+name: Lite nightly
+
+on:
+  schedule:
+    - cron: "23 8 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild inputs already shipped
+        type: boolean
+        default: false
+      verify_only:
+        description: Stop after compilation even if publishing is enabled
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+concurrency:
+  group: lite-nightly
+  cancel-in-progress: false
+env:
+  PUBLISH: ${{ vars.LITE_PUBLISH == 'true' && inputs.verify_only != true }}
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  plan:
+    if: github.repository == 'ericvanlare/openidea-lite' && github.ref == 'refs/heads/lite'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      build: ${{ steps.merge.outputs.build }}
+      upstream: ${{ steps.merge.outputs.upstream }}
+      tree: ${{ steps.merge.outputs.tree }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: python3 -B -m unittest discover -s lite -p test_nightly.py
+      - id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force == true }}
+        run: python3 lite/nightly.py plan
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 120
+    outputs:
+      binary: ${{ steps.upload.outputs.artifact-id }}
+    env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      UPSTREAM: ${{ needs.plan.outputs.upstream }}
+      OPENIDEA_BUILD: ${{ needs.plan.outputs.tree }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - name: Reproduce the checked merge
+        run: |
+          test "$(uname -m)" = arm64
+          git fetch --no-tags https://github.com/l0ng-ai/openidea.git "$UPSTREAM"
+          test "$(git merge-tree --write-tree HEAD "$UPSTREAM")" = "$OPENIDEA_BUILD"
+          git read-tree --reset -u "$OPENIDEA_BUILD"
+          test "$(git write-tree)" = "$OPENIDEA_BUILD"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with: { node-version: 22.23.5, package-manager-cache: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with: { version: 11.28.12 }
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with: { toolchain: 1.100.0 }
+      - name: Gate the candidate on Lite behavior
+        shell: bash
+        run: |
+          pnpm install --frozen-lockfile
+          python3 -B -m unittest discover -s lite -p test_nightly.py
+          python3 lite/nightly.py prepare
+          pnpm exec vitest run src/features/lite.test.ts src/features/todo/store.test.ts
+          mkdir -p dist
+          # One feature graph avoids rebuilding common dependencies for each test target.
+          OPENIDEA_UPDATE_ENDPOINT=https://invalid.example cargo test --locked \
+            -p openidea -p ide-host -p ide-workspace -p ide-index --lib --test lite lite_ | tee "$RUNNER_TEMP/tests"
+          for check in lite_mixed_project_warms_names_without_symbol_indexing \
+                       lite_global_policy_is_stable_across_roots_and_saves \
+                       lite_streams_searchable_names_at_open_without_tasks_or_source_reads \
+                       lite_update_routing; do
+            grep -Fq "$check ... ok" "$RUNNER_TEMP/tests"
+          done
+      - name: Compile without release credentials
+        run: |
+          cargo clean --profile dev
+          pnpm exec tauri build --ci --no-bundle --config "$PWD/target/lite.json" -- --locked
+          test "$(lipo -archs target/release/openidea)" = arm64
+      - id: upload
+        if: env.PUBLISH == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: lite-binary-${{ github.run_attempt }}
+          path: target/release/openidea
+          if-no-files-found: error
+          retention-days: 3
+
+  release:
+    needs: [plan, build]
+    if: needs.build.outputs.binary != '' && vars.LITE_PUBLISH == 'true' && inputs.verify_only != true
+    runs-on: macos-latest
+    timeout-minutes: 90
+    environment: lite-release
+    permissions:
+      contents: write
+    steps:
+      # Fresh trusted checkout. The only input from candidate code is a Mach-O file.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with: { node-version: 22.23.5, package-manager-cache: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with: { version: 11.28.12 }
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with: { toolchain: 1.100.0 }
+      - run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          python3 lite/nightly.py prepare
+          brew install minisign
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.build.outputs.binary }}
+          path: ${{ runner.temp }}/input
+          merge-multiple: true
+      - name: Validate the input without executing it
+        run: |
+          binary="$RUNNER_TEMP/input/openidea"
+          test -f "$binary" && test ! -L "$binary" || exit 1
+          test "$(lipo -archs "$binary")" = arm64
+          LC_ALL=C grep -aFq "$(cat lite/updater.pub)" "$binary"
+          mkdir -p target/release
+          install -m 755 "$binary" target/release/openidea
+      - name: Bundle, sign and notarize
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.LITE_APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.LITE_APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.LITE_APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.LITE_APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.LITE_APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.LITE_APPLE_TEAM_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.LITE_TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.LITE_TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          : "${APPLE_CERTIFICATE:?}" "${APPLE_SIGNING_IDENTITY:?}" "${APPLE_TEAM_ID:?}"
+          : "${APPLE_ID:?}" "${APPLE_PASSWORD:?}" "${TAURI_SIGNING_PRIVATE_KEY:?}"
+          node_modules/.bin/tauri bundle --ci --bundles app --config "$PWD/target/lite.json"
+      - name: Verify the shipped app and create the initial download
+        env:
+          APPLE_TEAM_ID: ${{ secrets.LITE_APPLE_TEAM_ID }}
+        run: bash lite/verify_macos.sh
+      - name: Verify updater signature and publish through a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TREE: ${{ needs.plan.outputs.tree }}
+          UPSTREAM: ${{ needs.plan.outputs.upstream }}
+        run: python3 lite/nightly.py publish
