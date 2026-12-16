@@ -2,9 +2,15 @@ name: Lite nightly
 
 on:
   schedule:
-    - cron: "23 8 * * *"
+    - cron: "23 22 * * *"
+      timezone: America/Los_Angeles
   workflow_dispatch:
     inputs:
+      macos:
+        description: Apple Silicon build runner
+        type: choice
+        options: [macos-latest, macos-15]
+        default: macos-latest
       force:
         description: Rebuild inputs already shipped
         type: boolean
@@ -33,7 +39,8 @@ jobs:
       upstream: ${{ steps.merge.outputs.upstream }}
       tree: ${{ steps.merge.outputs.tree }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: { fetch-depth: 0, persist-credentials: false }
       - run: python3 -B -m unittest discover -s lite -p test_nightly.py
       - id: merge
@@ -42,40 +49,44 @@ jobs:
           FORCE: ${{ inputs.force == true }}
         run: python3 lite/nightly.py plan
 
-  build:
+  verify:
     needs: plan
     if: needs.plan.outputs.build == 'true'
-    runs-on: macos-latest
-    timeout-minutes: 120
-    outputs:
-      binary: ${{ steps.upload.outputs.artifact-id }}
-    env:
-      CARGO_PROFILE_TEST_DEBUG: "0"
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env: &candidate
       UPSTREAM: ${{ needs.plan.outputs.upstream }}
       OPENIDEA_BUILD: ${{ needs.plan.outputs.tree }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with: { fetch-depth: 0, persist-credentials: false }
-      - name: Reproduce the checked merge
+      - *checkout
+      - &merge
+        name: Reproduce the checked merge
         run: |
-          test "$(uname -m)" = arm64
           git fetch --no-tags https://github.com/l0ng-ai/openidea.git "$UPSTREAM"
           test "$(git merge-tree --write-tree HEAD "$UPSTREAM")" = "$OPENIDEA_BUILD"
           git read-tree --reset -u "$OPENIDEA_BUILD"
           test "$(git write-tree)" = "$OPENIDEA_BUILD"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with: { node-version: 22.23.5, package-manager-cache: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - &pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
         with: { version: 11.28.12 }
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+      - &rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
         with: { toolchain: 1.100.0 }
-      - name: Gate the candidate on Lite behavior
-        shell: bash
+      - &prepare
         run: |
           pnpm install --frozen-lockfile
-          python3 -B -m unittest discover -s lite -p test_nightly.py
           python3 lite/nightly.py prepare
+      - name: Gate the candidate on Lite behavior
+        shell: bash
+        env:
+          CARGO_PROFILE_TEST_DEBUG: "0"
+        run: |
           pnpm exec vitest run src/features/lite.test.ts src/features/todo/store.test.ts
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
           mkdir -p dist
           # One feature graph avoids rebuilding common dependencies for each test target.
           OPENIDEA_UPDATE_ENDPOINT=https://invalid.example cargo test --locked \
@@ -86,9 +97,24 @@ jobs:
                        lite_update_routing; do
             grep -Fq "$check ... ok" "$RUNNER_TEMP/tests"
           done
+
+  build:
+    needs: [plan, verify]
+    runs-on: ${{ (inputs.macos == 'macos-15' || github.run_attempt == '2' || github.run_attempt == '4') && 'macos-15' || 'macos-latest' }}
+    timeout-minutes: 360
+    outputs:
+      binary: ${{ steps.upload.outputs.artifact-id }}
+    env: *candidate
+    steps:
+      - *checkout
+      - run: test "$(uname -m)" = arm64
+      - *merge
+      - *node
+      - *pnpm
+      - *rust
+      - *prepare
       - name: Compile without release credentials
         run: |
-          cargo clean --profile dev
           pnpm exec tauri build --ci --no-bundle --config "$PWD/target/lite.json" -- --locked
           test "$(lipo -archs target/release/openidea)" = arm64
       - id: upload

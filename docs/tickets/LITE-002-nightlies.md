@@ -1,6 +1,6 @@
 # LITE-002 · Ship Apple Silicon nightlies
 
-**Status** Staged for verification · [Roadmap](../ROADMAP.md) · [Engineering design](../../lite/RELEASES.md)
+**Status** Verification active on `lite` · [Roadmap](../ROADMAP.md) · [Engineering design](../../lite/RELEASES.md)
 
 Keeping multiple Macs current should take one initial install and an in-app update thereafter. Rebuilding every upstream release locally is expensive. A bad merge or a failed signing run must leave a working download in place.
 
@@ -18,4 +18,6 @@ Keeping multiple Macs current should take one initial install and an in-app upda
 - [Workflow](../../.github/workflows/lite-nightly.yml) and [operating instructions](../../lite/RELEASES.md#operating-the-channel) cover verification, provisioning, installation and rollback.
 - Local checks passed for [the implementation](https://github.com/ericvanlare/openidea-lite/commit/8a8192f54d915e8f0a53d4bab60a15db8b6c5a82). Actionlint, ShellCheck, Cargo formatting, 11 Python tests, 10 frontend tests, 13 desktop window tests and 5 Lite Rust tests passed. The two Rust groups share the routing test. The real planner stopped on six upstream conflicts and selected a build on a temporary integration tree.
 - A temporary arm64 fixture used the Tauri bundler and a disposable updater key. Verification rejected a foreign key, a wrong version and a modified archive. The macOS gate rejected the fixture without a valid Apple signature. Upload and promotion tests used simulated GitHub responses.
-- Pending hosted verification on `lite`, production signing and notarization, a fresh install, a second signed in-app upgrade, and failure recovery. Keep publishing off until provisioning is complete.
+- All four initial runs passed planning. GitHub cancelled the Mac jobs after 15 minutes without assigning a runner, including the [scheduled run](https://github.com/ericvanlare/openidea-lite/actions/runs/49754173166) and the [morning retry](https://github.com/ericvanlare/openidea-lite/actions/runs/49854337669). Upstream's [December 15 arm64 compile](https://github.com/l0ng-ai/openidea/actions/runs/49612665022/job/152790341840) took 3 h 33 min. Lite now allows six hours for compilation.
+- Track Linux results, Mac allocation attempts and completed builds separately for seven nights. Confirm the [retry workflow](../../.github/workflows/lite-retry.yml) only retries allocation failures and preserves the tested source tree.
+- Pending a successful hosted arm64 build, production signing and notarization, a fresh install, a second signed in-app upgrade, and failure recovery. Keep publishing off until provisioning is complete.
