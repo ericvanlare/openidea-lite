@@ -5,6 +5,7 @@ import { call, commands } from "@/platform/ipc";
 import { editorService, notifications, toolWindowService } from "@/workbench/contributions";
 import { isUncommitted } from "./blame";
 import { committedPath } from "./changes";
+import { logRead } from "./log/reads";
 import { revealCommit } from "./logStore";
 import { repoOf, statusOf, useVcs } from "./store";
 import { repositoryPath } from "./repositoryPaths";
@@ -28,9 +29,10 @@ export function trackFileHistory(): () => void {
       if (historyFiles.get(root)?.head === head) continue;
       const entry = { head, files: new Set<string>() };
       historyFiles.set(root, entry);
-      void call(commands.vcsRevisionFiles(root, head ?? "HEAD"))
+      const current = () => alive && historyFiles.get(root) === entry;
+      void logRead(() => call(commands.vcsRevisionFiles(root, head ?? "HEAD")), current)
         .then((files) => {
-          if (!alive || historyFiles.get(root) !== entry) return;
+          if (!current()) return;
           entry.files = new Set(files.map((path) => repositoryPath(root, path)));
           setContext("vcsFileHistoryVersion", ++availabilityVersion);
         })

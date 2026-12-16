@@ -2,6 +2,8 @@ import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { LogQuery } from "@/bindings";
 import { useProject } from "@/platform/project";
+import { trackFileHistory } from "../fileRevisions";
+import { registerOpenOnRemote } from "../openOnRemote";
 import { LogView } from "../GitLog";
 import { DEFAULT_LOG_OPTIONS, useLogOptions } from "../logOptions";
 import { emptyFilters, loadMore, PAGE, reloadLog, useGitLog } from "../logStore";
@@ -21,6 +23,8 @@ vi.mock("@/platform/ipc", async (original) => {
     ...real,
     commands: {
       ...real.commands,
+      vcsRemotes: read("remotes"),
+      vcsRevisionFiles: read("files"),
       vcsBranches: read("branches"),
       vcsWorktrees: read("worktrees"),
       vcsLog: read("log"),
@@ -76,6 +80,34 @@ beforeEach(() => {
   api.cancel.mockReset().mockResolvedValue(undefined);
 });
 afterEach(() => useProject.setState({ settings }));
+
+it("shares startup slots and reads remote links once when roots and upstream arrive together", async () => {
+  let pending = 0,
+    peak = 0;
+  api.read.mockImplementation(async (op: string) => {
+    peak = Math.max(peak, ++pending);
+    await Promise.resolve();
+    --pending;
+    return ok(op === "remotes" ? [{ name: "origin", url: "https://github.com/org/app" }] : []);
+  });
+  useVcs.setState({ roots: [], statusLoaded: false });
+  const stopLinks = registerOpenOnRemote();
+  const stopHistory = trackFileHistory();
+  try {
+    useVcs.setState({ roots });
+    useVcs.setState({ branch: { upstream: "origin/main" } as never, statusLoaded: true });
+    await Promise.resolve();
+    await branchLines(roots[0]!);
+    expect(peak).toBe(2);
+    for (const name of ["remotes", "files"]) {
+      expect(api.read.mock.calls.filter(([op]) => op === name).map(([, root]) => root)).toEqual(roots);
+    }
+  } finally {
+    stopHistory();
+    stopLinks();
+    useVcs.setState({ statusLoaded: false });
+  }
+});
 
 it("shares one limit across the mounted log, filters and branch tree and keeps every root", async () => {
   let pending = 0,

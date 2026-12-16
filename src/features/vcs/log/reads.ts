@@ -1,6 +1,6 @@
 import { isPowerSaveMode } from "@/platform/editorSettings";
 
-// The log, branch tree and filters run together. Share one budget across their IPC calls.
+// Startup discovery, the log and its panels share one budget for bulk Git reads.
 const LIMIT = 2;
 let active = 0;
 const waiting: (() => void)[] = [];

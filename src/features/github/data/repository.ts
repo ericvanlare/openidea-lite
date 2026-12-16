@@ -15,6 +15,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import type { GhAvailability, Remote } from "@/platform/ipc";
 import { call, commands, isTauri } from "@/platform/ipc";
+import { logRead } from "@/features/vcs/log/reads";
 import { useVcs, type VcsState } from "@/features/vcs/store";
 import { useProject } from "@/platform/project";
 import { errorMessage, setApiHost, setCurrentRepository } from "../api/client";
@@ -170,11 +171,17 @@ let checkSeq = 0;
 /** GitHub remotes of every local repository (a GitHub repository can be a remote of several). */
 let localRemotes: GHRemote[] = [];
 
-async function projectGitHubRemotes(): Promise<{ remotes: GHRemote[]; all: Map<string | null, Remote[]> }> {
+async function projectGitHubRemotes(seq: number): Promise<{ remotes: GHRemote[]; all: Map<string | null, Remote[]> }> {
   const roots = await call(commands.vcsRoots()).catch(() => []);
   const dirs: Array<string | null> = roots.length ? roots.map((r) => String(r.root)) : [null];
   const lists = await Promise.all(
-    dirs.map(async (root) => ({ root, remotes: await call(commands.vcsRemotes(root)).catch(() => [] as Remote[]) })),
+    dirs.map(async (root) => ({
+      root,
+      remotes: await logRead(
+        () => call(commands.vcsRemotes(root)),
+        () => seq === checkSeq,
+      ).catch(() => [] as Remote[]),
+    })),
   );
   return {
     remotes: lists.flatMap((l) => githubRemotes(l.remotes, l.root)),
@@ -191,7 +198,7 @@ export async function refreshConnection(): Promise<void> {
   const seq = ++checkSeq;
   useGhRepository.setState({ checking: true });
   let availability: GhAvailability;
-  const found = await projectGitHubRemotes();
+  const found = await projectGitHubRemotes(seq);
   if (seq !== checkSeq) return;
   const current = useGhRepository.getState().connection?.coordinates ?? null;
   const stored = parseNameWithOwner(loadSelection(projectRoot()));
