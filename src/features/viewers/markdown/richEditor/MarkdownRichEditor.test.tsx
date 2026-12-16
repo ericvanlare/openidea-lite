@@ -257,6 +257,37 @@ describe("MarkdownRichEditor (TipTap strictly-Markdown WYSIWYG)", () => {
     expect(view.state.doc.toString()).toBe("Example\n");
   });
 
+  it("copies rendered titles and quote lines with their original markers and edits them with toolbar commands", () => {
+    useProject.setState({ settings: { lite: {} } as Settings });
+    const md = "Title\n=====\n\n> One\n> Two\n";
+    const { view } = mountBackedEditor(md);
+    const { editor } = screen.getByLabelText("Rich Markdown editor") as HTMLElement & { editor: Editor };
+    const copy = (from: number, to: number, expected: string) => {
+      act(() => {
+        editor.commands.setTextSelection({ from, to });
+      });
+      const clipboardData = { clearData: vi.fn(), setData: vi.fn() };
+      fireEvent.copy(editor.view.dom, { clipboardData });
+      expect(clipboardData.setData).toHaveBeenCalledWith("text/plain", expected);
+    };
+    copy(1, 6, "Title\n=====");
+    const start = editor.state.doc.firstChild!.nodeSize + 1;
+    copy(start + 2, start + 5, "> One");
+    act(() => {
+      editor.commands.toggleBlockquote();
+    });
+    expect(view.state.doc.toString()).toBe("Title\n=====\n\nOne\nTwo\n");
+    act(() => {
+      editor.commands.toggleBlockquote();
+    });
+    expect(view.state.doc.toString()).toBe(md);
+    act(() => {
+      editor.commands.setTextSelection(1);
+      editor.commands.setHeading({ level: 2 });
+    });
+    expect(view.state.doc.toString()).toBe("## Title\n\n> One\n> Two\n");
+  });
+
   it("balances both ends of a copy across source paragraphs", () => {
     useProject.setState({ settings: { lite: {} } as Settings });
     const md = "**Morning**\n\n[Evening](#last)\n";

@@ -1,19 +1,8 @@
-import type { ResolvedPos } from "@tiptap/pm/model";
 import type { EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { syntaxSpans } from "./editableMarkdown";
 import { itemMarker } from "./editableLists";
 import styles from "./revealSyntax.module.css";
-
-function prefix(at: ResolvedPos) {
-  let value = "";
-  for (let d = 1; d <= at.depth; d++) {
-    const node = at.node(d);
-    if (node.type.name === "blockquote") value += "> ";
-    if (node.type.name === "heading" && !node.attrs.markdownSource) value += "#".repeat(node.attrs.level) + " ";
-  }
-  return value;
-}
 
 /** Visibility is a decoration. The caret always moves through actual Markdown characters. */
 export function revealSyntax({ doc, selection }: EditorState) {
@@ -38,12 +27,9 @@ export function revealSyntax({ doc, selection }: EditorState) {
       if (!first) {
         const marker = parent?.attrs.sourceItem && !index && itemMarker(parent);
         if (marker) decorations.push(Decoration.inline(start, start + marker.length, { class: styles.token }));
-        const lead = prefix(doc.resolve(start));
-        if (lead)
-          decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: styles.syntax, "data-md-open": lead }));
       }
-      for (const { from: left, start: open, end: close, to: right } of spans) {
-        if (left >= first && left < last && open > left)
+      for (const { from: left, start: open, end: close, to: right, tag } of spans) {
+        if ((tag === "setext" || (left >= first && left < last)) && open > left)
           decorations.push(Decoration.inline(start + left, start + open, { class: styles.token }));
         if (close >= first && close < last && right > close)
           decorations.push(Decoration.inline(start + close, start + right, { class: styles.token }));

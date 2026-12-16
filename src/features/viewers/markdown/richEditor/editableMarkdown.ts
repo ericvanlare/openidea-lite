@@ -9,19 +9,36 @@ import { isAllowedMarkdownLinkUri } from "./schema";
 import { decorateFence, fenceEditing, fenceParts, toggleFence } from "./editableFences";
 import { listEditing, itemMarker, taskPrefix } from "./editableLists";
 
+const quote = /^(?: {0,3}>[ \t]?)+/;
+const underline = /\n {0,3}(?:=+|-+)[ \t]*$/;
+const atom = (child: JSONContent) => child.type !== "text" && child.type !== "hardBreak";
+
+// Keep lists, diagrams and other rich nodes inside structural blockquotes.
+function proseQuote(node: JSONContent): boolean {
+  if (node.type === "paragraph") return !node.content?.some(atom);
+  return node.type === "blockquote" && !!node.content?.every(proseQuote);
+}
+
 /** Store the editable source in prose. TipTap still owns block structure and rich atom views. */
 export function editableDoc(doc: JSONContent, blocks: string[]) {
   function visit(node: JSONContent, raw?: string) {
-    if (node.type === "paragraph" || node.type === "heading") {
-      if (node.type === "heading" && raw && !/^#{1,6}[ \t]/.test(raw)) {
-        node.attrs = { ...node.attrs, markdownSource: false };
+    if (node.type === "blockquote" && raw) {
+      const only = node.content?.length === 1 ? node.content[0] : undefined;
+      const heading = only?.type === "heading" && !only.content?.some(atom);
+      if (heading || proseQuote(node)) {
+        node.type = heading ? "heading" : "paragraph";
+        if (heading) node.attrs = only.attrs;
+        node.content = sourceLines(raw);
         return;
       }
+    }
+    if (node.type === "paragraph" || node.type === "heading") {
       const children = node.content ?? [];
-      const atom = (child: JSONContent) => child.type !== "text" && child.type !== "hardBreak";
       if (children.some(atom)) {
         const result: JSONContent[] = [];
-        if (node.type === "heading") result.push({ type: "text", text: "#".repeat(node.attrs?.level ?? 1) + " " });
+        const suffix = node.type === "heading" && raw?.match(underline)?.[0];
+        if (node.type === "heading" && !suffix)
+          result.push({ type: "text", text: "#".repeat(node.attrs?.level ?? 1) + " " });
         let start = 0;
         for (let i = 0; i <= children.length; i++) {
           const child = children[i];
@@ -30,6 +47,7 @@ export function editableDoc(doc: JSONContent, blocks: string[]) {
           if (child) result.push(child);
           start = i + 1;
         }
+        if (suffix) result.push(...sourceLines(suffix));
         node.content = result;
         return;
       }
@@ -99,6 +117,25 @@ export const editableMarkdown = Extension.create({
   },
   addCommands() {
     return {
+      toggleBlockquote:
+        () =>
+        ({ tr, commands, dispatch }) => {
+          const { $from, $to } = tr.selection;
+          if ($from.depth !== 1 || !$from.sameParent($to) || !$from.parent.attrs.markdownSource)
+            return commands.toggleWrap("blockquote");
+          if (!dispatch) return true;
+          const { text } = syntaxSpans($from.parent);
+          const remove = quote.test(text);
+          let pos = $from.end();
+          for (const line of text.split("\n").reverse()) {
+            pos -= line.length;
+            const marker = /^ {0,3}>[ \t]?/.exec(line);
+            if (!remove) tr.insertText("> ", pos);
+            else if (marker) tr.delete(pos, pos + marker[0].length);
+            pos--;
+          }
+          return true;
+        },
       toggleCodeBlock: (attrs) => toggleFence(attrs),
       toggleBold: () => toggleSyntax("bold", "strong", "**"),
       toggleItalic: () => toggleSyntax("italic", "em", "*"),
@@ -108,6 +145,25 @@ export const editableMarkdown = Extension.create({
   },
   addKeyboardShortcuts() {
     return {
+      Enter: () => {
+        const { state, view } = this.editor;
+        const { empty, $from: at } = state.selection;
+        if (!empty || at.depth !== 1 || !at.parent.attrs.markdownSource) return false;
+        const { text, spans } = syntaxSpans(at.parent);
+        if (spans.some((s) => s.tag === "setext" && s.from === at.parentOffset))
+          return this.editor.chain().setTextSelection(at.end()).splitBlock().run();
+        const line = at.parentOffset ? text.lastIndexOf("\n", at.parentOffset - 1) + 1 : 0;
+        const lead = quote.exec(text.slice(line))?.[0];
+        if (!lead || at.parentOffset < line + lead.length) return false;
+        if (line + lead.length === text.length) {
+          const chain = this.editor.chain().deleteRange({ from: at.start() + Math.max(0, line - 1), to: at.pos });
+          return line ? chain.splitBlock().run() : chain.run();
+        }
+        view.dispatch(
+          state.tr.replaceSelectionWith(state.schema.nodes.hardBreak!.create()).insertText(lead).scrollIntoView(),
+        );
+        return true;
+      },
       "Shift-Enter": () => {
         const { state, view } = this.editor;
         if (!state.selection.$from.parent.attrs.markdownSource) return false;
@@ -137,7 +193,10 @@ export const editableMarkdown = Extension.create({
             const end = state.doc.resolve(Math.max(from, to));
             const stop = end.depth ? end.after(1) : end.pos;
             const mapped = existing.map(tr.mapping, state.doc);
-            return mapped.remove(mapped.find(start, stop)).add(state.doc, decorations(state.doc, start, stop));
+            // find() also returns the blockquote wrapper touching either edge of the edit.
+            return mapped
+              .remove(mapped.find(start, stop).filter((d) => d.from < stop && d.to > start))
+              .add(state.doc, decorations(state.doc, start, stop));
           },
         },
         props: {
@@ -148,11 +207,14 @@ export const editableMarkdown = Extension.create({
         appendTransaction(transactions, old, state) {
           if (!transactions.some((tr) => tr.docChanged)) return;
           const tr = state.tr;
-          // An ATX prefix belongs to the text. Editing it changes the existing heading in place.
+          // Both heading styles belong to the text. Editing a marker changes the heading in place.
           state.doc.nodesBetween(state.selection.from, state.selection.to, (node, pos, parent) => {
             if (!node.attrs.markdownSource || parent !== state.doc) return;
-            const match = /^(#{1,6})[ \t]/.exec(node.firstChild?.text ?? "");
-            const level = match?.[1]?.length;
+            const { text, spans } = syntaxSpans(node);
+            const indent = quote.exec(text)?.[0].length ?? 0;
+            const match = /^(#{1,6})[ \t]/.exec(text.slice(indent));
+            const suffix = spans.find((s) => s.tag === "setext");
+            const level = suffix ? (text.slice(suffix.from).includes("=") ? 1 : 2) : match?.[1]?.length;
             if (level !== node.attrs.level) {
               const previous = pos < old.doc.content.size ? old.doc.nodeAt(pos) : null;
               if (
@@ -162,7 +224,8 @@ export const editableMarkdown = Extension.create({
               ) {
                 const prefix = node.attrs.level ? "#".repeat(node.attrs.level) + " " : "";
                 const start = tr.mapping.map(pos + 1);
-                tr.insertText(prefix, start, start + (match?.[0].length ?? 0));
+                if (suffix) tr.delete(start + suffix.from, start + suffix.to);
+                tr.insertText(prefix, start + indent, start + indent + (match?.[0].length ?? 0));
               } else {
                 tr.setNodeMarkup(
                   tr.mapping.map(pos),
@@ -203,10 +266,23 @@ export function syntaxSpans(node: ProseMirrorNode) {
   if (cached) return cached;
   const text = node.textBetween(0, node.content.size, "", (leaf) => (leaf.type.name === "hardBreak" ? "\n" : "\ufffc"));
   const spans: Span[] = [];
-  if (node.attrs.markdownSource && /[*_~`[#\\.:]/.test(text))
+  if (node.attrs.markdownSource && /[*_~`[#\\.:>\n]/.test(text))
     markdownLanguage.parser.parse(text).iterate({
       enter({ name, from, to, node: syntax }) {
-        if (name === "HeaderMark" && !from) {
+        if (
+          name === "HeaderMark" &&
+          syntax.parent?.name.startsWith("SetextHeading") &&
+          syntax.parent.to === text.length
+        ) {
+          const line = text.lastIndexOf("\n", from);
+          if (line >= 0)
+            spans.push({ from: line, start: text.length, end: text.length, to: text.length, tag: "setext" });
+        }
+        if (name === "QuoteMark" && quote.test(text)) {
+          const start = to + (/[ \t]/.test(text[to] ?? "") ? 1 : 0);
+          spans.push({ from, start, end: start, to: start, tag: "quote" });
+        }
+        if (name === "HeaderMark" && (!from || from === quote.exec(text)?.[0].length)) {
           const start = to + (text[to] === " " ? 1 : 0);
           spans.push({ from, start, end: start, to: start, tag: "" });
         }
@@ -241,6 +317,11 @@ export function syntaxSpans(node: ProseMirrorNode) {
 /** A partial copy carries the matching delimiters even if only the formatted word was selected. */
 export function copyInline(node: ProseMirrorNode, from: number, to: number) {
   const { text, spans } = syntaxSpans(node);
+  if (from && (to === text.length || text[to] === "\n")) {
+    const start = text.lastIndexOf("\n", from - 1) + 1;
+    if (quote.exec(text.slice(start))?.[0].length === from - start) from = start;
+  }
+  if (!from && spans.some((s) => s.tag === "setext" && s.from === to)) to = text.length;
   let open = "",
     close = "";
   for (const span of spans) {
@@ -286,7 +367,10 @@ function decorations(doc: ProseMirrorNode, from = 0, to = doc.content.size) {
       if (parent?.attrs.checked && node.content.size > marker.length)
         result.push(Decoration.inline(base + marker.length, base + node.content.size, { class: styles.done }));
     }
-    for (const span of syntaxSpans(node).spans) {
+    const { spans } = syntaxSpans(node);
+    if (spans.some((s) => s.tag === "quote"))
+      result.push(Decoration.node(pos, pos + node.nodeSize, { nodeName: "blockquote" }));
+    for (const span of spans) {
       const attrs = { class: styles.hidden, "data-md-token": span.tag };
       if (span.start > span.from) result.push(Decoration.inline(base + span.from, base + span.start, attrs));
       if (span.end > span.start) {

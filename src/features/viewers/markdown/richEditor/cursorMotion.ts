@@ -8,6 +8,13 @@ function source(at: ResolvedPos | undefined): at is ResolvedPos {
   return !!at && (at.parent.attrs.markdownSource || at.parent.attrs.sourceFence);
 }
 
+function hasHiddenRows(at: ResolvedPos) {
+  return (
+    at.parent.attrs.sourceFence ||
+    (at.parent.type.name === "heading" && syntaxSpans(at.parent).spans.some((s) => s.tag === "setext"))
+  );
+}
+
 function acrossBlock(at: ResolvedPos, forward: boolean) {
   return Selection.findFrom(at.doc.resolve(forward ? at.after() : at.before()), forward ? 1 : -1)?.$head;
 }
@@ -116,11 +123,11 @@ export function cursorMotion() {
           down: e.key === "ArrowDown",
           anchor: e.shiftKey ? selection.anchor : undefined,
         };
-        // A folded empty fence or diagram has no visible text for WebKit to
+        // A folded fence or heading underline has no visible text for WebKit to
         // land on. Enter it by document position before measuring the new row.
         const { $head } = selection;
         const dest = acrossBlock($head, moving.down);
-        if (dest?.parent.attrs.sourceFence && source($head) && !$head.node(-1).type.spec.tableRole) {
+        if (dest && hasHiddenRows(dest) && source($head) && !$head.node(-1).type.spec.tableRole) {
           const edge = view.coordsAtPos(moving.down ? $head.end() : $head.start());
           const caret = view.coordsAtPos($head.pos);
           if (caret.top < edge.bottom && caret.bottom > edge.top) {
@@ -145,7 +152,7 @@ export function cursorMotion() {
       // A revealed link can wrap onto multiple visual rows. Enter it from the nearest edge.
       const { $head } = selection;
       let row = selection.head;
-      if ($head.parent.attrs.sourceFence) {
+      if (hasHiddenRows($head)) {
         if (down && head < $head.start()) row = $head.start();
         if (!down && head > $head.end()) row = $head.end();
       } else if ($head.parent.attrs.markdownSource) {
@@ -160,7 +167,11 @@ export function cursorMotion() {
       // The checkbox gutter is outside the editable paragraph. Hit-test at its
       // first character there, retaining the original column for subsequent rows.
       let left = column + view.dom.getBoundingClientRect().left;
-      if ($head.node(-1).attrs.sourceItem || $head.parent.attrs.sourceFence)
+      if (
+        $head.node(-1).attrs.sourceItem ||
+        $head.parent.attrs.sourceFence ||
+        syntaxSpans($head.parent).spans.some((s) => s.tag === "quote")
+      )
         left = Math.max(left, view.coordsAtPos($head.start()).left + 0.5);
       const at = view.posAtCoords({ left, top: (top + bottom) / 2 });
       if (!at || doc.resolve(at.pos).parent !== $head.parent) return;

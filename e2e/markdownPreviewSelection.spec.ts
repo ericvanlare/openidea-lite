@@ -357,6 +357,58 @@ test("Lite edits actual list markers, continues their spelling, and keeps nested
   await source(renamed + "10) Ten\n\nAfter\n");
 });
 
+test("Lite enters a folded underline from below, changes its level and leaves the quote beside it intact", async ({
+  workbench: page,
+}) => {
+  const md = "> Note\n\nSection\n-------\n\nAfter\n";
+  const rich = await openLitePreview(page, md);
+  const press = (key: string) => page.keyboard.press(key);
+  const offset = () =>
+    rich.evaluate((node) => (node as HTMLElement & { editor: Editor }).editor.state.selection.$head.parentOffset);
+  await rich.locator("p").last().click();
+  await expect(rich.locator('span[data-md-token="setext"]')).toBeHidden();
+  await press("Alt+ArrowUp");
+  await press("ArrowUp");
+  await expect.poll(offset).toBe(8);
+  await expect(rich.locator('span[data-md-token="setext"]')).toBeVisible();
+  await press("ArrowUp");
+  await expect.poll(offset).toBe(0);
+  await press("ArrowDown");
+  await expect.poll(offset).toBe(8);
+  await press("Alt+Shift+ArrowDown");
+  await page.keyboard.type("===");
+  await expect.poll(() => readSource(page)).toBe(md.replace("-------", "==="));
+  await expect(rich.locator("h1")).toBeVisible();
+  await expect(rich.locator("blockquote")).toBeVisible();
+  await press("ControlOrMeta+z");
+  await expect.poll(() => readSource(page)).toBe(md);
+  await expect(rich.locator("h2")).toBeVisible();
+});
+
+test("Lite edits blockquote prefixes, continues a quoted line and exits on an empty one", async ({
+  workbench: page,
+}) => {
+  const md = "Before\n\n> **First**\n> second\n";
+  const rich = await openLitePreview(page, md);
+  const press = (key: string) => page.keyboard.press(key);
+  await rich.locator("p").first().click();
+  await press("Alt+ArrowUp");
+  await press("ArrowDown");
+  await expect(rich.locator('[data-md-token="quote"]:visible')).toHaveText("> ");
+  await press("Delete");
+  await expect.poll(() => readSource(page)).toBe(md.replace(">", ""));
+  await press("ControlOrMeta+z");
+  await expect.poll(() => readSource(page)).toBe(md);
+  await press("ArrowDown");
+  await press("Alt+ArrowDown");
+  await press("Enter");
+  await page.keyboard.type("third");
+  await press("Enter");
+  await press("Enter");
+  await page.keyboard.type("After");
+  await expect.poll(() => readSource(page)).toBe(md + "> third\n\nAfter\n");
+});
+
 test("Lite traverses both fence lines, edits the info string and keeps the literal code on undo", async ({
   workbench: page,
 }) => {

@@ -235,7 +235,10 @@ export function RichToolbar({ editor, readOnly }: RichToolbarProps) {
 
         {/* Strictly Markdown block elements */}
         {toolBtn("quote", tx("Blockquote"), () => editor.chain().focus().toggleBlockquote().run(), {
-          active: editor.isActive("blockquote"),
+          active:
+            editor.isActive("blockquote") ||
+            (editor.state.selection.$from.parent.attrs.markdownSource &&
+              /^ {0,3}>/.test(editor.state.selection.$from.parent.firstChild?.text ?? "")),
           disabled: Boolean(tableInfo),
         })}
         {toolBtn("md-code-block", tx("Code block"), () => editor.chain().focus().toggleCodeBlock().run(), {
