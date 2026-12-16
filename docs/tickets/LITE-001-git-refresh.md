@@ -133,9 +133,23 @@ One instrumented macOS release build ran with isolated profiles, Power Save on, 
 
 Across all six launches, changes, heads, branch details, menu URLs, GitHub choices and file lists matched. Each launch recorded one full status scan and zero dropped events. All six `notFound` results per launch came from file history falling back to `HEAD` where Lite had no head commit. The fallback is unchanged.
 
+## Restored tabs and automatic checks at `55d77a680`
+
+Three isolated launches of one macOS release build restored the same eight tabs, selection and Git Log cache. Power Save stayed on. The controls bypassed only the new startup scheduling. The driver invoked the ⌘9 action as the first automatic fetch started. Git Log became visible in 39–45 ms. Peak CPU includes children charged at exit and excludes WebKit. Startup ends at that first fetch.
+
+| Run            | Startup peak | Peak from first fetch through refresh | Time to 300 rows | Scoped status scans |
+| -------------- | -----------: | ------------------------------------: | ---------------: | ------------------: |
+| Control        |         874% |                                  520% |           60.6 s |                  19 |
+| Patched        |         365% |                                  297% |           23.8 s |                   1 |
+| Repeat control |         806% |                                  483% |           23.6 s |                   4 |
+
+All three launches made 144 automatic requests. Git reported 134 successful remote results, 11 repositories with empty reports and no fetch errors. Each launch recorded one full status scan at startup and one after fetches, with zero dropped events. The patch reduced startup remote reads from 432 to 288. The six known file history misses persisted.
+
+**Live refs changed during the test.** The first control saw branch lists change in 17 repositories, eight canceled log requests and 1,381 log reads before the manual reload. The patched run saw stable branch lists and 288 log reads. Their final 600 rows matched after reload. The repeat control matched the patched run's first 600 rows, then Git recorded remote updates in two repositories and the view grew to 603 rows. After reload the 600-row history fingerprint differed. The startup peak improved in both comparisons. Fetch activity varied too much to credit the patch for faster history.
+
 ## Before merging
 
 - [x] Share the two slots with worktree lookups, skip obsolete batches and recheck first open and branch switching.
 - [x] Isolate startup remote discovery and file history. Check result parity and the time until remote links are ready.
-- [ ] Repeat with restored tabs and normal incoming checks. Check responsiveness when opening Git Log during startup.
-- [ ] If repeated scans recur, trace refresh callers through [coalescing](../../crates/ide-host/src/ops/vcs.rs). Keep trigger labels bounded and path-free.
+- [x] Repeat with restored tabs and normal incoming checks. Check responsiveness when opening Git Log during startup.
+- [ ] Replay the same incoming ref changes against local remotes. Trace how [scoped refreshes](../../src/features/vcs/store.ts) invalidate [Git Log](../../src/features/vcs/GitLog.tsx) across roots. Test batching redundant reads while keeping the final history current.
