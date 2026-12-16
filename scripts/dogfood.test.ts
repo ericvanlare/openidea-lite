@@ -127,7 +127,7 @@ describe("dogfood local, servers and all", () => {
       identifier: string;
     };
     const override = dogfoodTauriConfig(DEFAULT_DOGFOOD_APP_NAME, ["../target/dogfood-icons/dogfood.icns"]);
-    expect(baseConfig.identifier).toBe("ai.l0ng.openidea");
+    expect(baseConfig.identifier).toBe("local.openidea.lite");
     expect("identifier" in override).toBe(false);
     expect(override).toEqual({
       productName: "openidea_dogfood",
