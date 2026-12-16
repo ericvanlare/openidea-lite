@@ -76,6 +76,74 @@ afterEach(() => {
 });
 
 describe("MarkdownRichEditor (TipTap strictly-Markdown WYSIWYG)", () => {
+  it("keeps actual delimiters editable at the beginning of a link and a task", () => {
+    useProject.setState({ settings: { lite: {} } as Settings });
+    const md = "[Walk](https://example.org)\n\n- [x] **Pack** bags\n";
+    const { view } = mountBackedEditor(md);
+    const prose = screen.getByLabelText("Rich Markdown editor") as HTMLElement & { editor: Editor };
+    const { editor } = prose;
+    expect(prose.querySelector("a")?.getAttribute("href")).toBe("https://example.org");
+    act(() => {
+      editor.view.dispatch(editor.state.tr.insertText("A ", 1));
+    });
+    expect(view.state.doc.toString()).toBe("A " + md);
+    let start = 0;
+    editor.state.doc.descendants((n, p) => {
+      if (n.text?.startsWith("**Pack")) start = p;
+    });
+    expect(start).toBeGreaterThan(0);
+    act(() => {
+      editor.view.dispatch(editor.state.tr.insertText("First ", start));
+    });
+    expect(view.state.doc.toString()).toBe("A " + md.replace("**Pack", "First **Pack"));
+    expect(prose.querySelector("strong")?.textContent).toBe("Pack");
+    expect(prose.querySelector("input[type=checkbox]")).toBeChecked();
+  });
+
+  it("balances both ends of a copy across source paragraphs", () => {
+    useProject.setState({ settings: { lite: {} } as Settings });
+    const md = "**Morning**\n\n[Evening](#last)\n";
+    const { view } = mountBackedEditor(md);
+    const prose = screen.getByLabelText("Rich Markdown editor") as HTMLElement & { editor: Editor };
+    const { editor } = prose;
+    act(() => {
+      editor.commands.setTextSelection({ from: 6, to: editor.state.doc.firstChild!.nodeSize + 5 });
+    });
+    const clipboardData = { clearData: vi.fn(), setData: vi.fn() };
+    fireEvent.copy(prose, { clipboardData });
+    expect(clipboardData.setData).toHaveBeenCalledWith("text/plain", "**ning**\n\n[Eve](#last)");
+    expect(view.state.doc.toString()).toBe(md);
+  });
+
+  it("keeps formatting commands and pasting in sync with editable source", () => {
+    useProject.setState({ settings: { lite: { markdownFormattingToolbar: true } } as Settings });
+    const { view } = mountBackedEditor("Start **here**\n");
+    const prose = screen.getByLabelText("Rich Markdown editor") as HTMLElement & { editor: Editor };
+    const { editor } = prose;
+    act(() => {
+      editor.commands.setTextSelection({ from: 9, to: 13 });
+    });
+    fireEvent.paste(prose, { clipboardData: { getData: () => "**there**" } });
+    expect(view.state.doc.toString()).toBe("Start **there**\n");
+    act(() => {
+      editor.commands.setTextSelection({ from: 9, to: 14 });
+      editor.commands.toggleBold();
+    });
+    expect(view.state.doc.toString()).toBe("Start there\n");
+    act(() => {
+      editor.commands.toggleBold();
+    });
+    expect(view.state.doc.toString()).toBe("Start **there**\n");
+    act(() => {
+      editor.commands.setHeading({ level: 2 });
+    });
+    expect(view.state.doc.toString()).toBe("## Start **there**\n");
+    act(() => {
+      editor.commands.setParagraph();
+    });
+    expect(view.state.doc.toString()).toBe("Start **there**\n");
+  });
+
   it("keeps Markdown on cut and undo with reveal disabled, including pasting back into Live Preview", () => {
     useProject.setState({ settings: { lite: { markdownSyntaxReveal: false } } as Settings });
     const md = "A **word** here.\n\n* Keep __this__\n";

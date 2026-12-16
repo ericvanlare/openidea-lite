@@ -1,7 +1,7 @@
-import type { Node as ProseMirrorNode, ResolvedPos } from "@tiptap/pm/model";
+import type { ResolvedPos } from "@tiptap/pm/model";
 import type { EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { inlineDelimiters } from "./markdownCodec";
+import { syntaxSpans } from "./editableMarkdown";
 import styles from "./revealSyntax.module.css";
 
 function prefix(at: ResolvedPos) {
@@ -9,7 +9,7 @@ function prefix(at: ResolvedPos) {
   for (let d = 1; d <= at.depth; d++) {
     const node = at.node(d);
     if (node.type.name === "blockquote") value += "> ";
-    if (node.type.name === "heading") value += "#".repeat(node.attrs.level) + " ";
+    if (node.type.name === "heading" && !node.attrs.markdownSource) value += "#".repeat(node.attrs.level) + " ";
     if (at.index(d) !== 0) continue;
     if (node.type.name === "taskItem") value += node.attrs.checked ? "- [x] " : "- [ ] ";
     if (node.type.name === "listItem") {
@@ -20,60 +20,38 @@ function prefix(at: ResolvedPos) {
   return value;
 }
 
-function describe(node: ProseMirrorNode, original?: string) {
-  const text = node.textBetween(0, node.content.size, "", (leaf) => (leaf.type.name === "hardBreak" ? "\n" : "\ufffc"));
-  const edges = inlineDelimiters(node.content.toJSON() ?? [], original);
-  return { text, edges, original };
-}
-
-const descriptions = new WeakMap<ProseMirrorNode, ReturnType<typeof describe>>();
-
-/** Decorations never put punctuation into the editable DOM, selection or undo history. */
-export function revealSyntax(
-  { doc, selection }: EditorState,
-  hint: (node: ProseMirrorNode, index?: number) => string | undefined,
-) {
+/** Visibility is a decoration. The caret always moves through actual Markdown characters. */
+export function revealSyntax({ doc, selection }: EditorState) {
   const decorations: Decoration[] = [];
-  for (const { $from, $to } of selection.ranges) {
-    doc.nodesBetween($from.pos, $to.pos, (node, pos, parent, index) => {
+  for (const range of selection.ranges)
+    doc.nodesBetween(range.$from.pos, range.$to.pos, (node, pos) => {
       if (!node.isTextblock) return;
       const start = pos + 1;
+      const { $from, $to } = range;
+      if ($to.pos === start && $from.pos < start && selection.head !== start) return false;
       if (node.type.spec.code) {
         decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: styles.fenced }));
         return false;
       }
-      const raw = hint(node, parent === doc ? index : undefined);
-      let info = descriptions.get(node);
-      if (!info || info.original !== raw) {
-        info = describe(node, raw);
-        descriptions.set(node, info);
-      }
-      // A paragraph can hold multiple source lines, including soft and hard breaks.
+      const { text, spans } = syntaxSpans(node);
+
       const from = Math.max(0, $from.pos - start);
-      const to = Math.min(info.text.length, $to.pos - start);
-      if (!$from.sameParent($to) && to === 0 && $from.pos < start) return false;
-      const first = from ? info.text.lastIndexOf("\n", from - 1) + 1 : 0;
-      const last = info.text.indexOf("\n", Math.max(from, to - 1));
-      const end = last < 0 ? info.text.length : last;
-      const lead = first === 0 && prefix(doc.resolve(start));
-      if (lead)
-        decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: styles.syntax, "data-md-open": lead }));
-      node.forEach((child, offset, i) => {
-        if (!child.isText || offset >= end || offset + child.nodeSize <= first) return;
-        const { open, close } = info.edges[i]!;
-        const left = offset >= first ? open : "";
-        const right = offset + child.nodeSize <= end ? close : "";
-        if (!left && !right) return;
-        decorations.push(
-          Decoration.inline(start + offset, start + offset + child.nodeSize, {
-            class: styles.syntax,
-            "data-md-open": left,
-            "data-md-close": right,
-          }),
-        );
-      });
+      const to = Math.min(text.length, $to.pos - start);
+      const first = from ? text.lastIndexOf("\n", from - 1) + 1 : 0;
+      const next = text.indexOf("\n", Math.max(from, to - 1));
+      const last = next < 0 ? text.length : next;
+      if (!first) {
+        const lead = prefix(doc.resolve(start));
+        if (lead)
+          decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: styles.syntax, "data-md-open": lead }));
+      }
+      for (const { from: left, start: open, end: close, to: right } of spans) {
+        if (left >= first && left < last && open > left)
+          decorations.push(Decoration.inline(start + left, start + open, { class: styles.token }));
+        if (close >= first && close < last && right > close)
+          decorations.push(Decoration.inline(start + close, start + right, { class: styles.token }));
+      }
       return false;
     });
-  }
   return DecorationSet.create(doc, decorations);
 }

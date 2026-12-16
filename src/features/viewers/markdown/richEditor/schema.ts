@@ -292,7 +292,7 @@ function isAllowedAutoLinkUri(url: string): boolean {
 }
 
 /** Builds the strictly CommonMark + GFM TipTap extension array. */
-export function createMarkdownTipTapExtensions(): Extensions {
+export function createMarkdownTipTapExtensions(source = false): Extensions {
   return [
     StarterKit.configure({
       // Explicitly disable Underline — Markdown has no native underline syntax.
@@ -304,7 +304,7 @@ export function createMarkdownTipTapExtensions(): Extensions {
       heading: { levels: [1, 2, 3, 4, 5, 6] },
       link: {
         openOnClick: false,
-        autolink: true,
+        autolink: !source,
         defaultProtocol: "https",
         HTMLAttributes: { rel: "noopener noreferrer" },
         isAllowedUri: (url) => isAllowedMarkdownLinkUri(url),

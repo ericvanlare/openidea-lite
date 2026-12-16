@@ -2,12 +2,7 @@
   content: attr(data-md-open);
 }
 
-:global(.ProseMirror-focused) .syntax::after {
-  content: attr(data-md-close);
-}
-
-.syntax::before,
-.syntax::after {
+.syntax::before {
   color: var(--fg-muted);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -36,4 +31,24 @@
   display: block;
   line-height: 1.5;
   margin-bottom: -8px;
+}
+
+.hidden,
+.token {
+  display: none;
+}
+:global(.ProseMirror-focused) .token {
+  display: inline;
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+.token[data-md-token="strong"] {
+  font-weight: 650;
+}
+.token[data-md-token="em"] {
+  font-style: italic;
+}
+
+.token[data-md-token="a"] {
+  word-break: break-all;
 }

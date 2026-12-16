@@ -40,6 +40,8 @@ import { forwardDraftFocus, useLiveMarkdown } from "../live";
 import { headingLine, resolveLink } from "../render";
 import { markdownClipboard, pasteMarkdown, sourceSnapshot } from "./liveSource";
 import { minimalTextDiff } from "./markdownCodec";
+import { editableMarkdown } from "./editableMarkdown";
+import { cursorMotion } from "./cursorMotion";
 import { revealSyntax } from "./revealSyntax";
 import { RichEditorHostContext } from "./NodeViews";
 import { RichToolbar } from "./RichToolbar";
@@ -136,8 +138,13 @@ export function MarkdownRichEditor({ path, filePath, tabId, draftView }: Markdow
   const suppressEmitRef = useRef<boolean>(false);
   const readOnlyRef = useRef<boolean>(readOnly);
 
-  const extensions = useMemo(() => createMarkdownTipTapExtensions(), []);
-  const [initial] = useState(() => sourceSnapshot(currentSource, Boolean(draftView)));
+  const reveal = useProject((s) => !!s.settings?.lite && s.settings.lite.markdownSyntaxReveal !== false);
+  const motion = useMemo(() => cursorMotion(), []);
+  const extensions = useMemo(
+    () => [...createMarkdownTipTapExtensions(reveal), ...(reveal ? [editableMarkdown] : [])],
+    [reveal],
+  );
+  const [initial] = useState(() => sourceSnapshot(currentSource, Boolean(draftView), reveal));
   const source = useRef(initial);
   const copy = (view: RichView, event: ClipboardEvent) =>
     markdownClipboard(view, event, lastSyncedRef.current, source.current);
@@ -194,6 +201,10 @@ export function MarkdownRichEditor({ path, filePath, tabId, draftView }: Markdow
     {
       extensions,
       content: initial.doc,
+      enablePasteRules: !reveal,
+      enableInputRules: reveal
+        ? ["bulletList", "orderedList", "taskItem", "codeBlock", "blockquote", "horizontalRule"]
+        : true,
       editable: !readOnly,
       editorProps: {
         attributes: {
@@ -203,13 +214,11 @@ export function MarkdownRichEditor({ path, filePath, tabId, draftView }: Markdow
           spellcheck: "false",
         },
         decorations(state) {
-          const lite = useProject.getState().settings?.lite;
-          if (lite && lite.markdownSyntaxReveal !== false) return revealSyntax(state, source.current.hint);
-          return null;
+          return reveal ? revealSyntax(state) : null;
         },
-        handleDOMEvents: { copy, cut: copy },
+        handleDOMEvents: { copy, cut: copy, ...(reveal && motion.events) },
         handlePaste(pmView, event) {
-          if (!readOnlyRef.current && pasteMarkdown(pmView, event)) return true;
+          if (!readOnlyRef.current && pasteMarkdown(pmView, event, reveal)) return true;
           if (readOnlyRef.current || draftView) return false;
           const items = event.clipboardData?.items;
           if (!items) return false;
@@ -225,6 +234,9 @@ export function MarkdownRichEditor({ path, filePath, tabId, draftView }: Markdow
           }
           return false;
         },
+      },
+      onSelectionUpdate({ editor: ed }) {
+        if (reveal) motion.adjust(ed.view);
       },
       onUpdate({ editor: ed }) {
         if (suppressEmitRef.current) return;
@@ -255,18 +267,18 @@ export function MarkdownRichEditor({ path, filePath, tabId, draftView }: Markdow
     if (!editor) return;
     const handle = findBackingEditor();
     const latest = handle ? handle.view.state.doc.toString() : (liveText?.toString() ?? "");
-    if (latest === lastSyncedRef.current) return;
+    if (latest === lastSyncedRef.current && source.current.reveal === reveal) return;
     lastSyncedRef.current = latest;
     trailingNewlineRef.current = latest.length === 0 || latest.endsWith("\n");
     suppressEmitRef.current = true;
     try {
-      source.current = sourceSnapshot(latest, Boolean(draftView));
+      source.current = sourceSnapshot(latest, Boolean(draftView), reveal);
       editor.chain().setContent(source.current.doc, { emitUpdate: false }).setMeta("addToHistory", false).run();
       source.current.remember(editor.state.doc);
     } finally {
       suppressEmitRef.current = false;
     }
-  }, [editor, liveText, findBackingEditor, draftView]);
+  }, [editor, liveText, findBackingEditor, draftView, reveal]);
 
   const handleLinkClick = useCallback(
     (e: MouseEvent<HTMLDivElement>) => {
@@ -288,7 +300,7 @@ export function MarkdownRichEditor({ path, filePath, tabId, draftView }: Markdow
         const headings = e.currentTarget.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6");
         const want = id.toLowerCase().replace(/\s+/g, "-");
         for (const h of headings) {
-          const slug = (h.textContent ?? "")
+          const slug = (h.innerText ?? h.textContent ?? "")
             .trim()
             .toLowerCase()
             .replace(/[^\p{L}\p{N}\s_-]/gu, "")

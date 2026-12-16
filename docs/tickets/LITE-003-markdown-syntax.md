@@ -4,7 +4,9 @@
 
 [Implemented in 889a1fbec](https://github.com/ericvanlare/openidea-lite/commit/889a1fbec18c5e858c34a6585a45f8e0923ef3a3) on the Live Preview branch. The global `markdownSyntaxReveal` preference defaults to true and works independently of the formatting toolbar.
 
-[Decorations](../../src/features/viewers/markdown/richEditor/revealSyntax.ts) show Markdown on the focused source line and across selected lines. Formatting stays visible, tables retain their cells and task checkboxes still work. The markers are visual hints. Live Preview may use equivalent syntax where the document model has lost the original spelling. Use Editor Only for direct delimiter edits.
+[Decorations](../../src/features/viewers/markdown/richEditor/revealSyntax.ts) show Markdown on the focused source line and across selected lines. Formatting stays visible, tables retain their cells and task checkboxes still work. [Editable prose](../../src/features/viewers/markdown/richEditor/editableMarkdown.ts) holds inline delimiters and ATX heading markers as real characters. The Markdown parser already bundled with the editor identifies the ranges to style or hide. Lists, quotes and fenced blocks keep their structural controls and visual prefixes.
+
+[Keyboard navigation](../../src/features/viewers/markdown/richEditor/cursorMotion.ts) preserves the intended screen column after the destination line reveals its syntax. To reproduce the original issues, arrow down from plain text to a line starting with a bold word, then move to the beginning of the line and type before the first asterisk. Previously the caret shifted horizontally and the inserted text was bold. Check both directions and try a link that wraps across several rows.
 
 [Clipboard and source handling](../../src/features/viewers/markdown/richEditor/liveSource.ts) preserves unchanged blocks and uses the current backing source for Select All. Copy and Cut export Markdown as plain text and as `text/markdown`. Partial selections balance their formatting. Reopening a copied fragment in Live Preview uses the Markdown clipboard type when available.
 

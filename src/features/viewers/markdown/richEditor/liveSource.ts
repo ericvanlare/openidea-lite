@@ -1,3 +1,4 @@
+import { copyInline, editableDoc, syntaxSpans } from "./editableMarkdown";
 import type { JSONContent } from "@tiptap/react";
 import { Slice, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Selection, TextSelection, type EditorState } from "@tiptap/pm/state";
@@ -11,14 +12,16 @@ import {
 } from "./markdownCodec";
 
 /** Snapshot the actual Markdown at open/reload. TipTap shares unchanged nodes between transactions. */
-export function sourceSnapshot(text: string, draft = false) {
+export function sourceSnapshot(text: string, draft = false, reveal = false) {
   const blocks: string[] = [];
   const doc = markdownToTipTapDoc(text, blocks);
+  if (reveal) editableDoc(doc, blocks);
   const spacing = draftSpacing(text, blocks, doc);
   const originals = new WeakMap<ProseMirrorNode, string>();
   let baseline: ProseMirrorNode | undefined;
   return {
     doc,
+    reveal,
     remember(root: ProseMirrorNode) {
       baseline = root;
       root.forEach((node, _offset, i) => {
@@ -65,6 +68,7 @@ export function selectionMarkdown(state: EditorState, current: string, source: S
     const full = !$from.parentOffset && $to.parentOffset === $from.parent.content.size;
     if (!full || $from.node(-1).type.spec.tableRole) {
       if ($from.parent.type.spec.code) return doc.textBetween(from, to);
+      if ($from.parent.attrs.markdownSource) return copyInline($from.parent, $from.parentOffset, $to.parentOffset);
       return serializeInline(
         doc.slice(from, to).content.toJSON(),
         false,
@@ -87,6 +91,11 @@ export function selectionMarkdown(state: EditorState, current: string, source: S
   return content
     .map((block, i) => {
       const node = doc.maybeChild($from.index(0) + i);
+      if (node?.attrs.markdownSource) {
+        if (i === 0 && $from.parent === node && $from.parentOffset)
+          return copyInline(node, $from.parentOffset, node.content.size);
+        if ($to.parent === node && $to.parentOffset < node.content.size) return copyInline(node, 0, $to.parentOffset);
+      }
       const original = node?.eq(slice.content.child(i)) ? source.original(node) : undefined;
       return original ?? serializeBlock(block);
     })
@@ -109,7 +118,7 @@ export function markdownClipboard(view: EditorView, event: ClipboardEvent, curre
 }
 
 /** Reopen Markdown copied from Live Preview as formatted content. Leave normal and code pastes alone. */
-export function pasteMarkdown(view: EditorView, event: ClipboardEvent): boolean {
+export function pasteMarkdown(view: EditorView, event: ClipboardEvent, reveal: boolean): boolean {
   const markdown = event.clipboardData?.getData("text/markdown");
   if (
     !markdown ||
@@ -117,11 +126,23 @@ export function pasteMarkdown(view: EditorView, event: ClipboardEvent): boolean 
     view.state.selection.$from.parent.type.spec.code
   )
     return false;
-  const parsed = view.state.schema.nodeFromJSON(markdownToTipTapDoc(markdown));
+  const { state } = view;
+  const { $from, $to } = state.selection;
+  const parsed = state.schema.nodeFromJSON(sourceSnapshot(markdown, false, reveal).doc);
   const inline = parsed.childCount === 1 && parsed.firstChild?.type.name === "paragraph";
   const slice = inline ? Slice.maxOpen(parsed.content) : new Slice(parsed.content, 0, 0);
-  view.dispatch(
-    view.state.tr.replaceSelection(slice).scrollIntoView().setMeta("paste", true).setMeta("uiEvent", "paste"),
-  );
+  const tr = state.tr;
+  if (inline && $from.sameParent($to) && $from.parent.attrs.markdownSource) {
+    const outer = syntaxSpans(parsed.firstChild!).spans.find((s) => s.from === 0 && s.to === markdown.length);
+    const existing =
+      outer &&
+      syntaxSpans($from.parent).spans.find(
+        (s) => s.tag === outer.tag && s.start === $from.parentOffset && s.end === $to.parentOffset,
+      );
+    if (existing) {
+      tr.replaceRange($from.start() + existing.from, $from.start() + existing.to, slice);
+    } else tr.replaceSelection(slice);
+  } else tr.replaceSelection(slice);
+  view.dispatch(tr.scrollIntoView().setMeta("paste", true).setMeta("uiEvent", "paste"));
   return true;
 }

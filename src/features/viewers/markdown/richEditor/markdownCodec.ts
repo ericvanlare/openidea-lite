@@ -537,6 +537,7 @@ export function serializeInline(
   nodes: readonly JSONContent[] | undefined,
   inTableCell = false,
   original?: string,
+  literal = false,
 ): string {
   if (!nodes?.length) return "";
   let out = "";
@@ -548,12 +549,12 @@ export function serializeInline(
         const raw = node.text ?? "";
         const marks = (node.marks as MarkSpec[] | undefined) ?? [];
         const hasCode = marks.some((m) => m.type === "code");
-        const content = hasCode ? raw : escapeMarkdownText(raw);
+        const content = hasCode || literal ? raw : escapeMarkdownText(raw);
         out += content;
         break;
       }
       case "hardBreak": {
-        out += inTableCell ? "<br>" : "  \n";
+        out += inTableCell ? "<br>" : literal ? "\n" : "  \n";
         break;
       }
       case "markdownImage": {
@@ -638,7 +639,7 @@ function serializeTable(node: JSONContent): string {
     const cells = Array.from({ length: colCount }, (_, col) => {
       const cell = row.content?.[col];
       const para = cell?.content?.[0];
-      const text = para ? serializeInline(para.content, true).trim() : "";
+      const text = para ? serializeInline(para.content, true, undefined, para.attrs?.markdownSource).trim() : "";
       return ` ${text} `;
     });
     return `|${cells.join("|")}|`;
@@ -654,6 +655,7 @@ function serializeTable(node: JSONContent): string {
 }
 
 export function serializeBlock(node: JSONContent, original?: string): string {
+  if (node.attrs?.markdownSource) return serializeInline(node.content, false, undefined, true);
   switch (node.type) {
     case "paragraph":
       return escapeParagraphBlockStarts(serializeInline(node.content, false, original));
