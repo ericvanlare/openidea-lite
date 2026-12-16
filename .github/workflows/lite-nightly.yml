@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       macos:
-        description: Apple Silicon build runner
+        description: macOS build host (always targets Apple Silicon)
         type: choice
-        options: [macos-latest, macos-15]
+        options: [macos-latest, macos-15, macos-15-intel]
         default: macos-latest
       force:
         description: Rebuild inputs already shipped
@@ -100,14 +100,16 @@ jobs:
 
   build:
     needs: [plan, verify]
-    runs-on: ${{ (inputs.macos == 'macos-15' || github.run_attempt == '2' || github.run_attempt == '4') && 'macos-15' || 'macos-latest' }}
+    runs-on: >-
+      ${{ inputs.macos == 'macos-15-intel' && 'macos-15-intel' ||
+          (inputs.macos == 'macos-15' || github.run_attempt == '2' || github.run_attempt == '4') && 'macos-15' || 'macos-latest' }}
     timeout-minutes: 360
     outputs:
       binary: ${{ steps.upload.outputs.artifact-id }}
     env: *candidate
     steps:
       - *checkout
-      - run: test "$(uname -m)" = arm64
+      - run: test "$(uname -m)" = "${{ inputs.macos == 'macos-15-intel' && 'x86_64' || 'arm64' }}"
       - *merge
       - *node
       - *pnpm
@@ -115,14 +117,15 @@ jobs:
       - *prepare
       - name: Compile without release credentials
         run: |
-          pnpm exec tauri build --ci --no-bundle --config "$PWD/target/lite.json" -- --locked
-          test "$(lipo -archs target/release/openidea)" = arm64
+          rustup target add aarch64-apple-darwin
+          pnpm exec tauri build --ci --no-bundle --target aarch64-apple-darwin --config "$PWD/target/lite.json" -- --locked
+          test "$(lipo -archs target/aarch64-apple-darwin/release/openidea)" = arm64
       - id: upload
         if: env.PUBLISH == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: lite-binary-${{ github.run_attempt }}
-          path: target/release/openidea
+          path: target/aarch64-apple-darwin/release/openidea
           if-no-files-found: error
           retention-days: 3
 
