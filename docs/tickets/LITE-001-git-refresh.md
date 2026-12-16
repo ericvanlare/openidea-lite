@@ -71,10 +71,30 @@ cargo build --locked --release -p ide-vcs --example lite_git_log
 LITE_GIT_LOG_BENCH=1 pnpm exec vitest run --maxWorkers=1 --silent=false src/features/vcs/__tests__/logPowerSave.test.tsx -t 'generated Git'
 ```
 
+## Desktop comparison at `c09ae766b`
+
+**Keep the full Git views. Limit worktree lookups next.** With an existing cache, Power Save Mode reduced peak backend CPU by about 61% during a full refresh and the first Git Log open. The Git subprocesses can still saturate multiple cores.
+
+One paired run used identical copies of an existing Git Log cache, off then on. These are individual observations on Apple Silicon. Elapsed time ends at the later of the last Git reply or the action check 60 ms after completion. Peak CPU covers the backend over a rolling second, sampled every 100 ms. CPU seconds also include child processes charged at exit. Both measures exclude the WebKit renderer.
+
+| Action                                     | Peak backend CPU off → on | CPU seconds off → on | Elapsed off → on |
+| ------------------------------------------ | ------------------------: | -------------------: | ---------------: |
+| Refresh status                             |               463% → 175% |         10.78 → 6.83 |    4.25 → 5.94 s |
+| First Git Log open                         |               496% → 192% |        47.32 → 31.02 |  32.45 → 32.91 s |
+| Reload Git Log                             |                100% → 33% |         13.06 → 5.87 |    1.61 → 3.49 s |
+| Refresh status and reload Git Log together |               430% → 244% |        24.84 → 23.27 |    6.03 → 9.32 s |
+
+The first open peaked at 3.29 → 3.01 GiB resident in the backend. The warm reload completed its initial request in about 0.90 → 1.95 s. A second pair started with empty Git Log caches. First open took 39.19 → 40.05 s and peaked at 416% → 190% backend CPU. Total CPU time was 59.48 → 47.78 s.
+
+A temporary driver invoked the desktop actions in a separate release build with isolated settings and WebKit sessions. It left filename warmup enabled, disabled scheduled fetches for the comparison and waited for startup to settle. We excluded a restored session and repeated a run because branch and history fingerprints differed across a scheduled fetch in another session. Power Save Mode changes other editor behavior too, so the earlier isolated benchmarks help interpret the results.
+
+- Both modes returned matching fingerprints of changes, heads, branches and 600 ordered log rows across 144 roots, then 900 rows after paging. Selection and superseding a reload worked. A disposable repository verified detection of an external edit, manual refresh and Fetch from a local remote.
+- Opening 12 tabs, Commit, Git Log and reopening them together caused no full scans. Activity recorded one at startup and one per explicit refresh, with zero dropped events. The five original scans did not recur with upstream [#10155](https://github.com/l0ng-ai/openidea/pull/10155) included. Their cause remains unknown.
+- Peak outstanding branch, tag, ref, config and log reads fell from 978 to 2 on first open. Both modes also issued 288 [worktree requests](../../src/features/vcs/worktrees.ts). With Power Save on, a sample caught 34 concurrent `git worktree list` processes. Estimated peak CPU including child time still reached about 726% on first open, versus 170% on reload. Child accounting can bunch work at process exit. These readings do not measure temperature.
+- Startup separately issued 432 requests for remote information and recorded six rejected Git requests in both modes. The driver did not capture their reasons. The measured interactive phases had no rejected Git requests.
+
 ## Before merging
 
-- [ ] Use the same workspace, files and repository selection for each trial. Keep filename warmup enabled. Wait for startup and incoming checks to settle. Test opening tabs, ⌘0, ⌘9 and the combined sequence separately, with Power Save Mode on and off. Compare cold and warm log reads separately.
-- [ ] Capture `openidea --activity` before and after each trial within 15 minutes. Compare event IDs and dropped counts. Record peak CPU at one-second intervals, total CPU time, time to usable results, and resident memory. Include child processes. Verify identical changes, branches and log rows, an external edit, manual refresh and manual Fetch.
-- [ ] Trace the five scans from [refresh requests](../../src/features/vcs/store.ts) through [coalescing](../../crates/ide-host/src/ops/vcs.rs). If needed, add fixed trigger labels before coalescing and a count of log requests in flight. Keep reporting bounded and path-free.
-- [ ] Check the effect of upstream [#10155](https://github.com/l0ng-ai/openidea/pull/10155) on repeated status scans after the upstream update. That change combines some scheduled and immediate refreshes. The cause of the five original scans remains open.
-- [ ] Evaluate status and log changes independently and together. Verify selection, paging and cancellation in the app before proposing either change upstream.
+- [ ] Share the two read slots with branch worktree lookups, skip obsolete batches, and recheck first open and branch switching. Keep every repository and linked worktree visible.
+- [ ] Isolate startup remote discovery and identify the six rejected requests. Repeat with normal incoming checks enabled and record a representative session with restored tabs.
+- [ ] If repeated scans recur, trace refresh callers through [coalescing](../../crates/ide-host/src/ops/vcs.rs). Keep trigger labels bounded and path-free.
