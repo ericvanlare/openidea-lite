@@ -15,6 +15,7 @@ import { repoName, useVcs } from "./store";
 import {
   groupWorktrees,
   isCurrentWorktree,
+  readWorktrees,
   worktreeContainsProject,
   worktreeLocation,
   worktreeMoveTarget,
@@ -74,7 +75,7 @@ export function WorktreesPanel({ className, listClassName }: { className?: strin
     const id = ++run.current;
     return Promise.all(
       useVcs.getState().roots.map((root) =>
-        call(commands.vcsWorktrees(root)).then(
+        readWorktrees(root, () => id === run.current).then(
           (worktrees): RepoWorktrees => ({ root, worktrees }),
           (e): RepoWorktrees => ({
             root,
@@ -89,7 +90,11 @@ export function WorktreesPanel({ className, listClassName }: { className?: strin
     });
   }, []);
   useEffect(() => {
+    const invalidate = () => {
+      run.current++;
+    };
     void reload();
+    return invalidate;
   }, [repos, branches, reload]);
   // One repository lists its worktrees directly; several get a section each.
   const tree = useMemo(() => {

@@ -1,6 +1,7 @@
 import type { Worktree } from "@/bindings";
 import { useEffect, useState } from "react";
 import { call, commands } from "@/platform/ipc";
+import { logRead } from "./log/reads";
 import { useVcs } from "./store";
 
 export function worktreeLocation(repoRoot: string): string {
@@ -88,6 +89,10 @@ export interface RepoWorktrees {
   error?: string;
 }
 
+export function readWorktrees(root: string, current: () => boolean) {
+  return logRead(() => call(commands.vcsWorktrees(root)), current);
+}
+
 export function useBranchWorktrees(enabled = true) {
   const roots = useVcs((s) => s.roots);
   const branches = useVcs((s) => s.branches);
@@ -95,8 +100,9 @@ export function useBranchWorktrees(enabled = true) {
   useEffect(() => {
     if (!enabled) return;
     let live = true;
+    const current = () => live;
     void Promise.all(
-      roots.map(async (root) => [root, await call(commands.vcsWorktrees(root)).catch(() => [])] as const),
+      roots.map(async (root) => [root, await readWorktrees(root, current).catch(() => [])] as const),
     ).then((lists) => {
       if (live) setLoaded({ roots, lists: new Map(lists) });
     });

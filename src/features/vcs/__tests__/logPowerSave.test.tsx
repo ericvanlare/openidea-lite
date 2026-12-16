@@ -1,4 +1,4 @@
-import { act, render, waitFor } from "@testing-library/react";
+import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { LogQuery } from "@/bindings";
 import { useProject } from "@/platform/project";
@@ -7,6 +7,8 @@ import { DEFAULT_LOG_OPTIONS, useLogOptions } from "../logOptions";
 import { emptyFilters, loadMore, PAGE, reloadLog, useGitLog } from "../logStore";
 import { commitKey, type RepoCommit } from "../multiRoot";
 import { branchLines, useVcs } from "../store";
+import { useBranchWorktrees } from "../worktrees";
+import { WorktreesPanel } from "../WorktreesPanel";
 
 const api = vi.hoisted(() => ({ read: vi.fn(), cancel: vi.fn() }));
 vi.mock("@/platform/ipc", async (original) => {
@@ -20,6 +22,7 @@ vi.mock("@/platform/ipc", async (original) => {
     commands: {
       ...real.commands,
       vcsBranches: read("branches"),
+      vcsWorktrees: read("worktrees"),
       vcsLog: read("log"),
       vcsLogRefs: read("refs"),
       vcsTags: read("tags"),
@@ -86,11 +89,23 @@ it("shares one limit across the mounted log, filters and branch tree and keeps e
   render(<LogView />);
   await waitFor(() => expect(useGitLog.getState().commits.map(commitKey)).toEqual(roots.map((r) => r + "\0tip")));
   expect(peak).toBe(2);
+  expect(new Set(api.read.mock.calls.filter(([op]) => op === "worktrees").map(([, repo]) => repo))).toEqual(
+    new Set(roots),
+  );
   expect(api.read.mock.calls.filter(([op]) => op === "branches")).toHaveLength(roots.length);
   await act(async () => {
     await branchLines(roots[0]!);
   });
   expect(api.read.mock.calls.filter(([op]) => op === "branches")).toHaveLength(roots.length + 1);
+});
+
+it.each(["branch tree", "worktrees panel"])("skips queued worktree lookups after the %s closes", async (viewName) => {
+  api.read.mockResolvedValue(ok([]));
+  const view = viewName === "branch tree" ? renderHook(() => useBranchWorktrees()) : render(<WorktreesPanel />);
+  view.unmount();
+  // A later read drains the shared queue, including any obsolete worktree requests.
+  await branchLines(roots[0]!);
+  expect(api.read.mock.calls.filter(([op]) => op === "worktrees")).toHaveLength(2);
 });
 
 it("does not limit or share reads with Power Save Mode off", async () => {

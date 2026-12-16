@@ -103,6 +103,7 @@ fn main() {
             work.push(scope.spawn(move || {
                 let result = match op.as_str() {
                     "branches" => json!(repo.branches().unwrap()),
+                    "worktrees" => json!(repo.worktrees().unwrap()),
                     "tags" => json!(repo.tags().unwrap()),
                     "refs" => json!(repo.log_refs().unwrap()),
                     "config" => json!(repo.config_get(arg.as_str().unwrap()).unwrap()),
