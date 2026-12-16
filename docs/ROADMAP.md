@@ -1,6 +1,6 @@
 # OpenIDEA Lite roadmap
 
-**High priority** · [LITE-003 · Reveal Markdown syntax at the cursor](tickets/LITE-003-markdown-syntax.md) is open. Prototype visual markers independently of toolbar visibility.
+[LITE-003 · Reveal Markdown syntax at the cursor](tickets/LITE-003-markdown-syntax.md) is implemented on the Live Preview branch. Verify the installed build before merging.
 
 Track Lite work here, with one file per ticket in [tickets/](tickets/). Keep the status and next step in this table. When a ticket ships, link the fix and its verification from the ticket.
 

@@ -355,7 +355,7 @@ function convertBlockToken(token: Token): JSONContent[] {
   }
 }
 
-/** Parses CommonMark + GFM, optionally recording the source of each single-node block for drafts. */
+/** Parses CommonMark + GFM, optionally recording the source of each single-node block. */
 export function markdownToTipTapDoc(source: string, sourceBlocks?: string[]): JSONContent {
   const normalized = source.replace(/\r\n/g, "\n");
   const { frontMatter, body } = splitFrontMatter(normalized);
@@ -456,40 +456,100 @@ function escapeTableCellPipes(text: string): string {
   return out;
 }
 
-function applyInlineMarks(base: string, marks: readonly MarkSpec[] | undefined, inCodeOnly = false): string {
-  if (!marks?.length) return base;
-  const codeMark = marks.find((m) => m.type === "code");
-  let out = codeMark ? formatInlineCode(base) : base;
-  if (inCodeOnly) return out;
-
-  const hasBold = marks.some((m) => m.type === "bold");
-  const hasItalic = marks.some((m) => m.type === "italic");
-  const hasStrike = marks.some((m) => m.type === "strike");
-  const linkMark = marks.find((m) => m.type === "link");
-
-  if (hasItalic && hasBold) out = `***${out}***`;
-  else if (hasBold) out = `**${out}**`;
-  else if (hasItalic) out = `*${out}*`;
-  if (hasStrike) out = `~~${out}~~`;
-  if (linkMark) {
-    const href = String(linkMark.attrs?.href ?? "");
-    const title = typeof linkMark.attrs?.title === "string" ? linkMark.attrs.title : null;
-    out = `[${out}](${formatDestination(href)}${formatTitle(title)})`;
+/** One delimiter pair per run, even when nested formatting splits it into several text nodes. */
+export function inlineDelimiters(nodes: readonly JSONContent[], original?: string) {
+  const edges = nodes.map(() => ({ open: "", close: "" }));
+  // Collect the ends in reverse so an outer mark opens first, independent of schema order.
+  type Run = { end: number; open: string; close: string };
+  const spans: Run[][] = nodes.map(() => []);
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const node = nodes[i]!;
+    for (const mark of node.marks ?? []) {
+      if (node.type !== "text" && !(node.type === "markdownImage" && mark.type === "link")) continue;
+      let open: string;
+      let close: string;
+      switch (mark.type) {
+        case "bold":
+          open = close = "**";
+          break;
+        case "italic":
+          open = close = "*";
+          break;
+        case "strike":
+          open = close = "~~";
+          break;
+        case "code": {
+          const text = node.text ?? "";
+          const code = formatInlineCode(text);
+          const pad = (code.length - text.length) / 2;
+          edges[i]!.open = code.slice(0, pad);
+          edges[i]!.close = code.slice(-pad);
+          continue;
+        }
+        case "link": {
+          open = "[";
+          const href = formatDestination(String(mark.attrs?.href ?? ""));
+          close = `](${href}${formatTitle(mark.attrs?.title)})`;
+          break;
+        }
+        default:
+          continue;
+      }
+      const next = spans[i + 1]?.find((run) => run.close === close);
+      spans[i]!.push(next ?? { open, close, end: i });
+    }
   }
-  return out;
+  const active: Run[] = [];
+  for (const [i, here] of spans.entries()) {
+    // Split crossing marks at the outer boundary.
+    let keep = 0;
+    while (keep < active.length && active[keep]!.end >= i) keep++;
+    active.length = keep;
+    let opening = "";
+    for (const run of here.sort((a, b) => b.end - a.end)) {
+      if (active.includes(run)) continue;
+      const end = Math.min(run.end, ...active.map((outer) => outer.end));
+      opening += run.open;
+      edges[end]!.close = run.close + edges[end]!.close;
+      active.push(run);
+    }
+    edges[i]!.open = opening + edges[i]!.open;
+  }
+  // TipTap stores emphasis semantically. Retain unambiguous alternate spellings on existing text.
+  if (original?.includes("_")) {
+    let cursor = 0;
+    for (const [i, node] of nodes.entries()) {
+      if (!node.text) continue;
+      const start = original.indexOf(node.text, cursor);
+      if (start < 0) continue;
+      cursor = start + node.text.length;
+      const edge = edges[i]!;
+      if (edge.open !== edge.close || !/^\*{1,3}$/.test(edge.open)) continue;
+      const alt = "_".repeat(edge.open.length);
+      if (original.slice(start - alt.length, start) === alt && original.startsWith(alt, cursor))
+        edge.open = edge.close = alt;
+    }
+  }
+  return edges;
 }
 
-function serializeInline(nodes: readonly JSONContent[] | undefined, inTableCell = false): string {
+export function serializeInline(
+  nodes: readonly JSONContent[] | undefined,
+  inTableCell = false,
+  original?: string,
+): string {
   if (!nodes?.length) return "";
   let out = "";
-  for (const node of nodes) {
+  const edges = inlineDelimiters(nodes, original);
+  for (const [i, node] of nodes.entries()) {
+    out += edges[i]!.open;
     switch (node.type) {
       case "text": {
         const raw = node.text ?? "";
         const marks = (node.marks as MarkSpec[] | undefined) ?? [];
         const hasCode = marks.some((m) => m.type === "code");
         const content = hasCode ? raw : escapeMarkdownText(raw);
-        out += applyInlineMarks(content, marks);
+        out += content;
         break;
       }
       case "hardBreak": {
@@ -501,11 +561,7 @@ function serializeInline(nodes: readonly JSONContent[] | undefined, inTableCell 
         const src = String(node.attrs?.src ?? "");
         const title = typeof node.attrs?.title === "string" ? node.attrs.title : null;
         const imgMd = `![${alt}](${formatDestination(src)}${formatTitle(title)})`;
-        const marks = (node.marks as MarkSpec[] | undefined) ?? [];
-        out += applyInlineMarks(
-          imgMd,
-          marks.filter((m) => m.type === "link"),
-        );
+        out += imgMd;
         break;
       }
       case "inlineMath": {
@@ -516,6 +572,7 @@ function serializeInline(nodes: readonly JSONContent[] | undefined, inTableCell 
       default:
         break;
     }
+    out += edges[i]!.close;
   }
   return inTableCell ? escapeTableCellPipes(out.replace(/\r?\n/g, "<br>")) : out;
 }
@@ -596,17 +653,17 @@ function serializeTable(node: JSONContent): string {
   return out.join("\n");
 }
 
-function serializeBlock(node: JSONContent): string {
+export function serializeBlock(node: JSONContent, original?: string): string {
   switch (node.type) {
     case "paragraph":
-      return escapeParagraphBlockStarts(serializeInline(node.content));
+      return escapeParagraphBlockStarts(serializeInline(node.content, false, original));
     case "heading": {
       const level = Math.max(1, Math.min(6, Number(node.attrs?.level ?? 1)));
-      const text = serializeInline(node.content);
+      const text = serializeInline(node.content, false, original);
       return `${"#".repeat(level)} ${text}`.trimEnd();
     }
     case "blockquote": {
-      const inner = (node.content ?? []).map(serializeBlock).join("\n\n");
+      const inner = (node.content ?? []).map((child) => serializeBlock(child)).join("\n\n");
       return inner
         .split("\n")
         .map((line) => (line ? `> ${line}` : ">"))
@@ -668,19 +725,19 @@ export function draftSpacing(source: string, blocks: string[], doc: JSONContent)
   return { types, gaps, end };
 }
 
-/** Serializes a TipTap document, reusing unchanged source blocks in a draft. */
+/** Reuse unchanged blocks and preserve original gaps when the block structure is stable. */
 export function tipTapDocToMarkdown(
   doc: JSONContent,
   trailingNewline = true,
-  originalBlock?: (index: number) => string | undefined,
+  originalBlock?: (index: number, block: JSONContent) => string | undefined,
   spacing?: ReturnType<typeof draftSpacing>,
 ): string {
   const blocks = doc.content ?? [];
   if (blocks.length === 1 && blocks[0]?.type === "paragraph" && !blocks[0].content?.length) {
     return "";
   }
-  const rendered = blocks.map(
-    originalBlock ? (block, i) => originalBlock(i) ?? serializeDraftBlock(block) : serializeBlock,
+  const rendered = blocks.map((block, i) =>
+    originalBlock ? (originalBlock(i, block) ?? serializeDraftBlock(block)) : serializeBlock(block),
   );
   if (spacing && blocks.length === spacing.types.length && blocks.every((b, i) => b.type === spacing.types[i])) {
     return rendered.map((block, i) => spacing.gaps[i]! + block).join("") + spacing.end;

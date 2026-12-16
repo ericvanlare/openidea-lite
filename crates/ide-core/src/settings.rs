@@ -13,7 +13,7 @@ pub use crate::web_server_settings::*;
 pub use crate::workflow_settings::*;
 
 /// Lite settings are read once, before any windows are opened.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct LiteSettings {
     pub background_indexing: bool,
@@ -23,6 +23,22 @@ pub struct LiteSettings {
     pub dependency_discovery: bool,
     pub notifications: bool,
     pub markdown_formatting_toolbar: bool,
+    pub markdown_syntax_reveal: bool,
+}
+
+impl Default for LiteSettings {
+    fn default() -> Self {
+        Self {
+            background_indexing: false,
+            language_servers: false,
+            diagnostics: false,
+            build_discovery: false,
+            dependency_discovery: false,
+            notifications: false,
+            markdown_formatting_toolbar: false,
+            markdown_syntax_reveal: true,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]

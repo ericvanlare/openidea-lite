@@ -16,7 +16,7 @@ import {
   type MouseEvent,
 } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
-import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import type { EditorView as RichView } from "@tiptap/pm/view";
 import type { EditorView } from "@codemirror/view";
 import clsx from "clsx";
 import { editorsFor } from "@/editor/api";
@@ -38,7 +38,9 @@ import {
 } from "../highlight";
 import { forwardDraftFocus, useLiveMarkdown } from "../live";
 import { headingLine, resolveLink } from "../render";
-import { draftSpacing, markdownToTipTapDoc, minimalTextDiff, tipTapDocToMarkdown } from "./markdownCodec";
+import { markdownClipboard, pasteMarkdown, sourceSnapshot } from "./liveSource";
+import { minimalTextDiff } from "./markdownCodec";
+import { revealSyntax } from "./revealSyntax";
 import { RichEditorHostContext } from "./NodeViews";
 import { RichToolbar } from "./RichToolbar";
 import { createMarkdownTipTapExtensions } from "./schema";
@@ -135,16 +137,10 @@ export function MarkdownRichEditor({ path, filePath, tabId, draftView }: Markdow
   const readOnlyRef = useRef<boolean>(readOnly);
 
   const extensions = useMemo(() => createMarkdownTipTapExtensions(), []);
-  const [initial] = useState(() => {
-    const blocks: string[] | undefined = draftView ? [] : undefined;
-    const doc = markdownToTipTapDoc(currentSource, blocks);
-    return {
-      doc,
-      blocks,
-      spacing: blocks && draftSpacing(currentSource, blocks, doc),
-      originals: draftView ? new WeakMap<ProseMirrorNode, string>() : undefined,
-    };
-  });
+  const [initial] = useState(() => sourceSnapshot(currentSource, Boolean(draftView)));
+  const source = useRef(initial);
+  const copy = (view: RichView, event: ClipboardEvent) =>
+    markdownClipboard(view, event, lastSyncedRef.current, source.current);
 
   const syncToBackingEditor = useCallback(
     (nextMarkdown: string) => {
@@ -206,7 +202,14 @@ export function MarkdownRichEditor({ path, filePath, tabId, draftView }: Markdow
           "aria-readonly": readOnly ? "true" : "false",
           spellcheck: "false",
         },
+        decorations(state) {
+          const lite = useProject.getState().settings?.lite;
+          if (lite && lite.markdownSyntaxReveal !== false) return revealSyntax(state, source.current.hint);
+          return null;
+        },
+        handleDOMEvents: { copy, cut: copy },
         handlePaste(pmView, event) {
+          if (!readOnlyRef.current && pasteMarkdown(pmView, event)) return true;
           if (readOnlyRef.current || draftView) return false;
           const items = event.clipboardData?.items;
           if (!items) return false;
@@ -223,30 +226,17 @@ export function MarkdownRichEditor({ path, filePath, tabId, draftView }: Markdow
           return false;
         },
       },
-      onCreate({ editor: ed }) {
-        // ProseMirror reuses unchanged nodes. Preserve their literal instructions (e.g. /my_skill)
-        // instead of escaping or reformatting them when the user edits a different block.
-        const { blocks, originals } = initial;
-        if (!blocks || !originals) return;
-        ed.state.doc.forEach((node, _offset, i) => {
-          const raw = blocks[i];
-          if (raw !== undefined) originals.set(node, raw);
-        });
-      },
       onUpdate({ editor: ed }) {
         if (suppressEmitRef.current) return;
-        const { originals } = initial;
-        const nextMd = tipTapDocToMarkdown(
-          ed.getJSON(),
-          trailingNewlineRef.current,
-          originals ? (i) => originals.get(ed.state.doc.child(i)) : undefined,
-          initial.spacing,
-        );
-        syncToBackingEditorRef.current(nextMd);
+        syncToBackingEditorRef.current(source.current.serialize(ed.state.doc, trailingNewlineRef.current));
       },
     },
     [extensions],
   );
+
+  useLayoutEffect(() => {
+    if (editor) source.current.remember(editor.state.doc);
+  }, [editor]);
 
   useEffect(() => {
     if (editor && draftView && shown) return forwardDraftFocus(editor.view.dom, () => editor.view.focus());
@@ -270,11 +260,13 @@ export function MarkdownRichEditor({ path, filePath, tabId, draftView }: Markdow
     trailingNewlineRef.current = latest.length === 0 || latest.endsWith("\n");
     suppressEmitRef.current = true;
     try {
-      editor.commands.setContent(markdownToTipTapDoc(latest), { emitUpdate: false });
+      source.current = sourceSnapshot(latest, Boolean(draftView));
+      editor.chain().setContent(source.current.doc, { emitUpdate: false }).setMeta("addToHistory", false).run();
+      source.current.remember(editor.state.doc);
     } finally {
       suppressEmitRef.current = false;
     }
-  }, [editor, liveText, findBackingEditor]);
+  }, [editor, liveText, findBackingEditor, draftView]);
 
   const handleLinkClick = useCallback(
     (e: MouseEvent<HTMLDivElement>) => {

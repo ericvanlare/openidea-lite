@@ -76,6 +76,50 @@ afterEach(() => {
 });
 
 describe("MarkdownRichEditor (TipTap strictly-Markdown WYSIWYG)", () => {
+  it("keeps Markdown on cut and undo with reveal disabled, including pasting back into Live Preview", () => {
+    useProject.setState({ settings: { lite: { markdownSyntaxReveal: false } } as Settings });
+    const md = "A **word** here.\n\n* Keep __this__\n";
+    const { view } = mountBackedEditor(md);
+    const prose = screen.getByLabelText("Rich Markdown editor") as HTMLElement & { editor: Editor };
+    const { editor } = prose;
+    act(() => {
+      editor.commands.setTextSelection({ from: 3, to: 7 });
+    });
+    expect(prose.querySelector("[data-md-open]")).toBeNull();
+    const data = new Map<string, string>();
+    const clipboardData = {
+      clearData: () => data.clear(),
+      getData: (key: string) => data.get(key) ?? "",
+      setData: (key: string, value: string) => data.set(key, value),
+    };
+    fireEvent.cut(prose, { clipboardData });
+    expect(data.get("text/plain")).toBe("**word**");
+    expect(view.state.doc.toString()).toBe(md.replace("**word**", ""));
+    act(() => {
+      editor.commands.undo();
+    });
+    expect(view.state.doc.toString()).toBe(md);
+    act(() => {
+      editor.commands.setTextSelection({ from: 8, to: 12 });
+    });
+    fireEvent.paste(prose, { clipboardData });
+    expect(view.state.doc.toString()).toBe(md.replace("here", "**word**"));
+  });
+
+  it("copies read-only Markdown without deleting the selection on cut", () => {
+    const md = "Hello **there**";
+    const { view } = mountBackedEditor(md, true);
+    const prose = screen.getByLabelText("Rich Markdown editor") as HTMLElement & { editor: Editor };
+    act(() => {
+      prose.editor.commands.selectAll();
+    });
+    const clipboardData = { clearData: vi.fn(), setData: vi.fn() };
+    fireEvent.cut(prose, { clipboardData });
+    expect(clipboardData.setData).toHaveBeenCalledWith("text/plain", md);
+    expect(prose.textContent).toBe("Hello there");
+    expect(view.state.doc.toString()).toBe(md);
+  });
+
   it("hides the formatting bar in Lite unless enabled, keeping the same editor and source", () => {
     useProject.setState({ settings: { lite: {} } as Settings });
     const doc = "# Notes\n\n- [ ] Pack lunch\n";

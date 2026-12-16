@@ -17,12 +17,16 @@ fn lite_global_policy_is_stable_across_roots_and_saves() {
     // A profile created before the toolbar setting was introduced.
     store.set(SettingsScope::Global, "lite.markdownFormattingToolbar", json!(null)).unwrap();
     assert!(!store.reload().lite.unwrap().markdown_formatting_toolbar);
+    store.set(SettingsScope::Global, "lite.markdownSyntaxReveal", json!(null)).unwrap();
+    assert!(store.reload().lite.unwrap().markdown_syntax_reveal);
+    store.set(SettingsScope::Global, "lite.markdownSyntaxReveal", json!(false)).unwrap();
     store.set(SettingsScope::Global, "lite.markdownFormattingToolbar", json!(true)).unwrap();
     store.set(SettingsScope::Global, "lite.notifications", json!(true)).unwrap();
     initialize_global_locale(dir, || panic!("existing profile")).unwrap();
     let policy = store.reload().lite.unwrap();
     assert!(policy.notifications);
     assert!(policy.markdown_formatting_toolbar);
+    assert!(!policy.markdown_syntax_reveal);
     freeze_desktop_policy(dir);
     let file = store.file(SettingsScope::Project).unwrap();
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();

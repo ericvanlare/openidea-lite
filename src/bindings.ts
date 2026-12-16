@@ -14630,6 +14630,7 @@ export type LiteSettings = {
 	dependencyDiscovery?: boolean,
 	notifications?: boolean,
 	markdownFormattingToolbar?: boolean,
+	markdownSyntaxReveal?: boolean,
 };
 
 /**  Settings › System Settings › Caches: where the local data lives. */

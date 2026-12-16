@@ -2,6 +2,14 @@
 
 [Lite roadmap](../ROADMAP.md)
 
-Keep upstream Live Preview and its rendering for tables, checklists and code blocks. Explore showing Markdown markers on the active line while keeping the text styled. Start with bold and italic. Keep syntax reveal independent of `markdownFormattingToolbar` so users can hide the toolbar without changing how the text looks.
+Implemented on the Live Preview branch. The global `markdownSyntaxReveal` preference defaults to true and works independently of the formatting toolbar.
 
-Try a small editor decoration first. Check how to distinguish the original delimiters from generated hints, since Live Preview represents both `__bold__` and `**bold**` as the same formatting. Moving the cursor must leave the file, clipboard and undo history untouched. Verify typing, selection and cursor movement at the edges of nested formatting before deciding whether to ship it.
+[Decorations](../../src/features/viewers/markdown/richEditor/revealSyntax.ts) show Markdown on the focused source line and across selected lines. Formatting stays visible, tables retain their cells and task checkboxes still work. The markers are visual hints. Live Preview may use equivalent syntax where the document model has lost the original spelling. Use Editor Only for direct delimiter edits.
+
+[Clipboard and source handling](../../src/features/viewers/markdown/richEditor/liveSource.ts) preserves unchanged blocks and uses the current backing source for Select All. Copy and Cut export Markdown as plain text and as `text/markdown`. Partial selections balance their formatting. Reopening a copied fragment in Live Preview uses the Markdown clipboard type when available.
+
+## Verification
+
+- [Source and selection tests](../../src/features/viewers/markdown/richEditor/liveSource.test.ts) cover partial marks, lists, tables, code fences, edits and undo.
+- [Editor tests](../../src/features/viewers/markdown/richEditor/MarkdownRichEditor.test.tsx) cover cut, paste, read-only files and the global switches.
+- [WebKit and Chromium checks](../../e2e/markdownPreviewSelection.spec.ts) cover reverse selections across both kinds of line break, clipboard contents and unchanged source.
