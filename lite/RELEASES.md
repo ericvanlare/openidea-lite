@@ -1,6 +1,6 @@
 # Engineering design · OpenIDEA Lite nightlies
 
-**Status** In review · [LITE-002](../docs/tickets/LITE-002-nightlies.md) · [Lite design](../EDD.md)
+**Status** Accepted after [two design review passes](https://github.com/ericvanlare/openidea-lite/commit/4d3fa5bbeed985b3a9beb1f87a0f01a54e7c1ffa) · [LITE-002](../docs/tickets/LITE-002-nightlies.md) · [Lite design](../EDD.md)
 
 ## Decision
 
@@ -30,3 +30,24 @@ The Lite branch, its workflow, pinned tools and protected `lite-release` environ
 Start with verification only. Exercise clean and conflicting history, repeated inputs, interrupted publication, a replacement keypair, unsigned versions, packaging drift, invalid assets, version regression and both updater routing modes. Validate workflow syntax and the focused suites. Before unattended operation, provision signing, test the download on a clean Mac, approve a second higher build, test in-app update and prove a failed candidate leaves latest unchanged. Keep a previous signed ZIP for recovery. Disable promotion first on incident. Restore a known working ZIP manually with update checks off, then publish a corrected higher version. Never downgrade via the updater.
 
 The Actions summary and failed run are the operator signal. Keep outputs to public source identities, conflict paths, versions, test results and artifact digests. No telemetry, local paths, user workspaces, signing material or extra reporting services. Unsupported platforms, automatic semantic conflict fixes, a second channel, UI redesign and automated CPU budgets stay out of scope.
+
+## Operating the channel
+
+### Verification first
+
+Once [Lite nightly](../.github/workflows/lite-nightly.yml) is on the default `lite` branch, enable Actions on the fork. The schedule is 08:23 UTC daily. Run it manually on `lite` with `verify_only` checked for a dry run. Leave the repository variable `LITE_PUBLISH` unset. A clean run compiles on a hosted arm64 Mac and ends there. Until the first publication, the schedule verifies every day. After that, `force` allows rebuilding an already published pair.
+
+On a conflict, open the plan summary. Review and integrate the indicated upstream commit into `lite` through normal development, including updated regression tests where needed. If packaging drift stopped the merge, review the changes to the launcher, icons, entitlements and configs before integrating. Dispatch a fresh run on the new head. Never promote an old draft by hand.
+
+### Provision once
+
+1. Protect the `lite` branch and review workflow changes. Reserve this fork's latest regular release for Lite. Avoid upstream release dispatches and `v*` tags on the fork. Configure a [GitHub environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) named `lite-release` restricted to branch `lite` and require a reviewer for rollout.
+2. Follow [Tauri's updater key instructions](https://v2.tauri.app/plugin/updater/). Generate a dedicated encrypted key pair outside the checkout, back it up securely, and commit only the one-line base64 public file as `lite/updater.pub`. Set the environment secrets `LITE_TAURI_SIGNING_PRIVATE_KEY` and `LITE_TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Losing the key strands installed copies.
+3. Follow [Tauri's macOS signing instructions](https://v2.tauri.app/distribute/sign/macos/). Use a Developer ID Application identity. Store the base64 PKCS#12 export, its password and the identity name in `LITE_APPLE_CERTIFICATE`, `LITE_APPLE_CERTIFICATE_PASSWORD` and `LITE_APPLE_SIGNING_IDENTITY`. Add `LITE_APPLE_ID`, `LITE_APPLE_PASSWORD` (app-specific) and `LITE_APPLE_TEAM_ID` for notarization. Keep all eight secrets in that environment.
+4. Set the repository variable `LITE_PUBLISH=true` only when ready. This enables scheduled promotion subject to the environment rules. Dispatch with `verify_only` unchecked, inspect the source pair, tree and successful tests, then approve the release job. Use `force` for a second build of the same pair. Keep the review gate until both installs and failure recovery have been exercised. Removing reviewers delegates trust in every eligible clean build to the upstream project and its dependencies.
+
+### Install, upgrade and recover
+
+After the first successful release, download `OpenIDEA-Lite.zip` and `SHA256SUMS` from the [same Lite release](https://github.com/ericvanlare/openidea-lite/releases/latest). In that directory run `grep '  OpenIDEA-Lite.zip$' SHA256SUMS | shasum -a 256 -c -`. Quit Lite, extract the ZIP and replace the single `~/Applications/OpenIDEA Lite.app`. Leave Gatekeeper enabled. Launch and confirm the version. On the second release use **Check for Updates**, approve installation, verify the restarted version and confirm one installed copy. Running `lite/install_macos.py` again replaces that release with a local build and disables updates.
+
+If a publication fails, confirm latest and the old manifest still point to the last verified build. Clear `LITE_PUBLISH` and cancel pending release jobs to pause publication. Inspect the failed run and its draft. Leave published tags and assets untouched. A new dispatch uses a fresh version, so abandoned drafts can be discarded after inspection. Keep the workflow filename stable to preserve the run counter. If the counter falls behind, fix versioning before enabling promotion again.
