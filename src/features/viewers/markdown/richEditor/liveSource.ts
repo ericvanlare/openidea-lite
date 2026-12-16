@@ -1,4 +1,5 @@
 import { copyInline, editableDoc, syntaxSpans } from "./editableMarkdown";
+import { taskMarker } from "./editableTasks";
 import type { JSONContent } from "@tiptap/react";
 import { Slice, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Selection, TextSelection, type EditorState } from "@tiptap/pm/state";
@@ -58,7 +59,8 @@ export function sourceSnapshot(text: string, draft = false, reveal = false) {
 type SourceSnapshot = ReturnType<typeof sourceSnapshot>;
 
 export function selectionMarkdown(state: EditorState, current: string, source: SourceSnapshot): string {
-  const { doc, selection } = state;
+  const { doc } = state;
+  const selection = includeTaskMarker(state.selection);
   const { $from, $to, from, to } = selection;
   if (selection.empty) return "";
   if (selection.ranges.length === 1 && from <= Selection.atStart(doc).from && to >= Selection.atEnd(doc).to) {
@@ -102,6 +104,21 @@ export function selectionMarkdown(state: EditorState, current: string, source: S
     .join("\n\n");
 }
 
+// A drag over a whole rendered task can start just after its hidden marker.
+function includeTaskMarker(selection: Selection) {
+  const { $from, $to } = selection;
+  if (
+    selection instanceof TextSelection &&
+    !selection.empty &&
+    $from.node(-1).attrs.sourceTask &&
+    !$from.index(-1) &&
+    $from.parentOffset === taskMarker($from.parent)?.length &&
+    $to.pos >= $from.end()
+  )
+    return TextSelection.create($from.doc, $from.start(), $to.pos);
+  return selection;
+}
+
 export function markdownClipboard(view: EditorView, event: ClipboardEvent, current: string, source: SourceSnapshot) {
   const data = event.clipboardData;
   if (!data || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return false;
@@ -132,7 +149,23 @@ export function pasteMarkdown(view: EditorView, event: ClipboardEvent, reveal: b
   const inline = parsed.childCount === 1 && parsed.firstChild?.type.name === "paragraph";
   const slice = inline ? Slice.maxOpen(parsed.content) : new Slice(parsed.content, 0, 0);
   const tr = state.tr;
-  if (inline && $from.sameParent($to) && $from.parent.attrs.markdownSource) {
+  if (
+    reveal &&
+    parsed.childCount === 1 &&
+    parsed.firstChild?.type.name === "taskList" &&
+    $from.depth >= 3 &&
+    $from.depth === $to.depth &&
+    $from.node(-2) === $to.node(-2) &&
+    $from.node(-1).attrs.sourceTask &&
+    !$from.index(-1) &&
+    !$to.index(-1) &&
+    (!$from.parentOffset || ($from.parentOffset === taskMarker($from.parent)?.length && $to.pos >= $from.end()))
+  ) {
+    // Replace task items at their existing depth, including the empty item after Enter.
+    tr.setSelection(TextSelection.create(state.doc, $from.start(), $to.pos)).replaceSelection(
+      new Slice(parsed.content, 3, 3),
+    );
+  } else if (inline && $from.sameParent($to) && $from.parent.attrs.markdownSource) {
     const outer = syntaxSpans(parsed.firstChild!).spans.find((s) => s.from === 0 && s.to === markdown.length);
     const existing =
       outer &&

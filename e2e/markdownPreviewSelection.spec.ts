@@ -159,6 +159,167 @@ test("Lite arrows enter the first delimiter, and typing on either side preserves
   await expectSource(md);
 });
 
+test("Lite Option arrows follow source words and logical lines across hidden syntax", async ({ workbench: page }) => {
+  const md = "**café** don't snake_case\n[go](https://example.org)\n\n## **End**\n\n- [ ] Pack lunch\n";
+  const rich = await openLitePreview(page, md);
+  await rich.locator("strong").first().click();
+  const caret = () =>
+    rich.evaluate((node) => {
+      const { selection } = (node as HTMLElement & { editor: Editor }).editor.state;
+      return [selection.$anchor.parentOffset, selection.$head.parentOffset];
+    });
+  const move = async (key: string, head: number, anchor = head) => {
+    await page.keyboard.press("Alt+" + key);
+    await expect.poll(caret).toEqual([anchor, head]);
+  };
+  await move("ArrowUp", 0);
+  await move("ArrowRight", 6);
+  await move("ArrowRight", 14);
+  await move("Shift+ArrowLeft", 9, 14);
+  await move("Shift+ArrowRight", 14);
+  await move("ArrowRight", 25);
+  await move("ArrowRight", 29);
+  await move("ArrowRight", 36);
+  // Chromium can split the hostname at the dot. WebKit on macOS treats it as one word.
+  if (
+    await page.evaluate(
+      () => Array.from(new Intl.Segmenter(undefined, { granularity: "word" }).segment("example.org")).length > 1,
+    )
+  )
+    await move("ArrowRight", 46);
+  await move("ArrowRight", 50);
+  await move("ArrowRight", 8);
+  await move("ArrowUp", 0);
+  await move("ArrowDown", 10);
+  await move("ArrowRight", 10);
+  await move("ArrowLeft", 6);
+  await move("ArrowLeft", 5);
+  await move("ArrowUp", 0);
+  await move("ArrowUp", 26);
+  await move("Shift+ArrowUp", 0, 26);
+  await move("ArrowDown", 25);
+  await page.keyboard.press("Alt+Backspace");
+  await expect.poll(() => readSource(page)).toBe(md.replace("snake_case", ""));
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(() => readSource(page)).toBe(md);
+});
+
+test("Lite checklist markers are reachable from another line and editable with keys and clicks", async ({
+  workbench: page,
+}) => {
+  const md = "Intro\n\n- [ ] **Pack** bags\n- [x] Drink water\n";
+  const rich = await openLitePreview(page, md);
+  const checks = rich.getByRole("checkbox");
+  const lead = rich.locator('[data-md-token="task"]:visible');
+  const press = (key: string) => page.keyboard.press(key);
+  const source = (text: string) => expect.poll(() => readSource(page)).toBe(text);
+  const checked = md.replace("[ ]", "[x]");
+  await rich.locator("p").first().click();
+  await press("Alt+ArrowUp");
+  await press("Alt+ArrowDown");
+  await press("ArrowRight");
+  await expect(lead).toHaveText("- [ ] ");
+  for (let i = 0; i < 3; i++) await press("ArrowRight");
+  await press("x");
+  await source(checked);
+  await expect(checks.first()).toBeChecked();
+  await press("ControlOrMeta+z");
+  await source(md);
+  await press("ControlOrMeta+Shift+z");
+  await source(checked);
+  await press("Backspace");
+  await source(md);
+  await press("Shift+ArrowRight");
+  await page.keyboard.type("X");
+  await source(md.replace("[ ]", "[X]"));
+  await press("ArrowLeft");
+  await press("Delete");
+  await source(md);
+  await press("ArrowRight");
+  await press("x");
+  await source(checked);
+  await press("Space");
+  await source(md);
+  await checks.last().click();
+  await source(md.replace("[x]", "[ ]"));
+  await press("ControlOrMeta+z");
+  await source(md);
+  await press("Alt+ArrowDown");
+  await press("ArrowRight");
+  await press("Tab");
+  await source(md.replace("- [x]", "  - [x]"));
+  await press("Shift+Tab");
+  await source(md);
+  await press("Backspace");
+  await source(md.replace("- [x] ", "\n"));
+  await press("ControlOrMeta+z");
+  await source(md);
+  await press("ArrowLeft");
+  await press("Delete");
+  await source(md.replace("\n- [x] ", ""));
+  await press("ControlOrMeta+z");
+  await source(md);
+  await page.getByRole("button", { name: "Editor Only", exact: true }).click();
+  expect(await readSource(page)).toBe(md);
+});
+
+test("Lite Up and Down preserve a column inside the checkbox gutter", async ({ workbench: page }) => {
+  const md = "Before\n\n- [ ] **Pack**\n- [x] Go\n\nAfter\n";
+  const rich = await openLitePreview(page, md);
+  await rich.evaluate((node) => {
+    const { editor } = node as HTMLElement & { editor: Editor };
+    editor.view.focus();
+    editor.commands.setTextSelection(1);
+  });
+  for (const [key, rows] of [
+    ["ArrowDown", ["- [ ] **Pack**", "- [x] Go", "After"]],
+    ["ArrowUp", ["- [x] Go", "- [ ] **Pack**", "Before"]],
+  ] as const) {
+    for (const row of rows) {
+      await page.keyboard.press(key);
+      await expect
+        .poll(() =>
+          rich.evaluate((node) => {
+            const { $head } = (node as HTMLElement & { editor: Editor }).editor.state.selection;
+            return [$head.parent.textContent, $head.parentOffset];
+          }),
+        )
+        .toEqual([row, 0]);
+    }
+  }
+  expect(await readSource(page)).toBe(md);
+});
+
+test("Lite creates a task from typed Markdown, continues it unchecked and exits on an empty item", async ({
+  workbench: page,
+}) => {
+  const rich = await openLitePreview(page, "Start\n");
+  await rich.locator("p").click();
+  await page.keyboard.press("Alt+ArrowDown");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("- [x] Done");
+  await expect(rich.getByRole("checkbox")).toBeChecked();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Next");
+  await expect(rich.getByRole("checkbox").last()).not.toBeChecked();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("End");
+  await expect.poll(() => readSource(page)).toBe("Start\n\n- [x] Done\n- [ ] Next\n\nEnd\n");
+});
+
+test("Lite keeps a reopened empty checklist item clickable after trailing spaces are trimmed", async ({
+  workbench: page,
+}) => {
+  const rich = await openLitePreview(page, "- [ ]\n- [x] Done\n");
+  await rich.locator("li p").first().click();
+  await expect(rich.locator('[data-md-token="task"]:visible')).toHaveText("- [ ]");
+  await page.keyboard.press("Alt+ArrowUp");
+  await page.keyboard.press("Alt+ArrowDown");
+  await page.keyboard.type("New");
+  await expect.poll(() => readSource(page)).toBe("- [ ] New\n- [x] Done\n");
+});
+
 test("Lite enters a wrapped link from the nearest row and can arrow back out", async ({ workbench: page }) => {
   const line = "alpha beta gamma delta";
   const md = `${line}\n\n[alpha](https://example.org/${"abcdef".repeat(65)}) beta\n\n${line}\n`;

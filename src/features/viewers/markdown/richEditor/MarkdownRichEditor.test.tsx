@@ -89,7 +89,7 @@ describe("MarkdownRichEditor (TipTap strictly-Markdown WYSIWYG)", () => {
     expect(view.state.doc.toString()).toBe("A " + md);
     let start = 0;
     editor.state.doc.descendants((n, p) => {
-      if (n.text?.startsWith("**Pack")) start = p;
+      if (n.text?.includes("**Pack")) start = p + n.text.indexOf("**Pack");
     });
     expect(start).toBeGreaterThan(0);
     act(() => {
@@ -98,6 +98,89 @@ describe("MarkdownRichEditor (TipTap strictly-Markdown WYSIWYG)", () => {
     expect(view.state.doc.toString()).toBe("A " + md.replace("**Pack", "First **Pack"));
     expect(prose.querySelector("strong")?.textContent).toBe("Pack");
     expect(prose.querySelector("input[type=checkbox]")).toBeChecked();
+  });
+
+  it.each([
+    ["* [X] __Parent__\n  * [ ] **Child**\n* [ ] Next\n", 1],
+    ["- [ ] First\n  second line\n  third **line**\n- [ ] Next\n", 0],
+    ["- [ ] First\n\n  Another paragraph\n\n- [ ] Next\n", 0],
+    ["- [x] Done\n- [ ]\n- [ ] Next\n", 1],
+  ] as const)("preserves the rest of the list when toggling a task in %s", (md, index) => {
+    useProject.setState({ settings: { lite: {} } as Settings });
+    const { view } = mountBackedEditor(md);
+    const prose = screen.getByLabelText("Rich Markdown editor") as HTMLElement & { editor: Editor };
+    const check = prose.querySelectorAll("input[type=checkbox]")[index]!;
+    fireEvent.click(check);
+    expect(check).toBeChecked();
+    expect(view.state.doc.toString()).toBe(md.replace("[ ]", "[x]"));
+    act(() => {
+      prose.editor.commands.undo();
+    });
+    expect(check).not.toBeChecked();
+    expect(view.state.doc.toString()).toBe(md);
+  });
+
+  it("copies the full task from its visible label and replaces it without nesting or losing children", () => {
+    useProject.setState({ settings: { lite: {} } as Settings });
+    const md = "- [x] Parent\n  - [ ] Child\n- [ ] Next\n";
+    const { view } = mountBackedEditor(md);
+    const prose = screen.getByLabelText("Rich Markdown editor") as HTMLElement & { editor: Editor };
+    act(() => {
+      prose.editor.commands.setTextSelection({ from: 9, to: 15 });
+    });
+    const clipboardData = { clearData: vi.fn(), setData: vi.fn(), getData: () => "- [ ] Updated" };
+    fireEvent.copy(prose, { clipboardData });
+    expect(clipboardData.setData).toHaveBeenCalledWith("text/plain", "- [x] Parent");
+    fireEvent.paste(prose, { clipboardData });
+    expect(view.state.doc.toString()).toBe(md.replace("[x] Parent", "[ ] Updated"));
+    expect(prose.querySelector("input")).not.toBeChecked();
+    act(() => {
+      prose.editor.commands.undo();
+    });
+    expect(view.state.doc.toString()).toBe(md);
+  });
+
+  it("round-trips a selection ending inside the next checklist label", () => {
+    useProject.setState({ settings: { lite: {} } as Settings });
+    const md = "- [x] First\n- [ ] Last\n";
+    const { view } = mountBackedEditor(md);
+    const prose = screen.getByLabelText("Rich Markdown editor") as HTMLElement & { editor: Editor };
+    act(() => {
+      prose.editor.commands.setTextSelection({ from: 3, to: 25 });
+    });
+    const data = new Map<string, string>();
+    const clipboardData = {
+      clearData: () => data.clear(),
+      getData: (key: string) => data.get(key) ?? "",
+      setData: (key: string, value: string) => data.set(key, value),
+    };
+    fireEvent.copy(prose, { clipboardData });
+    expect(data.get("text/plain")).toBe("- [x] First\n- [ ] L");
+    fireEvent.paste(prose, { clipboardData });
+    expect(view.state.doc.toString()).toBe(md);
+    expect(prose.querySelectorAll("input")).toHaveLength(2);
+    expect(prose.editor.state.selection.head).toBe(25);
+  });
+
+  it("leaves an incomplete task marker editable, including undo, and respects read-only mode", () => {
+    useProject.setState({ settings: { lite: {} } as Settings });
+    const md = "- [x] Pack\n";
+    const { view } = mountBackedEditor(md);
+    const prose = screen.getByLabelText("Rich Markdown editor") as HTMLElement & { editor: Editor };
+    act(() => {
+      prose.editor.view.dispatch(prose.editor.state.tr.delete(3, 9));
+    });
+    expect(view.state.doc.toString()).toBe("Pack\n");
+    act(() => {
+      prose.editor.commands.undo();
+    });
+    expect(view.state.doc.toString()).toBe(md);
+    act(() => {
+      prose.editor.setEditable(false);
+    });
+    fireEvent.click(prose.querySelector("input")!);
+    expect(view.state.doc.toString()).toBe(md);
+    expect(prose.querySelector("input")).toBeChecked();
   });
 
   it("balances both ends of a copy across source paragraphs", () => {

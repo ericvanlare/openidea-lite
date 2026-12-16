@@ -385,8 +385,16 @@
   min-width: 0;
 }
 
+/* An empty task still needs a click target when its only text is hidden. */
+.prose p:has(> [data-md-token="task"]:only-child) {
+  min-height: 1lh;
+}
+
 .prose ul[data-type="taskList"] li[data-checked="true"] > div > p {
   color: var(--fg-secondary);
+}
+
+.prose ul[data-type="taskList"] li[data-checked="true"] > div > p:not(:has([data-md-token="task"])) {
   text-decoration: line-through;
 }
 

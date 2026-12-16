@@ -1,6 +1,43 @@
 import { Selection, TextSelection } from "@tiptap/pm/state";
+import type { ResolvedPos } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
+import { isMacHost } from "@/platform/keymap";
 import { syntaxSpans } from "./editableMarkdown";
+
+function acrossBlock(at: ResolvedPos, forward: boolean) {
+  return Selection.findFrom(at.doc.resolve(forward ? at.after() : at.before()), forward ? 1 : -1)?.$head;
+}
+
+// WebKit computes word and paragraph stops against the *previous* visible text.
+// Walk the underlying source instead, including the destination's hidden delimiters.
+const words = new Intl.Segmenter(undefined, { granularity: "word" });
+function optionTarget(head: ResolvedPos, forward: boolean, vertical: boolean, deleting: boolean) {
+  let at: ResolvedPos | undefined = head;
+  let edge = head.pos;
+  while (at?.parent.attrs.markdownSource && !at.node(-1).type.spec.tableRole) {
+    const { text } = syntaxSpans(at.parent);
+    const offset = at.parentOffset;
+    edge = forward ? at.end() : at.start();
+    if (vertical) {
+      // At a line boundary, move on to the following (or preceding) line.
+      const i = forward ? text.indexOf("\n", offset + 1) : offset > 1 ? text.lastIndexOf("\n", offset - 2) : -1;
+      if (i >= 0) return at.start() + i + (forward ? 0 : 1);
+      if (edge !== at.pos || at !== head) return edge;
+    } else {
+      const segments = words.segment(text);
+      let i = offset;
+      while (i !== (forward ? text.length : 0)) {
+        const piece = segments.containing(forward ? i : i - 1)!;
+        i = piece.index + (forward ? piece.segment.length : 0);
+        if (piece.isWordLike || /[\ufffc\p{Extended_Pictographic}]/u.test(piece.segment)) return at.start() + i;
+        if (deleting && piece.segment === "\n") return at.start() + i - (forward ? 1 : -1);
+      }
+      if (deleting) return edge;
+    }
+    at = acrossBlock(at, forward);
+  }
+  return edge === head.pos ? undefined : edge;
+}
 
 /** The browser chooses a column before the destination line reveals its syntax.
  * Keep that column through a run of vertical moves, including short lines. */
@@ -20,15 +57,31 @@ export function cursorMotion() {
       keydown(view: EditorView, e: KeyboardEvent) {
         if (e.key === "Shift") return false;
         const { doc, selection } = view.state;
-        if (
-          e.metaKey ||
-          e.altKey ||
-          e.ctrlKey ||
-          e.isComposing ||
-          !(selection instanceof TextSelection) ||
-          e.target !== view.dom
-        )
+        if (e.metaKey || e.ctrlKey || e.isComposing || !(selection instanceof TextSelection) || e.target !== view.dom)
           return reset();
+        if (e.altKey) {
+          reset();
+          const deleting = e.key === "Backspace" || e.key === "Delete";
+          if (
+            !isMacHost() ||
+            (!deleting && !e.key.startsWith("Arrow")) ||
+            (deleting && (!view.editable || !selection.empty))
+          )
+            return false;
+          const target = optionTarget(
+            selection.$head,
+            e.key === "ArrowRight" || e.key === "ArrowDown" || e.key === "Delete",
+            e.key === "ArrowUp" || e.key === "ArrowDown",
+            deleting,
+          );
+          if (target === undefined || (deleting && target === selection.head)) return false;
+          e.preventDefault();
+          const tr = view.state.tr;
+          if (deleting) tr.delete(Math.min(selection.head, target), Math.max(selection.head, target));
+          else tr.setSelection(TextSelection.create(doc, e.shiftKey ? selection.anchor : target, target));
+          view.dispatch(tr.scrollIntoView());
+          return true;
+        }
         if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
           reset();
           // Crossing a line with the native arrow key can skip its still-hidden delimiters.
@@ -41,7 +94,7 @@ export function cursorMotion() {
             adjacent?.type.name === "hardBreak"
               ? doc.resolve($head.pos + dir)
               : !adjacent
-                ? Selection.findFrom(doc.resolve(forward ? $head.after() : $head.before()), dir)?.$head
+                ? acrossBlock($head, forward)
                 : null;
           if (!dest?.parent.attrs.markdownSource || dest.node(-1).type.spec.tableRole) return false;
           e.preventDefault();
@@ -80,7 +133,11 @@ export function cursorMotion() {
         if (!down && head > $head.start() + last) row = $head.start() + last;
       }
       const { top, bottom } = view.coordsAtPos(row);
-      const at = view.posAtCoords({ left: column + view.dom.getBoundingClientRect().left, top: (top + bottom) / 2 });
+      // The checkbox gutter is outside the editable paragraph. Hit-test at its
+      // first character there, retaining the original column for subsequent rows.
+      let left = column + view.dom.getBoundingClientRect().left;
+      if ($head.node(-1).attrs.sourceTask) left = Math.max(left, view.coordsAtPos($head.start()).left + 0.5);
+      const at = view.posAtCoords({ left, top: (top + bottom) / 2 });
       if (!at || doc.resolve(at.pos).parent !== $head.parent) return;
       // WebKit reports a soft wrap as both the end of one row and the start of the next.
       let pos = at.pos;

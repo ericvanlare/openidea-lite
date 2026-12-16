@@ -4,8 +4,9 @@ import { Extension, type Command, type JSONContent } from "@tiptap/react";
 import { Plugin, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import styles from "./revealSyntax.module.css";
-import { serializeBlock, serializeInline } from "./markdownCodec";
+import { serializeBlock, serializeInline, taskSources } from "./markdownCodec";
 import { isAllowedMarkdownLinkUri } from "./schema";
+import { taskEditing, taskMarker, taskPrefix } from "./editableTasks";
 
 /** Store the editable source in prose. TipTap still owns block structure and rich atom views. */
 export function editableDoc(doc: JSONContent, blocks: string[]) {
@@ -33,7 +34,14 @@ export function editableDoc(doc: JSONContent, blocks: string[]) {
       }
       node.content = sourceLines(raw ?? serializeBlock(node));
     } else if (node.type !== "codeBlock") {
-      node.content?.forEach((child) => visit(child));
+      const first = node.content?.[0];
+      const task = taskSources.get(node);
+      node.content?.forEach((child, i) => visit(child, i === 0 ? task?.label : undefined));
+      if (node.type === "taskItem" && first?.type === "paragraph") {
+        const text = task?.marker ?? taskPrefix(node.attrs?.checked);
+        first.content = [{ type: "text", text }, ...(first.content ?? [])];
+        node.attrs = { ...node.attrs, sourceTask: true };
+      }
     }
   }
   doc.content?.forEach((child, i) => visit(child, blocks[i]));
@@ -72,7 +80,11 @@ function toggleSyntax(mark: string, tag: string, delimiter: string): Command {
 export const editableMarkdown = Extension.create({
   name: "editableMarkdown",
   addGlobalAttributes() {
-    return [{ types: ["paragraph", "heading"], attributes: { markdownSource: { default: true, rendered: false } } }];
+    return [
+      { types: ["paragraph", "heading"], attributes: { markdownSource: { default: true, rendered: false } } },
+      { types: ["taskItem"], attributes: { sourceTask: { default: false, rendered: false, keepOnSplit: false } } },
+      { types: ["taskList"], attributes: { loose: { default: false, rendered: false } } },
+    ];
   },
   addCommands() {
     return {
@@ -96,6 +108,7 @@ export const editableMarkdown = Extension.create({
   },
   addProseMirrorPlugins() {
     return [
+      taskEditing(this.editor),
       new Plugin<DecorationSet>({
         state: {
           init(_, state) {
@@ -228,9 +241,17 @@ export function copyInline(node: ProseMirrorNode, from: number, to: number) {
 // Keep formatting and hidden source ranges mapped between edits. Cursor motion touches only the selected lines.
 function decorations(doc: ProseMirrorNode, from = 0, to = doc.content.size) {
   const result: Decoration[] = [];
-  doc.nodesBetween(from, to, (node, pos) => {
+  doc.nodesBetween(from, to, (node, pos, parent, index) => {
+    if (node.attrs.sourceTask && !taskMarker(node.firstChild))
+      result.push(Decoration.node(pos, pos + node.nodeSize, { class: styles.unmarked }));
     if (!node.isTextblock) return;
     const base = pos + 1;
+    const task = parent?.attrs.sourceTask && !index && taskMarker(node);
+    if (task) {
+      result.push(Decoration.inline(base, base + task.length, { class: styles.hidden, "data-md-token": "task" }));
+      if (parent?.attrs.checked && node.content.size > task.length)
+        result.push(Decoration.inline(base + task.length, base + node.content.size, { class: styles.done }));
+    }
     for (const span of syntaxSpans(node).spans) {
       const attrs = { class: styles.hidden, "data-md-token": span.tag };
       if (span.start > span.from) result.push(Decoration.inline(base + span.from, base + span.start, attrs));

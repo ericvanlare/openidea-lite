@@ -52,3 +52,12 @@
 .token[data-md-token="a"] {
   word-break: break-all;
 }
+
+/* A partially erased task is ordinary editable text until its marker is valid again. */
+li.unmarked > label {
+  display: none !important;
+}
+
+.done {
+  text-decoration: line-through;
+}

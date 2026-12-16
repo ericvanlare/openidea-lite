@@ -87,6 +87,9 @@ function convertInlineTokens(tokens: readonly Token[] | undefined, marks: readon
   const out: JSONContent[] = [];
   for (const token of tokens) {
     switch (token.type) {
+      case "checkbox":
+        // In a loose list marked puts the checkbox inside the first paragraph.
+        break;
       case "text": {
         const t = token as Tokens.Text;
         if (t.tokens?.length) {
@@ -224,6 +227,9 @@ function convertListItemBlocks(item: Tokens.ListItem): JSONContent[] {
   return blocks.length ? blocks : [{ type: "paragraph" }];
 }
 
+// Keep original spelling available for editable tasks without changing the rich editor schema.
+export const taskSources = new WeakMap<JSONContent, { marker?: string; label?: string }>();
+
 function convertListToken(list: Tokens.List): JSONContent[] {
   const out: JSONContent[] = [];
   let runKind: "task" | "ordered" | "bullet" | null = null;
@@ -234,7 +240,7 @@ function convertListToken(list: Tokens.List): JSONContent[] {
   const flushRun = () => {
     if (!runKind || !runItems.length) return;
     if (runKind === "task") {
-      out.push({ type: "taskList", content: runItems });
+      out.push({ type: "taskList", content: runItems, ...(list.loose && { attrs: { loose: true } }) });
     } else if (runKind === "ordered") {
       out.push({
         type: "orderedList",
@@ -251,16 +257,31 @@ function convertListToken(list: Tokens.List): JSONContent[] {
   };
 
   for (const item of list.items) {
-    const kind: "task" | "ordered" | "bullet" = item.task ? "task" : list.ordered ? "ordered" : "bullet";
+    // A just-created empty task can lose its trailing space on save. Marked
+    // otherwise reopens it as an ordinary bullet with literal escaped brackets.
+    const emptyTask = !list.ordered && /^[-+*][ \t]+\[([ xX])\]\s*$/.exec(item.raw.trimStart());
+    const kind: "task" | "ordered" | "bullet" = item.task || emptyTask ? "task" : list.ordered ? "ordered" : "bullet";
     if (runKind !== null && runKind !== kind) flushRun();
     runKind = kind;
-    const content = convertListItemBlocks(item);
+    const content = emptyTask ? [{ type: "paragraph" }] : convertListItemBlocks(item);
     if (kind === "task") {
-      runItems.push({
+      const task = {
         type: "taskItem",
-        attrs: { checked: Boolean(item.checked) },
+        attrs: { checked: emptyTask ? emptyTask[1] !== " " : Boolean(item.checked) },
         content,
+      };
+      const [checkbox, label] = item.tokens;
+      taskSources.set(task, {
+        marker: item.raw.trimStart().match(/^[-+*][ \t]+\[[ xX]\](?:[ \t]+|(?=\n|$))/)?.[0],
+        // The label token includes continuation lines, excluding any nested blocks.
+        label:
+          checkbox?.type === "checkbox" && label?.type === "text"
+            ? label.text
+            : checkbox?.type === "paragraph"
+              ? checkbox.text.replace(/^\[[ xX]\][ \t]+/, "")
+              : undefined,
       });
+      runItems.push(task);
     } else {
       if (kind === "ordered") consumedOrdered++;
       runItems.push({ type: "listItem", content });
@@ -590,7 +611,10 @@ function serializeCodeBlock(node: JSONContent): string {
 }
 
 function serializeListItem(item: JSONContent, marker: string): string {
-  const indent = " ".repeat(marker.length);
+  // The first paragraph of a source task already contains the editable marker,
+  // even while it is incomplete. Only the bullet determines continuation indentation.
+  const indent = " ".repeat(item.attrs?.sourceTask ? 2 : marker.length);
+  if (item.attrs?.sourceTask) marker = "";
   const blocks = item.content ?? [{ type: "paragraph" }];
   const rendered: string[] = [];
 
@@ -681,7 +705,7 @@ export function serializeBlock(node: JSONContent, original?: string): string {
     case "taskList": {
       return (node.content ?? [])
         .map((item) => serializeListItem(item, item.attrs?.checked ? "- [x] " : "- [ ] "))
-        .join("\n");
+        .join(node.attrs?.loose ? "\n\n" : "\n");
     }
     case "codeBlock":
       return serializeCodeBlock(node);
