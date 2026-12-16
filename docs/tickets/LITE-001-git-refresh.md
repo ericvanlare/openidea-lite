@@ -73,7 +73,7 @@ LITE_GIT_LOG_BENCH=1 pnpm exec vitest run --maxWorkers=1 --silent=false src/feat
 
 ## Desktop comparison at `c09ae766b`
 
-**Keep the full Git views. Limit worktree lookups next.** With an existing cache, Power Save Mode reduced peak backend CPU by about 61% during a full refresh and the first Git Log open. The Git subprocesses can still saturate multiple cores.
+With an existing cache, Power Save Mode reduced peak backend CPU by about 61% during a full refresh and the first Git Log open. At this revision, worktree lookups still ran outside the queue.
 
 One paired run used identical copies of an existing Git Log cache, off then on. These are individual observations on Apple Silicon. Elapsed time ends at the later of the last Git reply or the action check 60 ms after completion. Peak CPU covers the backend over a rolling second, sampled every 100 ms. CPU seconds also include child processes charged at exit. Both measures exclude the WebKit renderer.
 
@@ -93,8 +93,27 @@ A temporary driver invoked the desktop actions in a separate release build with 
 - Peak outstanding branch, tag, ref, config and log reads fell from 978 to 2 on first open. Both modes also issued 288 [worktree requests](../../src/features/vcs/worktrees.ts). With Power Save on, a sample caught 34 concurrent `git worktree list` processes. Estimated peak CPU including child time still reached about 726% on first open, versus 170% on reload. Child accounting can bunch work at process exit. These readings do not measure temperature.
 - Startup separately issued 432 requests for remote information and recorded six rejected Git requests in both modes. The driver did not capture their reasons. The measured interactive phases had no rejected Git requests.
 
+## Worktree comparison at `83fa9034c`
+
+In Power Save Mode, the [branch tree](../../src/features/vcs/worktrees.ts) and [Worktrees tab](../../src/features/vcs/WorktreesPanel.tsx) now share the two Git Log read slots. Closing or reloading a view skips stale requests still in the queue. Reads already in progress finish normally. Power Save off keeps the existing behavior.
+
+The same isolated release build ran twice with Power Save on and identical copies of the existing Git Log cache. The control bypassed the queue only for worktree reads. These are single observations using the desktop method above. Estimated peaks here **include child CPU** charged at exit, which can bunch short processes into a single sample.
+
+| Action             | Peak worktree requests, control → queued | Estimated peak CPU |   CPU seconds |         Elapsed |
+| ------------------ | ---------------------------------------: | -----------------: | ------------: | --------------: |
+| First Git Log open |                                  288 → 2 |        766% → 191% | 30.78 → 25.59 | 27.76 → 24.62 s |
+| Worktrees tab      |                                  144 → 2 |        386% → 173% |   3.89 → 1.89 |   0.50 → 1.12 s |
+
+First open still made 288 worktree requests across 144 roots. The largest sample of concurrent Git children fell from 250 to 2. Backend-only peak CPU changed little (194% → 191%). Switching back to the log as soon as lookups began let just 6 of 144 requests start in the queued run.
+
+For **Power Save off → on**, we reused the queued run above and added one run with the same cache and Power Save off. First open took 22.36 s → 24.62 s at an estimated peak of 922% → 191%. A separate pair with empty Git Log caches took 38.36 s → 41.65 s at 899% → 191%.
+
+- All five runs matched on changes, heads, branches, worktree replies and 600 ordered log rows, then 900 after paging. A disposable repository with a linked worktree passed branch switching, external edits, manual refresh and local Fetch in both modes. The generated Git benchmark now includes worktrees. All 14 loads matched on 600 rows, with 129–130 outstanding reads off and 2 on.
+- Startup still issued 432 remote queries per run. The six rejected reads were `vcs_revision_files` returning `notFound` during [file history checks](../../src/features/vcs/fileRevisions.ts). No interactive Git reads failed. Estimated peak CPU at startup reached 855% with the queue enabled and the existing cache. The contribution of remote discovery is still unknown.
+- The recorder dropped no events. One extra full status scan started between hiding Commit and the manual refresh in the control. The five-scan burst did not recur.
+
 ## Before merging
 
-- [ ] Share the two read slots with branch worktree lookups, skip obsolete batches, and recheck first open and branch switching. Keep every repository and linked worktree visible.
-- [ ] Isolate startup remote discovery and identify the six rejected requests. Repeat with normal incoming checks enabled and record a representative session with restored tabs.
+- [x] Share the two slots with worktree lookups, skip obsolete batches and recheck first open and branch switching.
+- [ ] Isolate startup remote discovery. Repeat with normal incoming checks enabled and record a representative session with restored tabs.
 - [ ] If repeated scans recur, trace refresh callers through [coalescing](../../crates/ide-host/src/ops/vcs.rs). Keep trigger labels bounded and path-free.
