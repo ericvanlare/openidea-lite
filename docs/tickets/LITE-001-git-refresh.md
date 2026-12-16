@@ -109,11 +109,33 @@ First open still made 288 worktree requests across 144 roots. The largest sample
 For **Power Save off → on**, we reused the queued run above and added one run with the same cache and Power Save off. First open took 22.36 s → 24.62 s at an estimated peak of 922% → 191%. A separate pair with empty Git Log caches took 38.36 s → 41.65 s at 899% → 191%.
 
 - All five runs matched on changes, heads, branches, worktree replies and 600 ordered log rows, then 900 after paging. A disposable repository with a linked worktree passed branch switching, external edits, manual refresh and local Fetch in both modes. The generated Git benchmark now includes worktrees. All 14 loads matched on 600 rows, with 129–130 outstanding reads off and 2 on.
-- Startup still issued 432 remote queries per run. The six rejected reads were `vcs_revision_files` returning `notFound` during [file history checks](../../src/features/vcs/fileRevisions.ts). No interactive Git reads failed. Estimated peak CPU at startup reached 855% with the queue enabled and the existing cache. The contribution of remote discovery is still unknown.
+- Startup still issued 432 remote queries per run. The six rejected reads were `vcs_revision_files` returning `notFound` during [file history checks](../../src/features/vcs/fileRevisions.ts). No interactive Git reads failed. Estimated peak CPU at startup reached 855% with the queue enabled and the existing cache. The following startup test separates those calls.
 - The recorder dropped no events. One extra full status scan started between hiding Commit and the manual refresh in the control. The five-scan burst did not recur.
+
+## Startup at `5952a5ff1`
+
+The original one-second window at 855% CPU started about 0.13 s after the full status scan finished. The backend accounted for 83 percentage points and children for 772. Tracing the callers explained the 432 local [`git remote -v` reads](../../crates/ide-vcs/src/remotes.rs) across 144 roots.
+
+- [GitHub review mode](../../src/features/github/reviewMode/index.ts) reads [each repository’s remotes](../../src/features/github/data/repository.ts) once to find GitHub projects.
+- [Open on Remote and Copy Link](../../src/features/vcs/openOnRemote.ts) share a URL map. [Status](../../src/features/vcs/store.ts) publishes the roots and then the selected branch's upstream in the same turn. Each notification triggered a full pass. Both passes overlapped 144 [file history](../../src/features/vcs/fileRevisions.ts) requests that list committed files for menu availability.
+
+Power Save Mode now combines the two menu updates and shares the existing two read slots across GitHub discovery, link menus and file history. GitHub and the menus read at different times, so each still gets a fresh list. Queued work skips superseded checks.
+
+In one diagnostic launch we staggered the batches. Estimated peak CPU reached 178% during project tree branch lookups, 347% during GitHub discovery, **643% during the two menu passes** and 377% during file history. Each window includes concurrent activity. These peaks cannot be added together.
+
+| Startup behavior                            | Remote reads | Estimated peak CPU | CPU seconds | Last menu lookup after status |
+| ------------------------------------------- | -----------: | -----------------: | ----------: | ----------------------------: |
+| Prior scheduling                            |          432 |           862–914% |   33.9–34.6 |                   1.25–1.39 s |
+| Combine menu updates and limit remote reads |          288 |               608% |        28.4 |                        1.60 s |
+| Also limit file history                     |          288 |           346–353% |   28.0–28.3 |                   2.49–2.78 s |
+
+One instrumented macOS release build ran with isolated profiles, Power Save on, filename warmup enabled, scheduled fetches off and no restored tabs. Test switches bypassed the new scheduling for the controls. We ran the first and last rows twice in opposite order and the middle row once. CPU includes children charged at exit and excludes WebKit. Backend-only peaks were 194–196% before and 201–205% after. The savings came from Git subprocesses.
+
+Across all six launches, changes, heads, branch details, menu URLs, GitHub choices and file lists matched. Each launch recorded one full status scan and zero dropped events. All six `notFound` results per launch came from file history falling back to `HEAD` where Lite had no head commit. The fallback is unchanged.
 
 ## Before merging
 
 - [x] Share the two slots with worktree lookups, skip obsolete batches and recheck first open and branch switching.
-- [ ] Isolate startup remote discovery. Repeat with normal incoming checks enabled and record a representative session with restored tabs.
+- [x] Isolate startup remote discovery and file history. Check result parity and the time until remote links are ready.
+- [ ] Repeat with restored tabs and normal incoming checks. Check responsiveness when opening Git Log during startup.
 - [ ] If repeated scans recur, trace refresh callers through [coalescing](../../crates/ide-host/src/ops/vcs.rs). Keep trigger labels bounded and path-free.
