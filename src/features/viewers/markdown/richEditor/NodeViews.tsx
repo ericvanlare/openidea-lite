@@ -5,6 +5,7 @@
  * - Inline and display KaTeX math with click-to-edit TeX input
  * - Preserved raw Markdown blocks (YAML front matter, HTML blocks, reference definitions)
  */
+import { fenceParts } from "./editableFences";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import katex from "katex";
@@ -50,11 +51,16 @@ function allowedRootsFor(filePath: string): string[] {
 // ---------------------------------------------------------------------------
 
 export function CodeBlockNodeView({ node, updateAttributes, editor }: NodeViewProps) {
-  const language = typeof node.attrs.language === "string" ? node.attrs.language : "";
+  const fence = node.attrs.sourceFence ? fenceParts(node.textContent) : undefined;
+  const language = node.attrs.sourceFence
+    ? (fence?.language ?? "")
+    : typeof node.attrs.language === "string"
+      ? node.attrs.language
+      : "";
   const langLower = language.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
   const isMermaid = langLower === "mermaid";
   const isMath = langLower === "math";
-  const bodyText = node.textContent;
+  const bodyText = fence?.body ?? node.textContent;
   const editable = editor.isEditable;
 
   const [editingSource, setEditingSource] = useState(false);
@@ -107,27 +113,33 @@ export function CodeBlockNodeView({ node, updateAttributes, editor }: NodeViewPr
 
   return (
     <NodeViewWrapper className={styles.codeBlock} data-md-code-lang={langLower || undefined}>
-      <div className={styles.codeHeader} contentEditable={false} data-md-skip-highlight="">
-        <input
-          type="text"
-          className={styles.codeLangInput}
-          value={language}
-          readOnly={!editable}
-          placeholder={tx("plain text")}
-          aria-label={tx("Code language")}
-          spellCheck={false}
-          onChange={(e) => updateAttributes({ language: e.target.value || null })}
-        />
-        {(isMermaid || isMath) && (
-          <button type="button" className={styles.nodeActionBtn} onClick={() => setEditingSource((v) => !v)}>
-            <Icon name="edit" size={12} />
-            <span>{editingSource ? tx("Hide source") : tx("Edit source")}</span>
-          </button>
-        )}
-      </div>
+      {(!node.attrs.sourceFence || isMermaid || isMath) && (
+        <div className={styles.codeHeader} contentEditable={false} data-md-skip-highlight="">
+          {node.attrs.sourceFence ? (
+            <span className={styles.codeLangInput}>{language}</span>
+          ) : (
+            <input
+              type="text"
+              className={styles.codeLangInput}
+              value={language}
+              readOnly={!editable}
+              placeholder={tx("plain text")}
+              aria-label={tx("Code language")}
+              spellCheck={false}
+              onChange={(e) => updateAttributes({ language: e.target.value || null })}
+            />
+          )}
+          {(isMermaid || isMath) && (
+            <button type="button" className={styles.nodeActionBtn} onClick={() => setEditingSource((v) => !v)}>
+              <Icon name="edit" size={12} />
+              <span>{editingSource ? tx("Hide source") : tx("Edit source")}</span>
+            </button>
+          )}
+        </div>
+      )}
 
       <pre
-        className={hideSource ? styles.codePreHidden : styles.codePre}
+        className={hideSource ? styles.codePre + " " + styles.codePreHidden : styles.codePre}
         data-md-skip-highlight={hideSource ? "" : undefined}
       >
         <NodeViewContent<"code"> as="code" />

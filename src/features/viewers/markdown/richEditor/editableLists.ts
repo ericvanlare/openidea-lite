@@ -7,14 +7,26 @@ export function taskPrefix(checked: boolean) {
 }
 
 const taskPattern = /^[-+*][ \t]+\[[ xX]\](?:[ \t]|$)/;
+const listPattern = /^(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
 
-export function taskMarker(paragraph: Node | null) {
-  return taskPattern.exec(paragraph?.firstChild?.text ?? "")?.[0];
+export function itemMarker(item: Node) {
+  const pattern = item.type.name === "taskItem" ? taskPattern : listPattern;
+  return pattern.exec(item.firstChild?.firstChild?.text ?? "")?.[0];
 }
 
-/** Keep TipTap's list structure, checkbox node view and undo history. The state
- * character in the first paragraph and the checkbox are two ways to edit one value. */
-export function taskEditing(editor: Editor) {
+function newMarker(list: Node, index: number, typed: string) {
+  const previous = index && itemMarker(list.child(index - 1));
+  if (previous) return previous.replace(/^\d+/, (n) => String(Number(n) + 1));
+  if (/^(?:[-+*]|\d{1,9}[.)])$/.test(typed.trimEnd())) return typed.trimEnd() + " ";
+  const next = list.maybeChild(index + 1);
+  const following = next && itemMarker(next);
+  if (following) return following;
+  return list.type.name === "orderedList" ? String(list.attrs.start + index) + ". " : "- ";
+}
+
+/** Keep the list structure and editable prefixes in a single undo history.
+ * Typing in a checkbox and clicking its node view both edit the same state. */
+export function listEditing(editor: Editor) {
   return new Plugin({
     props: {
       handleTextInput(view, from, to, text) {
@@ -22,29 +34,52 @@ export function taskEditing(editor: Editor) {
         const { state } = view;
         const at = state.doc.resolve(from);
         if (!at.depth) return false;
+        if (
+          text === " " &&
+          from === to &&
+          at.depth === 1 &&
+          at.parent.type.name === "paragraph" &&
+          at.pos === at.end() &&
+          /^\d{1,9}\)$/.test(at.parent.textContent)
+        ) {
+          editor
+            .chain()
+            .command(({ tr }) => {
+              tr.insertText(" ");
+              return true;
+            })
+            .wrapInList("orderedList", { start: parseInt(at.parent.textContent, 10) })
+            .run();
+          return true;
+        }
         // Typing "- " already triggered the bullet rule. Finish converting the item
         // here, where the standalone task input rule can no longer wrap it.
-        if (text === " " && at.node(-1).type.name === "listItem" && at.parentOffset === 3 && from === to) {
-          const match = /^\[([ xX])\]/.exec(at.parent.textContent);
+        const item = at.node(-1);
+        if (!item.attrs.sourceItem || at.index(-1)) return false;
+        const marker = itemMarker(item);
+        if (!marker) return false;
+        if (text === " " && item.type.name === "listItem" && at.parentOffset === marker.length + 3 && from === to) {
+          const match = /^[-+*][ \t]+\[([ xX])\]/.exec(at.parent.textContent);
           if (match) {
             editor
               .chain()
-              .deleteRange({ from: from - 3, to })
               .liftListItem("listItem")
+              .command(({ tr }) => {
+                const start = tr.selection.$from.start();
+                tr.delete(start, start + at.parentOffset);
+                return true;
+              })
               .toggleTaskList()
               .updateAttributes("taskItem", { checked: match[1] !== " " })
               .run();
             return true;
           }
         }
-        if (!at.node(-1).attrs.sourceTask || at.index(-1)) return false;
-        const marker = taskMarker(at.parent);
-        if (!marker) return false;
-        if (marker.endsWith("]") && at.parentOffset === marker.length && from === to && !/^\s/.test(text)) {
+        if (!/\s$/.test(marker) && at.parentOffset === marker.length && from === to && !/^\s/.test(text)) {
           view.dispatch(state.tr.insertText(" " + text, from).scrollIntoView());
           return true;
         }
-        if (!/^[ xX]$/.test(text)) return false;
+        if (item.type.name !== "taskItem" || !/^[ xX]$/.test(text)) return false;
         const slot = at.start() + marker.indexOf("[") + 1;
         if (from < slot || to > slot + 1) return false;
         const tr = state.tr.insertText(text, slot, slot + 1);
@@ -56,11 +91,12 @@ export function taskEditing(editor: Editor) {
           return false;
         const { state } = view;
         const { $from: at, to } = state.selection;
-        if (!at.depth || !at.node(-1).attrs.sourceTask || at.index(-1)) return false;
-        const marker = taskMarker(at.parent);
+        if (!at.depth || !at.node(-1).attrs.sourceItem || at.index(-1)) return false;
+        const type = at.node(-1).type.name;
+        const marker = itemMarker(at.node(-1));
         if (!marker) return false;
         const slot = at.start() + marker.indexOf("[") + 1;
-        if (e.key === "Backspace" || e.key === "Delete") {
+        if (type === "taskItem" && (e.key === "Backspace" || e.key === "Delete")) {
           const start = at.pos === to && e.key === "Backspace" ? at.pos - 1 : at.pos;
           if (start === slot && to <= slot + 1 && marker[slot - at.start()] !== " ") {
             const tr = state.tr.insertText(" ", slot, slot + 1);
@@ -79,17 +115,17 @@ export function taskEditing(editor: Editor) {
           // when the paragraph actually leaves the list, in the same undo step.
           return editor
             .chain()
-            .liftListItem("taskItem")
+            .liftListItem(type)
             .command(({ tr }) => {
               const after = tr.selection.$from;
-              if (!after.node(-1).attrs.sourceTask) tr.delete(after.start(), after.start() + marker.length);
+              if (!after.node(-1).attrs.sourceItem) tr.delete(after.start(), after.start() + marker.length);
               return true;
             })
             .run();
         }
         if (e.key === "Delete" && at.pos === at.end() && at.indexAfter(-1) === at.node(-1).childCount) {
           const next = at.node(-2).maybeChild(at.indexAfter(-2));
-          const lead = next?.attrs.sourceTask && taskMarker(next.firstChild);
+          const lead = next?.attrs.sourceItem && itemMarker(next);
           if (lead) {
             const nextStart = at.after(-1) + 2;
             view.dispatch(state.tr.delete(at.pos, nextStart + lead.length).scrollIntoView());
@@ -97,7 +133,7 @@ export function taskEditing(editor: Editor) {
           }
         }
         if (e.key === "Enter" && at.parentOffset < marker.length) {
-          return editor.chain().setTextSelection(at.start()).splitListItem("taskItem").run();
+          return editor.chain().setTextSelection(at.start()).splitListItem(type).run();
         }
         return false;
       },
@@ -108,17 +144,24 @@ export function taskEditing(editor: Editor) {
       if (from === null) return;
       const end = old.doc.content.findDiffEnd(state.doc.content)?.b ?? from;
       const tr = state.tr;
-      state.doc.nodesBetween(from, Math.max(from, end), (node, pos) => {
-        if (node.type.name !== "taskItem" || node.firstChild?.type.name !== "paragraph") return;
+      state.doc.nodesBetween(from, Math.max(from, end), (node, pos, parent, index) => {
+        const task = node.type.name === "taskItem";
+        if (!parent || (!task && node.type.name !== "listItem") || node.firstChild?.type.name !== "paragraph") return;
         const item = tr.mapping.map(pos);
         const start = item + 2;
-        const marker = taskMarker(node.firstChild);
-        if (!node.attrs.sourceTask) {
+        const marker = itemMarker(node);
+        if (!node.attrs.sourceItem) {
           // Enter, toolbar and input rules create structural items without text markers.
-          tr.setNodeMarkup(item, undefined, { ...node.attrs, sourceTask: true });
-          if (!marker) tr.insertText(taskPrefix(node.attrs.checked), start);
+          tr.setNodeMarkup(item, undefined, { ...node.attrs, sourceItem: true });
+          if (!marker) {
+            const prefix = task
+              ? taskPrefix(node.attrs.checked)
+              : newMarker(parent, index, old.selection.$from.parent.textContent);
+            tr.insertText(prefix, start);
+          }
           return;
         }
+        if (!task) return;
         const checked = !!marker && /\[[xX]\]/.test(marker);
         if (checked === node.attrs.checked) return;
         const previous = pos < old.doc.content.size ? old.doc.nodeAt(pos) : null;

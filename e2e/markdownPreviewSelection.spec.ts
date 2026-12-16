@@ -320,6 +320,132 @@ test("Lite keeps a reopened empty checklist item clickable after trailing spaces
   await expect.poll(() => readSource(page)).toBe("- [ ] New\n- [x] Done\n");
 });
 
+test("Lite edits actual list markers, continues their spelling, and keeps nested lists", async ({
+  workbench: page,
+}) => {
+  const md = "Before\n\n+ **First**\n+ second\n  - child\n\n7) Seven\n8) Eight\n";
+  const rich = await openLitePreview(page, md);
+  const press = (key: string) => page.keyboard.press(key);
+  const source = (text: string) => expect.poll(() => readSource(page)).toBe(text);
+  await rich.locator("p").first().click();
+  await press("Alt+ArrowUp");
+  await press("Alt+ArrowDown");
+  await press("ArrowRight");
+  await expect(rich.locator('[data-md-token="list"]:visible')).toHaveText("+ ");
+  await press("Shift+ArrowRight");
+  await press("*");
+  await source(md.replace("+ **", "* **"));
+  await press("ControlOrMeta+z");
+  await source(md);
+  await rich.locator("ol li p").last().click();
+  await press("Alt+ArrowUp");
+  await press("Shift+ArrowRight");
+  await press("9");
+  const renamed = md.replace("8)", "9)");
+  await source(renamed);
+  await press("Alt+ArrowDown");
+  await press("Enter");
+  await page.keyboard.type("Ten");
+  await source(renamed + "10) Ten\n");
+  await press("Tab");
+  await source(renamed + "   10) Ten\n");
+  await press("Shift+Tab");
+  await source(renamed + "10) Ten\n");
+  await press("Enter");
+  await press("Enter");
+  await page.keyboard.type("After");
+  await source(renamed + "10) Ten\n\nAfter\n");
+});
+
+test("Lite traverses both fence lines, edits the info string and keeps the literal code on undo", async ({
+  workbench: page,
+}) => {
+  const md = "Before\n\n~~~~ts meta\nconst a = `code`\n~~~~\n\nAfter\n";
+  const rich = await openLitePreview(page, md);
+  const press = (key: string) => page.keyboard.press(key);
+  const source = (text: string) => expect.poll(() => readSource(page)).toBe(text);
+  const markers = rich.locator('[data-md-token="fence"]:visible');
+  await expect(markers).toHaveCount(0);
+  await rich.locator("p").first().click();
+  await press("Alt+ArrowUp");
+  await press("ArrowDown");
+  await expect(markers).toHaveCount(2);
+  for (let i = 0; i < 4; i++) await press("ArrowRight");
+  await press("Alt+Shift+ArrowRight");
+  await page.keyboard.type("js");
+  const changed = md.replace("ts meta", "js meta");
+  await source(changed);
+  await expect(rich.locator('[data-md-code-lang="js"]')).toBeVisible();
+  await press("Alt+ArrowDown");
+  await press("Alt+ArrowDown");
+  await press("Alt+ArrowDown");
+  await press("~");
+  await source(changed.replace("\n~~~~\n", "\n~~~~~\n"));
+  await press("ControlOrMeta+z");
+  await source(changed);
+  await press("ArrowRight");
+  await expect(markers).toHaveCount(0);
+  await press("ArrowLeft");
+  await expect(markers).toHaveCount(2);
+  await press("Backspace");
+  await source(changed.replace("\n~~~~\n", "\n~~~\n"));
+  await press("ControlOrMeta+z");
+  await source(changed);
+  await press("Enter");
+  await page.keyboard.type("Next");
+  await source(changed.replace("After", "Next\n\nAfter"));
+});
+
+test("Lite types a new fence, enters its body, and navigates out without skipping either delimiter", async ({
+  workbench: page,
+}) => {
+  const rich = await openLitePreview(page, "Start\n");
+  await rich.locator("p").click();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("````js");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("code");
+  await expect.poll(() => readSource(page)).toBe("Start\n\n````js\ncode\n````\n");
+  for (const key of ["Alt+ArrowDown", "Enter"]) await page.keyboard.press(key);
+  await page.keyboard.type("End");
+  const offset = () =>
+    rich.evaluate((node) => (node as HTMLElement & { editor: Editor }).editor.state.selection.$head.parentOffset);
+  await page.keyboard.press("Alt+ArrowUp");
+  for (const expected of [12, 7, 0]) {
+    await page.keyboard.press("ArrowUp");
+    await expect.poll(offset).toBe(expected);
+  }
+  expect(await readSource(page)).toBe("Start\n\n````js\ncode\n````\n\nEnd\n");
+});
+
+test("Lite keeps typed list punctuation when continuing items", async ({ workbench: page }) => {
+  const rich = await openLitePreview(page, "Start\n");
+  await rich.locator("p").click();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("+ One");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Two");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("9) Nine");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Ten");
+  await expect.poll(() => readSource(page)).toBe("Start\n\n+ One\n+ Two\n\n9) Nine\n10) Ten\n");
+});
+
+test("Lite arrows enter an empty fence even with no language or visible body", async ({ workbench: page }) => {
+  const md = "Start\n\n~~~\n~~~\n\nEnd\n";
+  const rich = await openLitePreview(page, md);
+  await rich.locator("p").first().click();
+  await page.keyboard.press("Alt+ArrowUp");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Alt+ArrowDown");
+  await page.keyboard.type("js");
+  await expect.poll(() => readSource(page)).toBe(md.replace("~~~", "~~~js"));
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(() => readSource(page)).toBe(md);
+});
+
 test("Lite enters a wrapped link from the nearest row and can arrow back out", async ({ workbench: page }) => {
   const line = "alpha beta gamma delta";
   const md = `${line}\n\n[alpha](https://example.org/${"abcdef".repeat(65)}) beta\n\n${line}\n`;

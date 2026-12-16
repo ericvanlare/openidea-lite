@@ -8,7 +8,11 @@ Open a folder anywhere. The project tree, Git, terminal, Vim support, syntax hig
 
 Background features start off. Set `backgroundIndexing` for the full symbol index, `languageServers` for server-based navigation, `diagnostics` for underlines and Problems, `buildDiscovery` for run and build integrations, `dependencyDiscovery` for package and library discovery, or `notifications` for background alerts. Some integrations need more than one switch. With the full index off, project-wide TODO scanning waits until you open its Project or Changes tab or request a refresh. Power Save Mode is an ordinary preference and starts on. Disk conflicts and marked command responses stay visible. Other notifications go to history as read.
 
-**Markdown Live Preview** shows formatting markers on the cursor line and across selections. Use the arrow keys to edit emphasis, links, inline code, headings and checklist markers. Inside `[ ]`, type `x` to check the task or Space to clear it. Clicking the checkbox works too. On macOS, Option-Left and Option-Right move by word. Option-Up and Option-Down move to logical line boundaries. Add Shift to select. Editor Only gives you direct access to other structural syntax such as numbered list prefixes and code fences.
+**Markdown Live Preview** shows formatting markers on the cursor line and across selections. Use the arrow keys to edit emphasis, links, inline code, ATX headings, list markers and code fences. Inside `[ ]`, type `x` to check the task or Space to clear it. Clicking the checkbox works too. On macOS, Option-Left and Option-Right move by word. Option-Up and Option-Down move to logical line boundaries. Add Shift to select.
+
+Enter continues the current list marker. A new numbered item increments the previous number and keeps its punctuation. Existing numbers stay as written. Type a backtick or tilde fence with an optional language and press Enter to create the closing line. Enter at the end of the closing fence exits the block.
+
+Use Editor Only to edit blockquote prefixes, underlined heading syntax, table separators, horizontal rules and the literal markup around images and equations.
 
 Copy and Cut put Markdown on the clipboard. Select All copies the current source, including its original spacing. Partial selections use balanced Markdown and may normalize equivalent delimiters.
 

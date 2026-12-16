@@ -2,7 +2,7 @@ import type { ResolvedPos } from "@tiptap/pm/model";
 import type { EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { syntaxSpans } from "./editableMarkdown";
-import { taskMarker } from "./editableTasks";
+import { itemMarker } from "./editableLists";
 import styles from "./revealSyntax.module.css";
 
 function prefix(at: ResolvedPos) {
@@ -11,11 +11,6 @@ function prefix(at: ResolvedPos) {
     const node = at.node(d);
     if (node.type.name === "blockquote") value += "> ";
     if (node.type.name === "heading" && !node.attrs.markdownSource) value += "#".repeat(node.attrs.level) + " ";
-    if (at.index(d) !== 0) continue;
-    if (node.type.name === "listItem") {
-      const list = at.node(d - 1);
-      value += list.type.name === "orderedList" ? `${list.attrs.start + at.index(d - 1)}. ` : "- ";
-    }
   }
   return value;
 }
@@ -41,8 +36,8 @@ export function revealSyntax({ doc, selection }: EditorState) {
       const next = text.indexOf("\n", Math.max(from, to - 1));
       const last = next < 0 ? text.length : next;
       if (!first) {
-        const task = parent?.attrs.sourceTask && !index && taskMarker(node);
-        if (task) decorations.push(Decoration.inline(start, start + task.length, { class: styles.token }));
+        const marker = parent?.attrs.sourceItem && !index && itemMarker(parent);
+        if (marker) decorations.push(Decoration.inline(start, start + marker.length, { class: styles.token }));
         const lead = prefix(doc.resolve(start));
         if (lead)
           decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: styles.syntax, "data-md-open": lead }));

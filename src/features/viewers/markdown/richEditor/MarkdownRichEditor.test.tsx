@@ -183,6 +183,80 @@ describe("MarkdownRichEditor (TipTap strictly-Markdown WYSIWYG)", () => {
     expect(prose.querySelector("input")).toBeChecked();
   });
 
+  it("keeps mixed bullets and tasks together and copies the prefix from a rendered label", () => {
+    useProject.setState({ settings: { lite: {} } as Settings });
+    const md = "- [ ] Plan\n- __Read__\n- [x] Done\n";
+    const { view } = mountBackedEditor(md);
+    const { editor } = screen.getByLabelText("Rich Markdown editor") as HTMLElement & { editor: Editor };
+    const start = editor.state.doc.firstChild!.nodeSize + 3;
+    act(() => {
+      editor.commands.setTextSelection({ from: start + 2, to: start + 10 });
+    });
+    const clipboardData = { clearData: vi.fn(), setData: vi.fn() };
+    fireEvent.copy(editor.view.dom, { clipboardData });
+    expect(clipboardData.setData).toHaveBeenCalledWith("text/plain", "- __Read__");
+    act(() => {
+      editor.view.dispatch(editor.state.tr.delete(start, start + 2));
+    });
+    expect(view.state.doc.toString()).toBe(md.replace("- __", "__"));
+    act(() => {
+      editor.commands.undo();
+    });
+    expect(view.state.doc.toString()).toBe(md);
+  });
+
+  it("preserves longer backtick fences with inner fences, and copies just the selected code", () => {
+    useProject.setState({ settings: { lite: {} } as Settings });
+    const md = "````md title\n```\ncode\n```\n`````\n\nTail\n";
+    const { view } = mountBackedEditor(md);
+    const { editor } = screen.getByLabelText("Rich Markdown editor") as HTMLElement & { editor: Editor };
+    const start = 1 + md.indexOf("code");
+    act(() => {
+      editor.commands.setTextSelection({ from: start, to: start + 4 });
+    });
+    const clipboardData = { clearData: vi.fn(), setData: vi.fn() };
+    fireEvent.copy(editor.view.dom, { clipboardData });
+    expect(clipboardData.setData).toHaveBeenCalledWith("text/plain", "code");
+    act(() => {
+      editor.view.dispatch(editor.state.tr.insertText("example"));
+    });
+    expect(view.state.doc.toString()).toBe(md.replace("code", "example"));
+    act(() => {
+      editor.commands.undo();
+    });
+    expect(view.state.doc.toString()).toBe(md);
+  });
+
+  it("renders only the body of editable Mermaid fences and respects language edits", async () => {
+    useProject.setState({ settings: { lite: {} } as Settings });
+    const md = "~~~mermaid\ngraph LR\nA-->B\n~~~\n";
+    const { view, rendered } = mountBackedEditor(md);
+    await waitFor(() =>
+      expect(rendered.container.querySelector("[data-test-mermaid]")?.textContent).toBe("graph LR\nA-->B"),
+    );
+    const { editor } = screen.getByLabelText("Rich Markdown editor") as HTMLElement & { editor: Editor };
+    act(() => {
+      editor.view.dispatch(editor.state.tr.insertText("js", 4, 11));
+    });
+    expect(view.state.doc.toString()).toBe(md.replace("mermaid", "js"));
+    await waitFor(() => expect(rendered.container.querySelector("[data-test-mermaid]")).toBeNull());
+  });
+
+  it("toggles a real fence through the formatting command", () => {
+    useProject.setState({ settings: { lite: {} } as Settings });
+    const { view } = mountBackedEditor("Example\n");
+    const { editor } = screen.getByLabelText("Rich Markdown editor") as HTMLElement & { editor: Editor };
+    act(() => {
+      editor.commands.toggleCodeBlock({ language: "js" });
+    });
+    expect(editor.state.doc.firstChild?.textContent).toBe("```js\nExample\n```");
+    expect(view.state.doc.toString()).toBe("```js\nExample\n```\n");
+    act(() => {
+      editor.commands.toggleCodeBlock();
+    });
+    expect(view.state.doc.toString()).toBe("Example\n");
+  });
+
   it("balances both ends of a copy across source paragraphs", () => {
     useProject.setState({ settings: { lite: {} } as Settings });
     const md = "**Morning**\n\n[Evening](#last)\n";

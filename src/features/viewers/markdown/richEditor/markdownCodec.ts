@@ -227,8 +227,10 @@ function convertListItemBlocks(item: Tokens.ListItem): JSONContent[] {
   return blocks.length ? blocks : [{ type: "paragraph" }];
 }
 
-// Keep original spelling available for editable tasks without changing the rich editor schema.
-export const taskSources = new WeakMap<JSONContent, { marker?: string; label?: string }>();
+// Keep original spelling available for editable lists without changing the rich editor schema.
+export const listSources = new WeakMap<JSONContent, { marker?: string; label?: string }>();
+
+export const codeSources = new WeakMap<JSONContent, string>();
 
 function convertListToken(list: Tokens.List): JSONContent[] {
   const out: JSONContent[] = [];
@@ -240,7 +242,7 @@ function convertListToken(list: Tokens.List): JSONContent[] {
   const flushRun = () => {
     if (!runKind || !runItems.length) return;
     if (runKind === "task") {
-      out.push({ type: "taskList", content: runItems, ...(list.loose && { attrs: { loose: true } }) });
+      out.push({ type: "taskList", content: runItems });
     } else if (runKind === "ordered") {
       out.push({
         type: "orderedList",
@@ -251,6 +253,10 @@ function convertListToken(list: Tokens.List): JSONContent[] {
       consumedOrdered = 0;
     } else {
       out.push({ type: "bulletList", content: runItems });
+    }
+    if (list.loose) {
+      const node = out.at(-1)!;
+      node.attrs = { ...node.attrs, loose: true };
     }
     runKind = null;
     runItems = [];
@@ -271,7 +277,7 @@ function convertListToken(list: Tokens.List): JSONContent[] {
         content,
       };
       const [checkbox, label] = item.tokens;
-      taskSources.set(task, {
+      listSources.set(task, {
         marker: item.raw.trimStart().match(/^[-+*][ \t]+\[[ xX]\](?:[ \t]+|(?=\n|$))/)?.[0],
         // The label token includes continuation lines, excluding any nested blocks.
         label:
@@ -284,7 +290,13 @@ function convertListToken(list: Tokens.List): JSONContent[] {
       runItems.push(task);
     } else {
       if (kind === "ordered") consumedOrdered++;
-      runItems.push({ type: "listItem", content });
+      const entry = { type: "listItem", content };
+      const label = item.tokens[0];
+      listSources.set(entry, {
+        marker: item.raw.trimStart().match(/^(?:[-+*]|\d{1,9}[.)])(?:[ \t]+|(?=\n|$))/)?.[0],
+        label: label?.type === "text" || label?.type === "paragraph" ? label.text : undefined,
+      });
+      runItems.push(entry);
     }
   }
   flushRun();
@@ -346,13 +358,13 @@ function convertBlockToken(token: Token): JSONContent[] {
     case "code": {
       const t = token as Tokens.Code;
       const language = t.lang?.trim() ?? "";
-      return [
-        {
-          type: "codeBlock",
-          attrs: { language: language || null },
-          ...(t.text ? { content: [{ type: "text", text: t.text }] } : {}),
-        },
-      ];
+      const code = {
+        type: "codeBlock",
+        attrs: { language: language || null },
+        ...(t.text ? { content: [{ type: "text", text: t.text }] } : {}),
+      };
+      codeSources.set(code, t.raw.replace(/\n+$/, ""));
+      return [code];
     }
     case "hr":
       return [{ type: "horizontalRule" }];
@@ -393,7 +405,20 @@ export function markdownToTipTapDoc(source: string, sourceBlocks?: string[]): JS
   const tokens = lexer.lexer(body);
   for (const token of tokens) {
     const nodes = convertBlockToken(token);
-    // A mixed task/bullet list may produce several nodes sharing a single token.
+    // A mixed task/bullet list produces separate runs. Record each run to keep the
+    // original gap between them when editing a label or marker.
+    if (sourceBlocks && nodes.length > 1 && token.type === "list") {
+      let item = 0;
+      for (const [i, node] of nodes.entries()) {
+        const end = item + (node.content?.length ?? 0);
+        sourceBlocks[content.length + i] = (token as Tokens.List).items
+          .slice(item, end)
+          .map((entry) => entry.raw)
+          .join("")
+          .replace(/\n+$/, "");
+        item = end;
+      }
+    }
     if (sourceBlocks && nodes.length === 1) sourceBlocks[content.length] = token.raw.replace(/\n+$/, "");
     content.push(...nodes);
   }
@@ -611,10 +636,12 @@ function serializeCodeBlock(node: JSONContent): string {
 }
 
 function serializeListItem(item: JSONContent, marker: string): string {
-  // The first paragraph of a source task already contains the editable marker,
-  // even while it is incomplete. Only the bullet determines continuation indentation.
-  const indent = " ".repeat(item.attrs?.sourceTask ? 2 : marker.length);
-  if (item.attrs?.sourceTask) marker = "";
+  // Indent continuation lines by the current prefix, excluding the checkbox.
+  const prefix = item.attrs?.sourceItem
+    ? item.content?.[0]?.content?.[0]?.text?.match(/^(?:[-+*]|\d{1,9}[.)])[ \t]+/)?.[0]
+    : undefined;
+  const indent = " ".repeat(prefix?.length ?? (item.attrs?.sourceItem ? 2 : marker.length));
+  if (item.attrs?.sourceItem) marker = "";
   const blocks = item.content ?? [{ type: "paragraph" }];
   const rendered: string[] = [];
 
@@ -696,11 +723,13 @@ export function serializeBlock(node: JSONContent, original?: string): string {
         .join("\n");
     }
     case "bulletList": {
-      return (node.content ?? []).map((item) => serializeListItem(item, "- ")).join("\n");
+      return (node.content ?? []).map((item) => serializeListItem(item, "- ")).join(node.attrs?.loose ? "\n\n" : "\n");
     }
     case "orderedList": {
       const start = typeof node.attrs?.start === "number" ? node.attrs.start : 1;
-      return (node.content ?? []).map((item, idx) => serializeListItem(item, `${start + idx}. `)).join("\n");
+      return (node.content ?? [])
+        .map((item, idx) => serializeListItem(item, `${start + idx}. `))
+        .join(node.attrs?.loose ? "\n\n" : "\n");
     }
     case "taskList": {
       return (node.content ?? [])
@@ -708,6 +737,7 @@ export function serializeBlock(node: JSONContent, original?: string): string {
         .join(node.attrs?.loose ? "\n\n" : "\n");
     }
     case "codeBlock":
+      if (node.attrs?.sourceFence) return (node.content ?? []).map((child) => child.text ?? "").join("");
       return serializeCodeBlock(node);
     case "horizontalRule":
       return "---";

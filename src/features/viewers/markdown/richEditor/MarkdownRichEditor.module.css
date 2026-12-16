@@ -521,6 +521,10 @@
   font-size: inherit;
 }
 
+.codePre:has([data-md-token="fence"]) {
+  min-height: calc(1lh + 20px);
+}
+
 .codePreHidden {
   display: none;
 }

@@ -9,28 +9,29 @@
   pointer-events: none;
 }
 
-:global(.ProseMirror-focused) li:has(> p.syntax)::marker {
-  content: "";
+li.bullet {
+  list-style-type: disc;
+}
+li.numbered {
+  list-style-type: decimal;
+}
+li.unmarked,
+:global(.ProseMirror-focused) li:has(> p > .token[data-md-token="list"]) {
+  list-style-type: none;
 }
 
-:global(.ProseMirror-focused) .fenced [data-md-skip-highlight]:has(> input) {
-  justify-content: flex-start;
-  gap: 0;
+.fenceToken {
+  display: none;
 }
-
-:global(.ProseMirror-focused) .fenced [data-md-skip-highlight]:has(> input)::before,
-:global(.ProseMirror-focused) .fenced pre::after {
-  content: "```";
+.info,
+.fenceToken {
   color: var(--fg-muted);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  pointer-events: none;
 }
-
-:global(.ProseMirror-focused) .fenced pre::after {
+:global(.ProseMirror-focused) .fenced .fenceToken {
+  display: inline;
+}
+:global(.ProseMirror-focused) .fenced pre {
   display: block;
-  line-height: 1.5;
-  margin-bottom: -8px;
 }
 
 .hidden,

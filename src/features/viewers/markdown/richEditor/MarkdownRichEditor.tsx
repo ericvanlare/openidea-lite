@@ -202,9 +202,7 @@ export function MarkdownRichEditor({ path, filePath, tabId, draftView }: Markdow
       extensions,
       content: initial.doc,
       enablePasteRules: !reveal,
-      enableInputRules: reveal
-        ? ["bulletList", "orderedList", "taskItem", "codeBlock", "blockquote", "horizontalRule"]
-        : true,
+      enableInputRules: reveal ? ["bulletList", "orderedList", "taskItem", "blockquote", "horizontalRule"] : true,
       editable: !readOnly,
       editorProps: {
         attributes: {

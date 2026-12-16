@@ -4,9 +4,10 @@ import { Extension, type Command, type JSONContent } from "@tiptap/react";
 import { Plugin, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import styles from "./revealSyntax.module.css";
-import { serializeBlock, serializeInline, taskSources } from "./markdownCodec";
+import { serializeBlock, serializeInline, listSources, codeSources } from "./markdownCodec";
 import { isAllowedMarkdownLinkUri } from "./schema";
-import { taskEditing, taskMarker, taskPrefix } from "./editableTasks";
+import { decorateFence, fenceEditing, fenceParts, toggleFence } from "./editableFences";
+import { listEditing, itemMarker, taskPrefix } from "./editableLists";
 
 /** Store the editable source in prose. TipTap still owns block structure and rich atom views. */
 export function editableDoc(doc: JSONContent, blocks: string[]) {
@@ -33,14 +34,20 @@ export function editableDoc(doc: JSONContent, blocks: string[]) {
         return;
       }
       node.content = sourceLines(raw ?? serializeBlock(node));
-    } else if (node.type !== "codeBlock") {
+    } else if (node.type === "codeBlock") {
+      const text = raw ?? codeSources.get(node);
+      if (text && fenceParts(text)) {
+        node.content = [{ type: "text", text }];
+        node.attrs = { ...node.attrs, sourceFence: true };
+      }
+    } else {
       const first = node.content?.[0];
-      const task = taskSources.get(node);
-      node.content?.forEach((child, i) => visit(child, i === 0 ? task?.label : undefined));
-      if (node.type === "taskItem" && first?.type === "paragraph") {
-        const text = task?.marker ?? taskPrefix(node.attrs?.checked);
+      const entry = listSources.get(node);
+      node.content?.forEach((child, i) => visit(child, i === 0 ? entry?.label : undefined));
+      if (entry && first?.type === "paragraph") {
+        const text = entry.marker ?? taskPrefix(node.attrs?.checked);
         first.content = [{ type: "text", text }, ...(first.content ?? [])];
-        node.attrs = { ...node.attrs, sourceTask: true };
+        node.attrs = { ...node.attrs, sourceItem: true };
       }
     }
   }
@@ -81,13 +88,18 @@ export const editableMarkdown = Extension.create({
   name: "editableMarkdown",
   addGlobalAttributes() {
     return [
+      { types: ["codeBlock"], attributes: { sourceFence: { default: false, rendered: false } } },
       { types: ["paragraph", "heading"], attributes: { markdownSource: { default: true, rendered: false } } },
-      { types: ["taskItem"], attributes: { sourceTask: { default: false, rendered: false, keepOnSplit: false } } },
-      { types: ["taskList"], attributes: { loose: { default: false, rendered: false } } },
+      {
+        types: ["taskItem", "listItem"],
+        attributes: { sourceItem: { default: false, rendered: false, keepOnSplit: false } },
+      },
+      { types: ["taskList", "orderedList", "bulletList"], attributes: { loose: { default: false, rendered: false } } },
     ];
   },
   addCommands() {
     return {
+      toggleCodeBlock: (attrs) => toggleFence(attrs),
       toggleBold: () => toggleSyntax("bold", "strong", "**"),
       toggleItalic: () => toggleSyntax("italic", "em", "*"),
       toggleCode: () => toggleSyntax("code", "code", "`"),
@@ -108,7 +120,8 @@ export const editableMarkdown = Extension.create({
   },
   addProseMirrorPlugins() {
     return [
-      taskEditing(this.editor),
+      listEditing(this.editor),
+      fenceEditing(this.editor),
       new Plugin<DecorationSet>({
         state: {
           init(_, state) {
@@ -242,15 +255,36 @@ export function copyInline(node: ProseMirrorNode, from: number, to: number) {
 function decorations(doc: ProseMirrorNode, from = 0, to = doc.content.size) {
   const result: Decoration[] = [];
   doc.nodesBetween(from, to, (node, pos, parent, index) => {
-    if (node.attrs.sourceTask && !taskMarker(node.firstChild))
-      result.push(Decoration.node(pos, pos + node.nodeSize, { class: styles.unmarked }));
+    if (node.attrs.sourceItem) {
+      const marker = itemMarker(node);
+      if (!marker) result.push(Decoration.node(pos, pos + node.nodeSize, { class: styles.unmarked }));
+      else if (node.type.name === "listItem") {
+        const number = parseInt(marker, 10);
+        result.push(
+          Decoration.node(
+            pos,
+            pos + node.nodeSize,
+            Number.isNaN(number) ? { class: styles.bullet } : { class: styles.numbered, value: String(number) },
+          ),
+        );
+      }
+    }
     if (!node.isTextblock) return;
     const base = pos + 1;
-    const task = parent?.attrs.sourceTask && !index && taskMarker(node);
-    if (task) {
-      result.push(Decoration.inline(base, base + task.length, { class: styles.hidden, "data-md-token": "task" }));
-      if (parent?.attrs.checked && node.content.size > task.length)
-        result.push(Decoration.inline(base + task.length, base + node.content.size, { class: styles.done }));
+    if (node.attrs.sourceFence) {
+      decorateFence(node.textContent, base, result);
+      return false;
+    }
+    const marker = parent?.attrs.sourceItem && !index && itemMarker(parent);
+    if (marker) {
+      result.push(
+        Decoration.inline(base, base + marker.length, {
+          class: styles.hidden,
+          "data-md-token": parent?.type.name === "taskItem" ? "task" : "list",
+        }),
+      );
+      if (parent?.attrs.checked && node.content.size > marker.length)
+        result.push(Decoration.inline(base + marker.length, base + node.content.size, { class: styles.done }));
     }
     for (const span of syntaxSpans(node).spans) {
       const attrs = { class: styles.hidden, "data-md-token": span.tag };
