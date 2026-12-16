@@ -2,7 +2,7 @@ import { copyInline, editableDoc, syntaxSpans } from "./editableMarkdown";
 import { itemMarker } from "./editableLists";
 import type { JSONContent } from "@tiptap/react";
 import { Slice, type Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Selection, TextSelection, type EditorState } from "@tiptap/pm/state";
+import { Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import {
   draftSpacing,
@@ -18,6 +18,7 @@ export function sourceSnapshot(text: string, draft = false, reveal = false) {
   const doc = markdownToTipTapDoc(text, blocks);
   if (reveal) editableDoc(doc, blocks);
   const spacing = draftSpacing(text, blocks, doc);
+  let quoteSpacing: typeof spacing;
   const originals = new WeakMap<ProseMirrorNode, string>();
   let baseline: ProseMirrorNode | undefined;
   return {
@@ -30,21 +31,37 @@ export function sourceSnapshot(text: string, draft = false, reveal = false) {
         if (raw !== undefined) originals.set(node, raw);
       });
     },
-    serialize(root: ProseMirrorNode, trailing: boolean) {
-      if (baseline?.eq(root)) return text;
+    serialize(root: ProseMirrorNode, trailing: boolean, edit?: { node: ProseMirrorNode; raw: string }) {
+      if (!edit && baseline?.eq(root)) return text;
       return tipTapDocToMarkdown(
         root.toJSON(),
         trailing,
         (i, block) => {
           const node = root.child(i);
+          if (edit?.node === node) return edit.raw;
           const raw = originals.get(node) ?? (baseline?.maybeChild(i)?.eq(node) ? blocks[i] : undefined);
           if (raw !== undefined || draft) return raw;
           const rendered = serializeBlock(block, blocks[i]);
           originals.set(node, rendered);
           return rendered;
         },
-        spacing,
+        quoteSpacing?.types.length === root.childCount ? quoteSpacing : spacing,
       );
+    },
+    replaceQuote(tr: Transaction, pos: number, end: number, raw: string, markdown: string) {
+      if (!raw) return tr.delete(pos, end);
+      const parts: string[] = [];
+      const parsed = markdownToTipTapDoc(raw, parts);
+      editableDoc(parsed, parts);
+      const fragment = tr.doc.type.schema.nodeFromJSON(parsed).content;
+      fragment.forEach((node, _, i) => {
+        if (parts[i] !== undefined) originals.set(node, parts[i]);
+      });
+      tr.replaceWith(pos, end, fragment);
+      // Removing one marker can split a list in two without introducing a blank line.
+      const lines: string[] = [];
+      tr.doc.forEach((node) => lines.push(originals.get(node) ?? serializeBlock(node.toJSON())));
+      quoteSpacing = draftSpacing(markdown, lines, tr.doc.toJSON());
     },
     original(node: ProseMirrorNode) {
       return originals.get(node);

@@ -1,3 +1,10 @@
+/* ProseMirror's default widget whitespace turns leading spaces into NBSP on WebKit. */
+:global(.ProseMirror) textarea.quoteSource {
+  white-space: pre;
+  margin-bottom: 1em;
+  user-select: text;
+}
+
 li.bullet {
   list-style-type: disc;
 }

@@ -14,7 +14,9 @@ Enter continues the current list marker. A new numbered item increments the prev
 
 Move into an underlined heading to edit its `===` or `---` line. Enter continues a prose quote with the same prefix. Press Enter again on an empty quoted line to leave the quote.
 
-Use Editor Only to edit quote markers around rich blocks such as lists and tables, table separators, horizontal rules and the literal markup around images and equations.
+For quotes containing lists or tables, click the left border or press Left at the start of a list item or the first cell of a row. Edit the whole quote as Markdown, including the `>` prefixes and table separators. Move out of the quote or press Cmd+Enter (Ctrl+Enter on other platforms) to render it again. Escape cancels the edit.
+
+Use Editor Only to edit standalone table separators, horizontal rules and the literal markup around images and equations.
 
 Copy and Cut put Markdown on the clipboard. Select All copies the current source, including its original spacing. Partial selections use balanced Markdown and may normalize equivalent delimiters.
 

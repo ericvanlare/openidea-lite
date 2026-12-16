@@ -31,6 +31,8 @@ export function editableDoc(doc: JSONContent, blocks: string[]) {
         node.content = sourceLines(raw);
         return;
       }
+      // Different Markdown spellings can render identically. Keep them distinct for undo.
+      node.attrs = { ...node.attrs, quoteSource: raw };
     }
     if (node.type === "paragraph" || node.type === "heading") {
       const children = node.content ?? [];
@@ -106,6 +108,7 @@ export const editableMarkdown = Extension.create({
   name: "editableMarkdown",
   addGlobalAttributes() {
     return [
+      { types: ["blockquote"], attributes: { quoteSource: { default: null, rendered: false, keepOnSplit: false } } },
       { types: ["codeBlock"], attributes: { sourceFence: { default: false, rendered: false } } },
       { types: ["paragraph", "heading"], attributes: { markdownSource: { default: true, rendered: false } } },
       {

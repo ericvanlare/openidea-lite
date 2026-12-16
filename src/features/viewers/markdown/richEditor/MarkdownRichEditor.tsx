@@ -42,6 +42,7 @@ import { markdownClipboard, pasteMarkdown, sourceSnapshot } from "./liveSource";
 import { minimalTextDiff } from "./markdownCodec";
 import { editableMarkdown } from "./editableMarkdown";
 import { cursorMotion } from "./cursorMotion";
+import { richQuoteEditor } from "./richQuoteEditor";
 import { revealSyntax } from "./revealSyntax";
 import { RichEditorHostContext } from "./NodeViews";
 import { RichToolbar } from "./RichToolbar";
@@ -166,6 +167,14 @@ export function MarkdownRichEditor({ path, filePath, tabId, draftView }: Markdow
 
   const syncToBackingEditorRef = useRef(syncToBackingEditor);
 
+  const quotes = useRef<ReturnType<typeof richQuoteEditor> | null>(null);
+  useLayoutEffect(() => {
+    quotes.current = richQuoteEditor(
+      () => source.current,
+      () => lastSyncedRef.current,
+      (doc, edit) => syncToBackingEditorRef.current(source.current.serialize(doc, trailingNewlineRef.current, edit)),
+    );
+  }, [reveal]);
   const pasteImageBlob = useCallback(
     async (file: File, pmView: import("@tiptap/pm/view").EditorView) => {
       if (readOnlyRef.current) return;
@@ -212,9 +221,17 @@ export function MarkdownRichEditor({ path, filePath, tabId, draftView }: Markdow
           spellcheck: "false",
         },
         decorations(state) {
-          return reveal ? revealSyntax(state) : null;
+          return reveal ? (quotes.current?.decorations(state) ?? revealSyntax(state)) : null;
         },
-        handleDOMEvents: { copy, cut: copy, ...(reveal && motion.events) },
+        handleDOMEvents: {
+          copy,
+          cut: copy,
+          ...(reveal && {
+            ...motion.events,
+            mousedown: (view, e) => motion.events.mousedown() || quotes.current?.mouse(view, e),
+            keydown: (view, e) => quotes.current?.key(view, e) || motion.events.keydown(view, e),
+          }),
+        },
         handlePaste(pmView, event) {
           if (!readOnlyRef.current && pasteMarkdown(pmView, event, reveal)) return true;
           if (readOnlyRef.current || draftView) return false;

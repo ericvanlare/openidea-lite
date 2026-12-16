@@ -409,6 +409,69 @@ test("Lite edits blockquote prefixes, continues a quoted line and exits on an em
   await expect.poll(() => readSource(page)).toBe(md + "> third\n\nAfter\n");
 });
 
+test("Lite enters the second quoted item from the left and splits it without adding a blank line", async ({
+  workbench: page,
+}) => {
+  const md = "Before\n\n> - One\n> - Two\n\nAfter\n";
+  const rich = await openLitePreview(page, md);
+  const field = rich.locator("textarea");
+  const press = (key: string) => page.keyboard.press(key);
+  const changed = md.replace("> - Two", "- Two");
+  await rich.locator("li p").last().click();
+  await press("Alt+ArrowUp");
+  await press("ArrowLeft");
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("> - One\n> - Two");
+  await press("Delete");
+  await expect.poll(() => readSource(page)).toBe(md.replace("> - Two", " - Two"));
+  await press("Delete");
+  await press("ArrowDown");
+  await expect(field).toHaveCount(0);
+  await expect(rich.locator("blockquote li")).toHaveCount(1);
+  await expect.poll(() => readSource(page)).toBe(changed);
+  await press("ControlOrMeta+z");
+  await expect.poll(() => readSource(page)).toBe(md);
+  await press("ControlOrMeta+Shift+z");
+  await expect.poll(() => readSource(page)).toBe(changed);
+});
+
+test("Lite edits a quoted table from the border or first cell and keeps the rendered controls", async ({
+  workbench: page,
+}) => {
+  const quote = "> - [ ] Task\n>\n> | Item | Qty |\n> | :--- | ---: |\n> | Apples | 3 |";
+  const md = quote + "\n\nAfter\n";
+  const rich = await openLitePreview(page, md);
+  const field = rich.locator("textarea");
+  const press = (key: string) => page.keyboard.press(key);
+  const cell = rich.locator("td").first();
+  await cell.click();
+  await press("ControlOrMeta+ArrowLeft");
+  await press("ArrowLeft");
+  await expect(field).toHaveValue(quote);
+  await press("Delete");
+  await expect.poll(() => readSource(page)).toBe(md.replace("> | Apples", " | Apples"));
+  await press("Escape");
+  await expect.poll(() => readSource(page)).toBe(md);
+  await rich
+    .locator("blockquote")
+    .last()
+    .click({ position: { x: 1, y: 10 } });
+  await expect(field).toBeFocused();
+  const padded = quote.replace("Item", "Item  ");
+  await field.fill(padded);
+  await rich.locator("p").last().click();
+  await expect(cell).toHaveText("Apples");
+  await expect.poll(() => readSource(page)).toBe(md.replace(quote, padded));
+  await press("!");
+  await expect.poll(() => readSource(page)).toBe(md.replace(quote, padded).replace("After", "After!"));
+  await press("ControlOrMeta+z");
+  await expect.poll(() => readSource(page)).toBe(md.replace(quote, padded));
+  await press("ControlOrMeta+z");
+  await expect.poll(() => readSource(page)).toBe(md);
+  await rich.getByRole("checkbox").click();
+  await expect.poll(() => readSource(page)).toBe(md.replace("[ ]", "[x]"));
+});
+
 test("Lite traverses both fence lines, edits the info string and keeps the literal code on undo", async ({
   workbench: page,
 }) => {
