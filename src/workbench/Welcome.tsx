@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { productName } from "@/platform/brand";
+import { useTx } from "@/platform/i18n";
 import { executeAction } from "@/platform/actions";
 import { shortcutLabel } from "@/platform/keymap";
 import { useProject } from "@/platform/project";
@@ -17,9 +19,7 @@ function WelcomeFallback() {
   return (
     <div className={styles.fallback}>
       <div className={styles.brand}>
-        <span className={styles.name}>
-          <T>OpenIDEA</T>
-        </span>
+        <span className={styles.name}>{productName}</span>
         {version && <span className={styles.version}>{version}</span>}
       </div>
       <div className={styles.actions}>
@@ -52,10 +52,11 @@ function WelcomeFallback() {
 
 /** Shown while no project is open; a feature can replace the content via `provideWelcomeView`. */
 export function Welcome() {
+  const tx = useTx();
   const Provided = useWorkbenchSlots((s) => s.welcome);
   return (
     <div className={styles.root}>
-      <TitleBar minimal title="Welcome to OpenIDEA" />
+      <TitleBar minimal title={tx("Welcome to OpenIDEA")} />
       <WindowGroupTabs />
       <main className={styles.main}>
         {Provided ? (

@@ -21,6 +21,16 @@ import en from "./locales/en.json";
 
 afterEach(() => _resetI18nForTests());
 
+it.each(SUPPORTED_LOCALES)("brands %s labels without changing credits or interpolated text", async (locale) => {
+  await setLocale(locale);
+  expect(t("app.title.default")).toBe("OpenIDEA Lite");
+  expect(t("menu.app.quit", { os: "macos" })).toContain("OpenIDEA Lite");
+  expect(t("app.about.copyright")).not.toContain("OpenIDEA Lite");
+  expect(t("app.update.available", { version: "OpenIDEA" })).toContain("OpenIDEA Lite OpenIDEA");
+  expect(tx("Welcome to OpenIDEA")).toContain("OpenIDEA Lite");
+  expect(tx("OpenIDEA")).toBe("OpenIDEA");
+});
+
 describe("formatMessage", () => {
   it("substitutes parameters and leaves unknown ones", () => {
     expect(formatMessage("Open {name}", { name: "openidea" })).toBe("Open openidea");

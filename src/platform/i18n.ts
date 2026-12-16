@@ -26,7 +26,8 @@
  */
 import { createContext, useCallback, useContext, useMemo } from "react";
 import { create } from "zustand";
-import en from "./locales/en.json";
+import { brandCatalog, brandTexts } from "./brand";
+import english from "./locales/en.json";
 
 export type Catalog = Record<string, string>;
 export type MessageParams = Record<string, string | number | boolean | null | undefined>;
@@ -56,10 +57,13 @@ export const SUPPORTED_LOCALES = Object.keys(LOCALES) as Locale[];
 const loaders = import.meta.glob<Catalog>(["./locales/*.json", "!./locales/en.json"], { import: "default" });
 const textLoaders = import.meta.glob<Catalog>("./locales/text/*.json", { import: "default" });
 
+const en = brandCatalog(english);
+const enTexts = brandTexts({});
+
 /** Bundled + loaded catalogs and feature-registered messages, per locale. */
-const catalogs = new Map<string, Catalog>([[DEFAULT_LOCALE, en as Catalog]]);
+const catalogs = new Map<string, Catalog>([[DEFAULT_LOCALE, en]]);
 const extra = new Map<string, Catalog>();
-const textCatalogs = new Map<string, Catalog>([[DEFAULT_LOCALE, {}]]);
+const textCatalogs = new Map<string, Catalog>([[DEFAULT_LOCALE, enTexts]]);
 
 interface I18nState {
   locale: string;
@@ -69,7 +73,7 @@ interface I18nState {
   texts: Catalog;
 }
 
-export const useI18n = create<I18nState>(() => ({ locale: DEFAULT_LOCALE, messages: en as Catalog, texts: {} }));
+export const useI18n = create<I18nState>(() => ({ locale: DEFAULT_LOCALE, messages: en, texts: enTexts }));
 
 /** Maps settings values / BCP 47 tags to a supported locale (`zh-CN` → `zh`, `zh-Hant-HK` → `zh-TW`, `ko-KR` → `ko`, `system` → browser). */
 export function resolveLocale(input: string | null | undefined): Locale {
@@ -97,7 +101,7 @@ async function loadCatalog(locale: string): Promise<Catalog> {
   const cached = catalogs.get(locale);
   if (cached) return cached;
   const load = loaders[`./locales/${locale}.json`];
-  const catalog = load ? await load() : {};
+  const catalog = load ? brandCatalog(await load()) : {};
   catalogs.set(locale, catalog);
   return catalog;
 }
@@ -106,7 +110,7 @@ async function loadTexts(locale: string): Promise<Catalog> {
   const cached = textCatalogs.get(locale);
   if (cached) return cached;
   const load = textLoaders[`./locales/text/${locale}.json`];
-  const catalog = load ? await load() : {};
+  const catalog = load ? brandTexts(await load()) : enTexts;
   textCatalogs.set(locale, catalog);
   return catalog;
 }
@@ -537,5 +541,5 @@ export function _resetI18nForTests() {
   extra.clear();
   fallbackCache = null;
   switchToken++;
-  useI18n.setState({ locale: DEFAULT_LOCALE, messages: en as Catalog, texts: {} });
+  useI18n.setState({ locale: DEFAULT_LOCALE, messages: en, texts: enTexts });
 }

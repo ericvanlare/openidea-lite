@@ -1,6 +1,7 @@
 import { ContributedToolbar } from "./ContributedToolbar";
 import { useMemo, useRef, useState } from "react";
 import clsx from "clsx";
+import { productName } from "@/platform/brand";
 import { useActions } from "@/platform/actions";
 import { isWebMode } from "@/platform/webBridge";
 import { shortcutLabel, useKeymap } from "@/platform/keymap";
@@ -89,7 +90,7 @@ export function ProjectButton() {
     list.push({ kind: "separator" }, { kind: "action", action: "file.closeProject" });
     return list;
   }, [actions]);
-  const label = name ?? "OpenIDEA";
+  const label = name ?? productName;
   return (
     <>
       <BarButton

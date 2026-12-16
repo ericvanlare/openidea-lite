@@ -65,8 +65,9 @@ fn build(app: &AppHandle) -> tauri::Result<()> {
         .try_state::<crate::state::AppState>()
         .map(|state| state.host.global_settings.effective().appearance.locale.clone())
         .unwrap_or_default();
-    let open = MenuItem::with_id(app, "tray-open", tray_label(&locale, "tray.open"), true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "tray-quit", tray_label(&locale, "tray.quit"), true, None::<&str>)?;
+    let label = |key| tray_label(&locale, key).replace("OpenIDEA", crate::PRODUCT_NAME);
+    let open = MenuItem::with_id(app, "tray-open", label("tray.open"), true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "tray-quit", label("tray.quit"), true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &quit])?;
     let mut builder =
         TrayIconBuilder::with_id(TRAY_ID).menu(&menu).on_menu_event(|app, event| match event.id().as_ref() {

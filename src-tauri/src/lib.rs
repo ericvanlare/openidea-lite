@@ -66,6 +66,8 @@ use windows::WindowsState;
 
 pub use commands::declarations;
 
+const PRODUCT_NAME: &str = "OpenIDEA Lite";
+
 /// Builds the tauri-specta builder holding every command and exported type.
 /// Also used by `export_bindings` (tests) to regenerate `src/bindings.ts`.
 pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
@@ -242,7 +244,7 @@ pub fn run() {
                 let handle = app.handle().clone();
                 app.dialog()
                     .message(error)
-                    .title("OpenIDEA")
+                    .title(PRODUCT_NAME)
                     .kind(tauri_plugin_dialog::MessageDialogKind::Error)
                     .show(move |_| handle.exit(1));
                 return Ok(());
@@ -380,7 +382,7 @@ pub fn run() {
         _ => {}
     })
     .build(context)
-    .expect("error while running OpenIDEA")
+    .expect("error while running OpenIDEA Lite")
     .run(move |app, event| {
         match &event {
             tauri::RunEvent::ExitRequested { code: None, api, .. }

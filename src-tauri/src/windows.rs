@@ -1063,7 +1063,7 @@ pub fn report_cli_error(app: &AppHandle, error: IdeError) {
     tracing::warn!("external open failed: {}", error.message);
     app.dialog()
         .message(error.message)
-        .title("OpenIDEA")
+        .title(crate::PRODUCT_NAME)
         .kind(tauri_plugin_dialog::MessageDialogKind::Error)
         .show(|_| {});
 }
@@ -2905,7 +2905,7 @@ fn project_popup(
         tauri::WebviewUrl::App(format!("tool-window.html#{mode}-{serial}").into()),
     )
     .window_features(features)
-    .title("OpenIDEA")
+    .title(crate::PRODUCT_NAME)
     .min_inner_size(200.0, 120.0)
     .on_document_title_changed(|w, title| {
         let _ = w.set_title(&title);

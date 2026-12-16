@@ -14,7 +14,7 @@
       {
         "label": "main",
         "create": false,
-        "title": "OpenIDEA",
+        "title": "OpenIDEA Lite",
         "width": 1440,
         "height": 900,
         "minWidth": 400,
@@ -38,7 +38,7 @@
     "copyright": "Copyright © 2026 OpenIDEA contributors",
     "license": "Apache-2.0",
     "shortDescription": "An open-source IDE inspired by IntelliJ IDEA",
-    "longDescription": "OpenIDEA is an open-source IDE inspired by IntelliJ IDEA. Not affiliated with JetBrains.",
+    "longDescription": "OpenIDEA Lite is a lightweight fork of OpenIDEA. Not affiliated with JetBrains.",
     "macOS": {
       "entitlements": "./Entitlements.plist",
       "minimumSystemVersion": "11.0"

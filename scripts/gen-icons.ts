@@ -62,10 +62,11 @@ function writeBrandAssets() {
     ["dark", "-dark", "#FFFFFF", "#A3A7B0"],
   ] as const) {
     const wordmark = svg(
-      435,
+      560,
       128,
-      "0 0 435 128",
+      "0 0 560 128",
       `${mark(19, 90)}\n<g fill="${fill}" color="${secondary}">${letters}</g>`,
+      "OpenIDEA Lite",
     );
     writeFileSync(join(source, `openidea-wordmark${suffix}.svg`), wordmark);
     writeFileSync(join(root, `docs/logo/${theme}.svg`), wordmark);
