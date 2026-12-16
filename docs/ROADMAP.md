@@ -1,10 +1,9 @@
 # OpenIDEA Lite roadmap
 
-[LITE-003 · Reveal Markdown syntax at the cursor](tickets/LITE-003-markdown-syntax.md) was verified in the installed macOS build on the Live Preview branch. It awaits integration into `lite`.
-
 Track Lite work here, with one file per ticket in [tickets/](tickets/). Keep the status and next step in this table. When a ticket ships, link the fix and its verification from the ticket.
 
-| Ticket                                                                                      | Status | Next step                                                                              |
-| ------------------------------------------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------- |
-| [LITE-001 · Reduce Git work when opening tabs and Git Log](tickets/LITE-001-git-refresh.md) | Open   | Identify what requested five full status scans. Measure tab opening and ⌘9 separately. |
-| [LITE-002 · Ship Apple Silicon nightlies](tickets/LITE-002-nightlies.md)                    | Staged | After merging upstream, [verify on `lite`](../lite/RELEASES.md) with publishing off.   |
+| Ticket                                                                                 | Status    | Next step                                                                                                                                                                                                                          |
+| -------------------------------------------------------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [LITE-001 · Reduce CPU spikes in Commit and Git Log](tickets/LITE-001-git-refresh.md)  | Prototype | Compare ⌘0 and ⌘9 separately on desktop against the [prototype](https://github.com/ericvanlare/openidea-lite/tree/lite-001-git-cost).                                                                                              |
+| [LITE-002 · Ship Apple Silicon nightlies](tickets/LITE-002-nightlies.md)               | Staged    | [Verify the build on `lite`](../lite/RELEASES.md#verification-first) with publishing off.                                                                                                                                          |
+| [LITE-003 · Reveal Markdown syntax at the cursor](tickets/LITE-003-markdown-syntax.md) | Landed    | [Integrated on `lite`](https://github.com/ericvanlare/openidea-lite/commit/7b5895634bccb0b2c98c3eb4b29408316741245b). [Desktop verification](tickets/LITE-003-markdown-syntax.md#verification) covers the original implementation. |
