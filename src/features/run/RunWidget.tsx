@@ -9,6 +9,7 @@ import { runExecutors, useRunExecutors, useDebugRunSessions } from "@/workbench/
 import { configIcon } from "./configs";
 import { cmakeConfigName, cmakeDebugUnavailable } from "./cmake";
 import { AndroidVariantChooser } from "./AndroidVariantChooser";
+import { currentFlutterDevice, useFlutterDevices } from "@/workbench/flutterDevices";
 import { CMakeProfileChooser } from "./CMakeProfileChooser";
 import { FlutterDeviceChooser } from "./FlutterDeviceChooser";
 import { IosSimulatorChooser } from "./IosSimulatorChooser";
@@ -37,18 +38,31 @@ export function RunWidget() {
   const debugOnly = !!selected && isDebugOnly(selected);
   const running = sessions.filter((s) => isLive(s));
   const debug = useDebugRunSessions((s) => s.sessions);
+  const debugServices = useDebugRunSessions((s) => s.serviceSessions);
   const compoundRunning = compoundTargets(selected, running, debug);
-  const target = selectedTarget(selectedId, running, debug);
+  // A Flutter configuration's target is its instance on the toolbar's device.
+  useFlutterDevices((s) => (selected?.kind === "flutter" ? currentFlutterDevice(s)?.id : null));
+  const target = selectedTarget(selectedId, running, debug, selected);
   const { active, debugging, showLoading, launch } = useLaunchFeedback(selectedId, target, compoundRunning);
   // A build (Build Project, or a CMake build configuration) runs in the Build window: Stop
   // reaches it too, as in CLion.
   const building = useContextKeys((s) => !!s["build.running"]);
-  const count = running.length + debug.length + (building ? 1 : 0);
+  // A debugger attached to the process Run started (Tomcat, Maven/Gradle launches) is the same
+  // process: count it once, not once as a run session and once as a debug session.
+  const attached = new Set(
+    debugServices
+      .filter((d) => d.status !== "terminated" && d.processId !== null)
+      .map((d) => `${d.config.id}\u0000${d.processId}`),
+  );
+  const runCount = running.filter((s) => s.runId === null || !attached.has(`${s.config.id}\u0000${s.runId}`)).length;
+  const count = runCount + debug.length + (building ? 1 : 0);
   const stopping = running.some((s) => s.status === "stopping") || debug.some((s) => s.status === "stopping");
   const stop = () => void executeAction("run.stop", "widget");
   const targetStopping =
-    running.some((s) => s.status === "stopping" && s.config.id === selectedId) ||
-    debug.some((s) => s.status === "stopping" && s.configId === selectedId);
+    selected?.kind === "flutter"
+      ? target?.status === "stopping"
+      : running.some((s) => s.status === "stopping" && s.config.id === selectedId) ||
+        debug.some((s) => s.status === "stopping" && s.configId === selectedId);
   const stopName = compoundRunning.length
     ? selected?.name
     : (target?.name ?? running[0]?.config.name ?? debug[0]?.name ?? (building ? tx("Build") : undefined));

@@ -70,6 +70,8 @@ const EMPTY_BRANCHES: Branch[] = [];
 const EMPTY_TAGS: string[] = [];
 
 const GROUP_KEY = "openidea.vcs.branchesPane.groupByRepository";
+const DIR_GROUP_KEY = "openidea.vcs.branchesPane.groupByDirectory";
+const COLLAPSED_KEY_PREFIX = "openidea.vcs.branchesPane.collapsed:";
 
 /** A merged ref acts in each repository that has it, with that repository's own branch. */
 function expand(n: BranchTreeNode, scopedRepo?: string): BranchTarget[] {
@@ -82,6 +84,36 @@ function loadGrouped(): boolean {
     return localStorage.getItem(GROUP_KEY) === "true";
   } catch {
     return false;
+  }
+}
+
+function loadGroupByDirectory(): boolean {
+  try {
+    return localStorage.getItem(DIR_GROUP_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+function collapsedStorageKey(root: string | null): string {
+  return `${COLLAPSED_KEY_PREFIX}${root ?? ""}`;
+}
+
+function loadCollapsedKeys(root: string | null): Set<string> {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(collapsedStorageKey(root)) ?? "null");
+    return Array.isArray(raw) ? new Set(raw.filter((k): k is string => typeof k === "string")) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveCollapsedKeys(root: string | null, keys: ReadonlySet<string>) {
+  try {
+    if (keys.size) localStorage.setItem(collapsedStorageKey(root), JSON.stringify([...keys]));
+    else localStorage.removeItem(collapsedStorageKey(root));
+  } catch {
+    // Collapse state is a view preference.
   }
 }
 
@@ -137,6 +169,16 @@ export function BranchesPanel() {
     setGrouped(!grouped);
     try {
       localStorage.setItem(GROUP_KEY, String(!grouped));
+    } catch {
+      // The grouping is a view preference.
+    }
+  };
+  const [groupByDirectory, setGroupByDirectory] = useState(loadGroupByDirectory);
+  const toggleGroupByDirectory = () => {
+    const next = !groupByDirectory;
+    setGroupByDirectory(next);
+    try {
+      localStorage.setItem(DIR_GROUP_KEY, String(next));
     } catch {
       // The grouping is a view preference.
     }
@@ -243,6 +285,7 @@ export function BranchesPanel() {
     return {
       repositories: lines || allUnavailable || (!repositories.length && availableRepositories.length) ? [] : list,
       grouped,
+      groupByDirectory,
       current: currentRepository,
     };
   }, [
@@ -260,6 +303,7 @@ export function BranchesPanel() {
     listedRepo,
     branchesLoaded,
     grouped,
+    groupByDirectory,
   ]);
   const gitTree = useLogTree(treeInput);
   const allRoots = useMemo(
@@ -272,7 +316,6 @@ export function BranchesPanel() {
   const allMatches = useMemo(() => (query.trim() ? new Set(branchGroupKeys(roots)) : undefined), [roots, query]);
   const [searchKeys, setSearchKeys] = useState<ReadonlySet<string>>();
   const searchExpanded = allMatches && (searchKeys ?? allMatches);
-  const setExpanded = (keys: ReadonlySet<string>) => (allMatches ? setSearchKeys(keys) : setExpandedKeys(keys));
   const search = (next: string) => {
     setQuery(next);
     setSearchKeys(undefined);
@@ -289,15 +332,6 @@ export function BranchesPanel() {
     ],
     [allRoots, roots, current],
   );
-  // Expand All / Collapse All own the expansion; the tree's own identity (repository, grouping,
-  // reload) puts back the default set, as the `key` prop used to do on its own.
-  const treeId = JSON.stringify([root, branchesLoaded, grouped, repositories]);
-  const [shownTree, setShownTree] = useState(treeId);
-  const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(() => new Set(defaultExpanded));
-  if (shownTree !== treeId) {
-    setShownTree(treeId);
-    setExpandedKeys(new Set(defaultExpanded));
-  }
   const expandable = useMemo(() => {
     const keys: string[] = [];
     const parents = new Map<string, string>();
@@ -313,6 +347,32 @@ export function BranchesPanel() {
     walk(roots);
     return { keys, parents };
   }, [roots]);
+  // Expand All / Collapse All and row toggles persist which groups the user collapsed, so
+  // reopening the Git tool window or refreshing refs keeps those groups collapsed (#10138).
+  const initialExpanded = () => {
+    const collapsed = loadCollapsedKeys(root);
+    return new Set(defaultExpanded.filter((k) => !collapsed.has(k)));
+  };
+  const treeId = JSON.stringify([root, branchesLoaded, grouped, groupByDirectory, repositories]);
+  const [shownTree, setShownTree] = useState(treeId);
+  const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(initialExpanded);
+  if (shownTree !== treeId) {
+    setShownTree(treeId);
+    setExpandedKeys(initialExpanded());
+  }
+  const setExpanded = (keys: ReadonlySet<string>) => {
+    if (allMatches) {
+      setSearchKeys(keys);
+      return;
+    }
+    setExpandedKeys(keys);
+    const collapsed = loadCollapsedKeys(root);
+    for (const k of expandable.keys) {
+      if (keys.has(k)) collapsed.delete(k);
+      else collapsed.add(k);
+    }
+    saveCollapsedKeys(root, collapsed);
+  };
   // Refs in tree order, for Copy: full refs, so the folder path comes along
   // (`feat/x`, `origin/main`).
   const refs = useMemo(() => {
@@ -509,6 +569,15 @@ export function BranchesPanel() {
             onClick={toggleGrouped}
           />
         )}
+        {!lines && (
+          <IconButton
+            icon="folder"
+            title="Group by Directory"
+            size="small"
+            pressed={groupByDirectory}
+            onClick={toggleGroupByDirectory}
+          />
+        )}
         <IconButton
           icon="refresh"
           title="Refresh"
@@ -535,7 +604,7 @@ export function BranchesPanel() {
           />
         </div>
         <Tree<BranchTreeNode>
-          key={JSON.stringify([root, branchesLoaded, grouped, repositories])}
+          key={treeId}
           roots={roots}
           getKey={(n) => n.key}
           getLabel={(n) => (n.kind === "head" || n.kind === "group" ? tx(n.label) : n.label)}
@@ -583,6 +652,7 @@ export function BranchesPanel() {
             const activated = selected.has(n.key) ? selected : new Set([n.key]);
             filterTo(refs.filter((r) => activated.has(r.key)));
           }}
+          showPhoneMenu={(n) => !!n.branch || n.kind === "tag"}
           onContextMenu={(n, _sel, e) => {
             if (readOnly) {
               if (!n?.ref) return;

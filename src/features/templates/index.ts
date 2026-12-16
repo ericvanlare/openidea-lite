@@ -23,7 +23,7 @@ import { ChooserHost } from "./popup/Chooser";
 import { NewFileDialogHost, openNewFileDialog } from "./files/NewFileDialog";
 import { SaveFileTemplateDialogHost, openSaveFileTemplateDialog } from "./files/SaveFileTemplateDialog";
 import { defaultDirectory } from "./files/create";
-import { fileTemplates, useFileTemplates, watchTemplateProject } from "./files/store";
+import { availableFileTemplates, fileTemplates, useFileTemplates, watchTemplateProject } from "./files/store";
 import type { FileTemplate } from "./files/model";
 import { templateIcon } from "./files/icon";
 import { syncTemplatesFromStorage } from "./sync";
@@ -74,7 +74,7 @@ const isTemplate = (t: unknown): t is FileTemplate =>
 
 function templateForExtension(extension: string | undefined, kindId: string | undefined): string | undefined {
   if (!extension) return undefined;
-  const matching = fileTemplates().filter((t) => t.enabled !== false && t.extension === extension);
+  const matching = availableFileTemplates(fileTemplates()).filter((t) => t.extension === extension);
   return (matching.find((t) => t.kinds.some((k) => k.id === kindId)) ?? matching[0])?.id;
 }
 
@@ -103,6 +103,7 @@ function newFileAction(t: FileTemplate): Action {
 // Generic templates (including JavaScript and TypeScript) and user or plugin templates
 // have no project type restriction.
 const templateProjectTypes: Partial<Record<string, readonly ProjectType[]>> = {
+  vue: ["vite", "node"],
   svelte: ["vite", "node"],
   rust: ["cargo"],
   python: ["python"],
@@ -110,6 +111,8 @@ const templateProjectTypes: Partial<Record<string, readonly ProjectType[]>> = {
   go: ["go"],
   "go-mod": ["go"],
   zig: ["zig"],
+  "cpp-source": ["cmake", "make", "unreal"],
+  "cpp-header": ["cmake", "make", "unreal"],
   php: ["php"],
   "php-class": ["php"],
   java: ["maven", "gradle", "android"],
@@ -127,9 +130,9 @@ function registerNewMenuGroups(): () => void {
       items: (_menu, ctx) => {
         const directory = ctx.paths[0];
         const tomcat = directory !== undefined && hasRunConfiguration("tomcat", directory);
-        return fileTemplates()
+        return availableFileTemplates(fileTemplates())
           .filter((t) => {
-            if (t.enabled === false || t.id === "file") return false;
+            if (t.id === "file") return false;
             if (t.id === "tomcat-context") return tomcat;
             const types = templateProjectTypes[t.id];
             return !types || !ctx.projectType || types.includes(ctx.projectType);
@@ -159,7 +162,7 @@ function registerFileTemplateActions(): () => void {
   let dispose = () => {};
   const sync = (templates: FileTemplate[]) => {
     dispose();
-    dispose = registerActions(templates.filter((t) => t.enabled !== false).map(newFileAction));
+    dispose = registerActions(availableFileTemplates(templates).map(newFileAction));
   };
   sync(useFileTemplates.getState().templates);
   const unsub = useFileTemplates.subscribe((s, prev) => {

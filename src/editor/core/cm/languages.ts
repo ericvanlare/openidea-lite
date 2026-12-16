@@ -27,6 +27,7 @@ import type { BracketSyntax } from "./rainbowBrackets";
 import { _languageMode, editorsFor } from "@/editor/api";
 import { wildcardMatch } from "@/platform/fileTypes";
 import { JS_TAGS } from "./jsTags";
+import { rustMacro, rustSelf } from "./highlight";
 import { docCommentTags } from "./docCommentTags";
 import type { FencedCodeMode } from "./markdown";
 import { sqlEditorLanguage } from "../../sqlEditorLanguage";
@@ -249,10 +250,10 @@ const OWN_MODES = [
       load: () => import("./templateLanguages").then((m) => m.javascriptWithTemplates(config, templateLanguage)),
     }),
   ),
-  // JPQL / SQL in `@Query`, SpEL and property placeholders in Spring annotation strings.
+  // JPQL / SQL in `@Query`, SpEL and property placeholders in Spring annotation strings; `// language=` comments.
   LanguageDescription.of({
     name: "Java",
-    load: () => import("./javaInjections").then((m) => m.javaWithInjections()),
+    load: () => import("./javaInjections").then((m) => m.javaWithInjections(templateLanguage)),
   }),
   // Only for template literals: `.graphql` files keep the backend's tree-sitter highlighting.
   LanguageDescription.of({
@@ -270,6 +271,12 @@ const OWN_MODES = [
     alias: ["erb", "rhtml"],
     extensions: ["erb", "rhtml"],
     load: () => import("./erb").then((m) => m.erb()),
+  }),
+  LanguageDescription.of({
+    name: "T4",
+    alias: ["t4", "tt"],
+    extensions: ["tt", "ttinclude"],
+    load: () => import("./t4").then((m) => m.t4()),
   }),
   LanguageDescription.of({
     name: "Blade",
@@ -320,6 +327,11 @@ const OWN_MODES = [
     name: "Astro",
     extensions: ["astro"],
     load: () => import("./astro").then((m) => m.astro()),
+  }),
+  LanguageDescription.of({
+    name: "Svelte",
+    extensions: ["svelte"],
+    load: () => import("./svelte").then((m) => m.svelte()),
   }),
   // Overrides the language-data HTML mode so versioned `<script>` types highlight as JavaScript.
   LanguageDescription.of({
@@ -588,12 +600,23 @@ const EXTRA_TAGS: Record<string, Parameters<typeof styleTags>[0]> = {
   Java: JAVA_TAGS,
   // CLion colours `this` as a keyword, RustRover `self`.
   "C++": { this: t.keyword },
-  Rust: { self: t.keyword },
+  Rust: {
+    self: rustSelf,
+    "MacroInvocation/Identifier MacroInvocation/ScopedIdentifier/Identifier": rustMacro,
+    "MacroInvocation/TypeIdentifier MacroInvocation/ScopedIdentifier/TypeIdentifier": rustMacro,
+    'MacroInvocation/"!"': rustMacro,
+    // The grammar tags every `!` as a macro's; a negation is an operator.
+    'UnaryExpression/"!"': t.logicOperator,
+  },
   PHP: {
     "; ,": t.separator,
     "ClassDeclaration/Name BaseClause/Name InterfaceClause/Name": t.className,
     "MethodDeclaration/Name FunctionDefinition/Name": t.function(t.definition(t.variableName)),
     "PropertyDeclaration/VariableDeclarator/VariableName": t.definition(t.propertyName),
+    // `#[Name, …]` takes the Metadata colour, as PhpStorm; arguments keep their own.
+    'Attributes/"#[" Attributes/"]" Attribute/Name Attribute/QualifiedName/...': t.annotation,
+    // Outranks the stock namespace and `\\` tags, which would otherwise win over the inherited colour.
+    'Attribute/QualifiedName/NamespaceName/... Attribute/QualifiedName/"\\\\"': t.annotation,
   },
   Go: GO_TAGS,
   CSS: CSS_TAGS,

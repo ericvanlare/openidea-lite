@@ -6,6 +6,7 @@ use crate::server::{Running, Server};
 use crate::types::LibrarySourceOrigin;
 use crate::{ErrorKind, LspManager, Target, uri};
 use ide_core::{CancellationToken, IdeError, IdeResult, LanguageId, Location, Pos};
+use ide_language::LanguageServerConfig;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::future::Future;
@@ -18,6 +19,22 @@ const CLASSPATH: &str = "java-analyzer/projectClasspath";
 const CLASS_FILE: &str = "java-analyzer/classFile";
 const SOURCE_ORIGIN: &str = "java-analyzer/sourceOrigin";
 const ATTACH_SOURCES: &str = "java-analyzer/attachSources";
+const REPLACE_LIBRARIES: &str = "java-analyzer/replaceLibraries";
+/// Where java-analyzer's configuration carries the Project Structure libraries: it takes them
+/// through [`REPLACE_LIBRARIES`], not as settings (which it ignores). Written by
+/// `ide_sdk::apply::configure_java_analyzer_libraries`.
+const LIBRARIES_SETTING: &str = "/openidea/libraries";
+const MODULES_SETTING: &str = "/openidea/modules";
+
+fn java_libraries(cfg: &LanguageServerConfig) -> Option<&Value> {
+    cfg.settings.as_ref()?.pointer(LIBRARIES_SETTING)
+}
+
+fn library_snapshot_fits(roots: usize, libraries: &Value) -> bool {
+    const MAX_LIBRARY_BYTES: usize = 16 * 1024 * 1024;
+    serde_json::to_vec(libraries).is_ok_and(|list| list.len().saturating_mul(roots) <= MAX_LIBRARY_BYTES)
+}
+
 /// Asked on every reveal of a cached library file, Autoscroll from Source included.
 const ORIGIN_TIMEOUT: Duration = Duration::from_secs(5);
 /// Waiting for the server to start and import the project.
@@ -32,6 +49,82 @@ pub struct ServerClasspath {
 }
 
 impl LspManager {
+    pub fn java_classpath_revision(&self) -> u64 {
+        self.java_classpath_revision.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub(crate) fn refresh_java_libraries(&self, server: &Server) {
+        self.java_classpath_revision.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.sink().emit(ide_core::IdeEvent::LspRefresh {
+            server: server.id,
+            kind: ide_core::event::LspRefreshKind::JavaClasspath,
+        });
+    }
+
+    /// Takes the test classpaths (including main) of modules already imported by a running
+    /// Java server. External Libraries must never start a server or wait for an import.
+    pub async fn imported_java_libraries(
+        &self,
+        modules: Vec<PathBuf>,
+        cancel: &CancellationToken,
+    ) -> HashMap<PathBuf, Vec<PathBuf>> {
+        use futures::StreamExt;
+        if modules.is_empty() || cancel.is_cancelled() {
+            return HashMap::new();
+        }
+        let servers = self.servers.lock().clone();
+        let ready: Vec<_> = servers
+            .into_iter()
+            .filter_map(|server| {
+                let run = server.running()?;
+                if !server.java_ready(run.generation) {
+                    return None;
+                }
+                let jdt = reports_import(&server);
+                if !(jdt || server.name == "java-analyzer" || is_java_analyzer(&binary(&server))) {
+                    return None;
+                }
+                Some((self.server_workspace_roots(&server), run, jdt))
+            })
+            .collect();
+        let mut result = HashMap::new();
+        let requests = modules.into_iter().filter_map(|module| {
+            let (_, run, jdt) = ready
+                .iter()
+                .filter_map(|(roots, run, jdt)| {
+                    let depth =
+                        roots.iter().filter(|root| module.starts_with(root)).map(|p| p.components().count()).max()?;
+                    Some((depth, run, *jdt))
+                })
+                .max_by_key(|(depth, _, _)| *depth)?;
+            let run = run.clone();
+            let cancel = cancel.clone();
+            Some(async move {
+                let (method, args) = if jdt {
+                    (
+                        "workspace/executeCommand",
+                        json!({"command": "java.project.getClasspaths", "arguments": crate::jdtls::classpath_arguments(&module, true)}),
+                    )
+                } else {
+                    (CLASSPATH, classpath_params(&module, true))
+                };
+                let reply = run.peer.request::<_, Value>(method, args, Some(cancel)).await.ok()?;
+                let cp = if jdt { crate::jdtls::parse_classpaths(&reply) } else { parse(&reply)?.classpath };
+                let jars = cp.class_paths.into_iter().chain(cp.module_paths).map(PathBuf::from).collect();
+                Some((module, jars))
+            })
+        });
+        let mut pending = futures::stream::iter(requests).buffer_unordered(4);
+        // The first JDT LS classpath can wait on build jobs even after ServiceReady.
+        // Share the regular classpath timeout across all modules.
+        let deadline = tokio::time::Instant::now() + REQUEST_TIMEOUT;
+        while !cancel.is_cancelled() {
+            let Ok(Some(answer)) = tokio::time::timeout_at(deadline, pending.next()).await else { break };
+            result.extend(answer);
+        }
+        result
+    }
+
     /// Whether jdtls serves the Java files of `path`. Without it, launches build with the
     /// build tool and take the classpath from [`Self::java_server_classpath`] or the build model.
     pub fn java_served_by_jdtls(&self, path: &Path) -> bool {
@@ -217,6 +310,52 @@ impl LspManager {
         self.attached_java_sources.lock().clone()
     }
 
+    /// Sends a java-analyzer the libraries of its configuration when they differ from `previous`
+    /// (`None` for a new instance). The request is a full snapshot, so an empty one withdraws them.
+    pub(crate) fn send_java_libraries(&self, server: &Server, run: &Running, previous: Option<&LanguageServerConfig>) {
+        if server.name != "java-analyzer" {
+            return;
+        }
+        let config = server.instance_config();
+        let libraries = java_libraries(&config);
+        if libraries == previous.and_then(java_libraries) {
+            return;
+        }
+        let mut roots = Vec::new();
+        if libraries.is_some() {
+            roots = self.server_workspace_roots(server);
+            let modules = config.settings.as_ref().and_then(|s| s.pointer(MODULES_SETTING));
+            roots.extend(
+                modules.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(PathBuf::from),
+            );
+            roots.sort();
+            roots.dedup();
+        }
+        let peer = run.peer.clone();
+        // The server answers after import. Build the snapshot off the reconfiguration path.
+        self.runtime.spawn(async move {
+            #[derive(serde::Serialize)]
+            struct Project<'a> {
+                uri: String,
+                libraries: &'a Value,
+            }
+            #[derive(serde::Serialize)]
+            struct Snapshot<'a> {
+                projects: Vec<Project<'a>>,
+            }
+            let libraries = java_libraries(&config).unwrap_or(&Value::Null);
+            // Each module needs the entire list. Bound the product before JSON-RPC expands it.
+            if !library_snapshot_fits(roots.len(), libraries) {
+                tracing::warn!("java-analyzer: Project Structure libraries exceed the snapshot size limit");
+                return;
+            }
+            let projects = roots.iter().map(|root| Project { uri: uri::path_to_uri_string(root), libraries }).collect();
+            if let Err(e) = peer.request::<_, Value>(REPLACE_LIBRARIES, Snapshot { projects }, None).await {
+                tracing::warn!("java-analyzer: Project Structure libraries were not applied: {e}");
+            }
+        });
+    }
+
     /// Re-attaches remembered custom source archives before a java-analyzer instance is announced
     /// ready, and notifies the replay hook when any stubs may have been rewritten on disk.
     pub(crate) async fn replay_java_source_attachments(&self, server: &Arc<Server>, run: &Running) {
@@ -332,10 +471,7 @@ impl LspManager {
             tracing::debug!(server = server.name, "Java server not ready; no classpath from it");
             return Ok(None);
         };
-        let params = json!({
-            "uri": crate::uri::path_to_uri_string(path),
-            "scope": if test { "test" } else { "runtime" },
-        });
+        let params = classpath_params(path, test);
         let request = run.peer.request::<Value, Value>(CLASSPATH, params, Some(cancel.clone()));
         match tokio::time::timeout(REQUEST_TIMEOUT, request).await {
             Ok(Ok(v)) => Ok(parse(&v)),
@@ -407,6 +543,10 @@ fn disk_class_params(path: &Path, name: &str) -> Value {
     }
 }
 
+fn classpath_params(path: &Path, test: bool) -> Value {
+    json!({"uri": uri::path_to_uri_string(path), "scope": if test { "test" } else { "runtime" }})
+}
+
 /// `None` for a `null` answer (the server has no module for the path).
 fn parse(v: &Value) -> Option<ServerClasspath> {
     if v.is_null() {
@@ -433,8 +573,8 @@ fn binary(server: &Server) -> PathBuf {
     server.resolved_binary.read().clone().unwrap_or_else(|| server.effective_config().command.into())
 }
 
-/// Whether the server tells when it imported the project. java-analyzer, which a user may
-/// configure under jdtls' name, does not.
+/// Whether the server reports import via JDT LS status events. java-analyzer, which a
+/// user may configure under jdtls' name, uses a progress token instead.
 pub(crate) fn reports_import(server: &Server) -> bool {
     server.name == JDTLS && !is_java_analyzer(&binary(server))
 }
@@ -451,6 +591,13 @@ mod tests {
     use ide_core::event::ServerStatus;
     use ide_language::LanguageRegistry;
     use std::sync::Arc;
+
+    #[test]
+    fn library_budget_accounts_for_every_module() {
+        let libraries = json!([{ "path": "a".repeat(1024), "test": false }]);
+        assert!(library_snapshot_fits(1_000, &libraries));
+        assert!(!library_snapshot_fits(20_000, &libraries));
+    }
 
     #[test]
     fn missing_java_analyzer_leaves_jdtls_to_serve_the_module() {

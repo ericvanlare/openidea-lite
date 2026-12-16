@@ -23,6 +23,7 @@ import {
   overrideDeclarations,
   effectiveScheme,
   resolvedSchemeTokens,
+  schemeLanguageAttributes,
   resolvedAttribute,
   CLEAR_COLOR,
   SCHEMES,
@@ -148,7 +149,15 @@ function previewVars(
   vars["--bg-editor"] = tokens.get("--bg-editor") ?? tokens.get("--bg-island") ?? "";
   for (const [key, value] of overrideDeclarations(o)) vars[key] = value;
   if (language) {
-    for (const [key, value] of overrideDeclarations(customs[id]?.attributes, language)) vars[key] = value;
+    if (language === "PHP") {
+      vars["--syn-variable"] = "var(--syn-php-variable)";
+      vars["--syn-function-call"] = "var(--syn-php-function-call)";
+    }
+    for (const [key, value] of overrideDeclarations(
+      schemeLanguageAttributes(id, customs, redGreen || !!themeTokens),
+      language,
+    ))
+      vars[key] = value;
     for (const [key, value] of overrideDeclarations(o, language)) vars[key] = value;
   }
   return vars as CSSProperties;
@@ -178,7 +187,11 @@ function tokenStyle(attr: AttributeDef | undefined): CSSProperties {
       })` as CSSProperties["fontWeight"],
       fontStyle: `var(${base}-italic, ${attr.defaultItalic ? "italic" : "inherit"})`,
       ...(decoration
-        ? { textDecoration: decoration, ...({ WebkitTextDecoration: decoration } as CSSProperties) }
+        ? {
+            textDecoration: decoration,
+            ...({ WebkitTextDecoration: decoration } as CSSProperties),
+            textDecorationThickness: `var(${attr.effect ?? base}-effect-thickness, auto)`,
+          }
         : null),
     };
   }
@@ -202,6 +215,7 @@ function tokenStyle(attr: AttributeDef | undefined): CSSProperties {
     textDecoration: v("-effect", effect),
     // WebKit takes a decoration with a style or colour only through the prefixed property.
     ...({ WebkitTextDecoration: v("-effect", effect) } as CSSProperties),
+    textDecorationThickness: v("-effect-thickness", "auto"),
   };
 }
 
@@ -1111,6 +1125,87 @@ const SAMPLES: Record<string, CodeSample> = {
       [["}", "kotlin.operator"]],
     ],
   },
+  Rust: {
+    code: [
+      [["// Greets the user", "rust.lineComment"]],
+      [
+        ["use ", "rust.keyword"],
+        ["std", "rust.packageReference"],
+        ["::", "rust.operator"],
+        ["fmt", "rust.packageReference"],
+        [";", "rust.operator"],
+      ],
+      [
+        ["const ", "rust.keyword"],
+        ["MAX_RETRIES", "rust.constant"],
+        [": ", "rust.operator"],
+        ["u32", "rust.predefinedType"],
+        [" = ", "rust.operator"],
+        ["3", "rust.number"],
+        [";", "rust.operator"],
+      ],
+      [["/// Says hello.", "rust.docComment"]],
+      [
+        ["#[", "rust.operator"],
+        ["derive", "rust.metadata"],
+        ["(", "rust.operator"],
+        ["Debug", "rust.metadata"],
+        [")]", "rust.operator"],
+      ],
+      [
+        ["struct ", "rust.keyword"],
+        ["Greeter", "rust.className"],
+        [" {", "rust.operator"],
+        [" name", "rust.field"],
+        [": ", "rust.operator"],
+        ["String", "rust.className"],
+        [" }", "rust.operator"],
+      ],
+      [
+        ["impl ", "rust.keyword"],
+        ["Greeter", "rust.className"],
+        [" {", "rust.operator"],
+      ],
+      [
+        ["    fn ", "rust.keyword"],
+        ["greet", "rust.functionDeclaration"],
+        ["(&", "rust.operator"],
+        ["self", "rust.self"],
+        [", ", "rust.operator"],
+        ["times", "rust.parameter"],
+        [": ", "rust.operator"],
+        ["u32", "rust.predefinedType"],
+        [") {", "rust.operator"],
+      ],
+      [
+        ["        ", "text"],
+        ["println!", "rust.macro"],
+        ["(", "rust.operator"],
+        ['"Hi {}', "rust.string"],
+        ["\\n", "rust.escape"],
+        ['"', "rust.string"],
+        [", ", "rust.operator"],
+        ["self", "rust.self"],
+        [".", "rust.operator"],
+        ["name", "rust.field"],
+        [");", "rust.operator"],
+      ],
+      [
+        ["        ", "text"],
+        ["let ", "rust.keyword"],
+        ["done", "rust.identifier"],
+        [" = ", "rust.operator"],
+        ["times", "rust.parameter"],
+        [" >= ", "rust.operator"],
+        ["MAX_RETRIES", "rust.constant"],
+        [" || ", "rust.operator"],
+        ["false", "rust.literalKeyword"],
+        [";", "rust.operator"],
+      ],
+      [["    }", "rust.operator"]],
+      [["}", "rust.operator"]],
+    ],
+  },
   "C#": {
     code: [
       [["// Greets the user", "csharp.lineComment"]],
@@ -1290,46 +1385,133 @@ const SAMPLES: Record<string, CodeSample> = {
     code: [
       [["<?php", "php.scriptTag"]],
       [
-        ["#[", "php.metadata"],
-        ["Attr", "php.metadata"],
-        ["]", "php.metadata"],
-      ],
-      [
-        ["class ", "php.keyword"],
-        ["Greeter", "php.className"],
+        ["enum ", "php.keyword"],
+        ["Status", "php.className"],
+        [": ", "php.operator"],
+        ["string", "php.predefinedType"],
         [" {", "php.brackets"],
       ],
       [
+        ["    case ", "php.keyword"],
+        ["Active", "php.enumCase"],
+        [" = ", "php.operator"],
+        ["'active'", "php.string"],
+        [";", "php.separator"],
+      ],
+      [["}", "php.brackets"]],
+      [],
+      [
+        ["#[", "php.attributeBracket"],
+        ["Route", "php.metadata"],
+        ["(", "php.brackets"],
+        ["path: ", "php.namedArgument"],
+        ["'/orders'", "php.string"],
+        [")", "php.brackets"],
+        ["]", "php.attributeBracket"],
+      ],
+      [
+        ["final class ", "php.keyword"],
+        ["Order", "php.className"],
+        [" {", "php.brackets"],
+      ],
+      [
+        ["    public const ", "php.keyword"],
+        ["STATUS", "php.classConstant"],
+        [" = ", "php.operator"],
+        ["'new'", "php.string"],
+        [";", "php.separator"],
+      ],
+      [
         ["    private static ", "php.keyword"],
-        ["int", "php.className"],
+        ["int", "php.predefinedType"],
         [" $max", "php.staticField"],
         [" = ", "php.operator"],
         ["3", "php.number"],
         [";", "php.separator"],
       ],
+      [],
+      [
+        ["    /** ", "php.docComment"],
+        ["@param", "php.docCommentTag"],
+        [" string ", "php.docComment"],
+        ["$name", "php.docCommentTagValue"],
+        [" */", "php.docComment"],
+      ],
+      [
+        ["    public function ", "php.keyword"],
+        ["__construct", "php.functionDeclaration"],
+        ["(", "php.brackets"],
+      ],
+      [
+        ["        public readonly ", "php.keyword"],
+        ["string", "php.predefinedType"],
+        [" $name", "php.promotedProperty"],
+        [",", "php.separator"],
+      ],
+      [["    ) {}", "php.brackets"]],
+      [],
       [
         ["    public function ", "php.keyword"],
         ["greet", "php.functionDeclaration"],
         ["(", "php.brackets"],
-        ["string", "php.className"],
-        [" $name", "php.parameter"],
-        ["): ", "text"],
-        ["string", "php.className"],
+        ["string", "php.predefinedType"],
+        [" $label", "php.parameter"],
+        [")", "php.brackets"],
+        [": ", "php.separator"],
+        ["string", "php.predefinedType"],
         [" {", "php.brackets"],
       ],
       [
-        ["        ", "text"],
-        ["return", "php.keyword"],
-        [" ", "text"],
-        ['"hi', "php.string"],
-        ["\\n", "php.escape"],
-        ['"', "php.string"],
-        ["  ", "text"],
-        ["$name", "php.identifier"],
+        ["        $text", "php.identifier"],
+        [" = ", "php.operator"],
+        ["$label", "php.identifier"],
+        [" . ", "php.operator"],
+        ["$this", "php.this"],
+        ["->", "php.operator"],
+        ["name", "php.field"],
+        [";", "php.separator"],
+      ],
+      [
+        ["        return ", "php.keyword"],
+        ["substr", "php.functionCall"],
+        ["(", "php.brackets"],
+        ["$text", "php.identifier"],
+        [", ", "php.separator"],
+        ["0", "php.number"],
+        [", (", "php.brackets"],
+        ["int", "php.cast"],
+        [") ", "php.brackets"],
+        ["self", "php.keyword"],
+        ["::", "php.operator"],
+        ["$max", "php.staticField"],
+        [")", "php.brackets"],
         [";", "php.separator"],
       ],
       [["    }", "php.brackets"]],
       [["}", "php.brackets"]],
+      [],
+      [
+        ["$order", "php.identifier"],
+        [" = ", "php.operator"],
+        ["new ", "php.keyword"],
+        ["Order", "php.className"],
+        ["(", "php.brackets"],
+        ["'Ann'", "php.string"],
+        [")", "php.brackets"],
+        [";", "php.separator"],
+      ],
+      [
+        ["echo ", "php.keyword"],
+        ["$order", "php.identifier"],
+        ["->", "php.operator"],
+        ["greet", "php.functionCall"],
+        ["(", "php.brackets"],
+        ["label", "php.namedArgument"],
+        [": ", "php.namedArgument"],
+        ["'Hello '", "php.string"],
+        [")", "php.brackets"],
+        [";", "php.separator"],
+      ],
     ],
   },
 };
@@ -1433,8 +1615,10 @@ function AttributeEditor({
                 value={(v.effect ?? inherited.effect)!}
                 options={[
                   { value: "underline", label: "Underscored" },
+                  { value: "boldUnderline", label: "Bold underscored" },
                   { value: "wave", label: "Underwaved" },
                   { value: "strikeout", label: "Strikeout" },
+                  { value: "boldDotted", label: "Dotted line" },
                 ]}
                 onChange={(e) => set({ effect: e as TextAttributesOverride["effect"] })}
                 className={styles.effectSelect}

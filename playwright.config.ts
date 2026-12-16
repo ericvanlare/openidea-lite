@@ -34,6 +34,8 @@ export default defineConfig({
         "markdownPreviewSelection.spec.ts",
         "selectionDomDuringDrag.spec.ts",
         "debugValueLayout.spec.ts",
+        "gitInlineBlameLayout.spec.ts",
+        "runConfigScrollbarGutter.spec.ts",
       ],
       use: { ...devices["Desktop Safari"], viewport: { width: 1400, height: 900 } },
     },

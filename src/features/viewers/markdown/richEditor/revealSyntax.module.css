@@ -1,0 +1,60 @@
+/* ProseMirror's default widget whitespace turns leading spaces into NBSP on WebKit. */
+:global(.ProseMirror) textarea.quoteSource {
+  white-space: pre;
+  margin-bottom: 1em;
+  user-select: text;
+}
+
+li.bullet {
+  list-style-type: disc;
+}
+li.numbered {
+  list-style-type: decimal;
+}
+li.unmarked,
+:global(.ProseMirror-focused) li:has(> p > .token[data-md-token="list"]) {
+  list-style-type: none;
+}
+
+.fenceToken {
+  display: none;
+}
+.info,
+.fenceToken {
+  color: var(--fg-muted);
+}
+:global(.ProseMirror-focused) .fenced .fenceToken {
+  display: inline;
+}
+:global(.ProseMirror-focused) .fenced pre {
+  display: block;
+}
+
+.hidden,
+.token {
+  display: none;
+}
+:global(.ProseMirror-focused) .token {
+  display: inline;
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+.token[data-md-token="strong"] {
+  font-weight: 650;
+}
+.token[data-md-token="em"] {
+  font-style: italic;
+}
+
+.token[data-md-token="a"] {
+  word-break: break-all;
+}
+
+/* A partially erased task is ordinary editable text until its marker is valid again. */
+li.unmarked > label {
+  display: none !important;
+}
+
+.done {
+  text-decoration: line-through;
+}

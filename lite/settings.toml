@@ -6,6 +6,8 @@ diagnostics = false
 buildDiscovery = false
 dependencyDiscovery = false
 notifications = false
+markdownFormattingToolbar = false
+markdownSyntaxReveal = true
 
 [general]
 powerSaveMode = true

@@ -201,8 +201,10 @@ export function clipboardHistoryExtension(options: LineClipboardOptions): Extens
 /** Copies outside editors (inputs, tool windows) go into the history too. */
 export function installClipboardTracking(): () => void {
   if (typeof document === "undefined") return () => {};
-  const onCopy = (e: Event) => {
+  const onCopy = (e: ClipboardEvent) => {
     if (e.target instanceof Element && e.target.closest(".cm-editor")) return;
+    const markdown = e.defaultPrevented && e.clipboardData?.getData("text/markdown");
+    if (markdown) return recordClipboard(markdown);
     const t = e.target;
     const text =
       t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement

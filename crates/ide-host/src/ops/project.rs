@@ -54,7 +54,8 @@ fn own_name(root: &Path) -> Option<String> {
 }
 
 pub fn info(project: &Project) -> ProjectInfo {
-    let settings = project.settings.effective();
+    // What plugins contribute stays out of what the window shows and writes back.
+    let settings = project.settings.own();
     let build_discovery = settings.lite.is_none_or(|p| p.build_discovery);
     let custom = settings.general.project_name.trim();
     let primary = if custom.is_empty() {
@@ -120,11 +121,12 @@ pub fn close_project(host: &Host, window: &str) {
     host.close_project(window);
 }
 
-/// Effective settings for the window's project, or global settings without one.
+/// Effective settings for the window's project, or global settings without one. What plugins
+/// contribute (`project-structure.set`) is left out: the Settings dialog writes from these.
 #[command(trust = always, desktop_body = sync)]
 pub fn settings_get(host: &Host, window: &str) -> Settings {
     host.with_settings_sync_password(host.with_proxy_password(match host.project(window) {
-        Ok(p) => p.settings.effective(),
+        Ok(p) => p.settings.own(),
         Err(_) => host.global_settings.effective(),
     }))
 }
@@ -343,6 +345,57 @@ pub fn save_workspace(host: &Host, window: &str, name: &str, paths: Vec<std::pat
     project.invalidate_scans();
     refresh_workspace(&project);
     Ok(info(&project))
+}
+
+fn create_workspace(
+    host: &Host,
+    path: &Path,
+    name: &str,
+    projects: Vec<PathBuf>,
+    replace: bool,
+) -> IdeResult<WorkspaceCreated> {
+    // `save` reports a relative location; looking it up here would use the working directory.
+    let root = if path.is_absolute() && path.exists() { Some(dunce::canonicalize(path)?) } else { None };
+    // A window opening the folder meanwhile is seen below, or opens what is written here.
+    let opening = root.as_ref().map(|root| host.opening(&format!("root:{}", root.display())));
+    let _opening = opening.as_ref().map(|lock| lock.lock());
+    let existing = root.as_deref().map(existing_workspace).transpose()?.flatten();
+    if let (Some(root), Some(workspace)) = (&root, &existing) {
+        let open = !host.windows_for_root(root).is_empty();
+        if open || !replace {
+            return Ok(WorkspaceCreated::Exists { root: root.clone().into(), workspace: workspace.clone(), open });
+        }
+        // Its folder may already be trusted, so the projects it gains are checked here.
+        for project in projects.iter().filter(|p| !workspace.projects.contains(p)) {
+            require_attachment_trust(host, project)?;
+        }
+    }
+    ide_workspace::workspace::Workspace::save(path, name, projects, existing.is_none())?;
+    let root = dunce::canonicalize(path)?;
+    // An agent or a phone can have it loaded without a window, or an agent's call be loading it.
+    host.mcp_background.wait_for_open();
+    for project in host.projects().iter().filter(|p| p.root == root) {
+        project.invalidate_scans();
+        refresh_workspace(project);
+    }
+    Ok(WorkspaceCreated::Created(root.into()))
+}
+
+/// The workspace stored in folder `root`. A project with attached projects, or a workspace file
+/// that cannot be read, is an error: neither may be replaced.
+fn existing_workspace(root: &Path) -> IdeResult<Option<ide_workspace::workspace::Workspace>> {
+    let file = root.join(ide_workspace::workspace::FILE);
+    let workspace = ide_workspace::workspace::Workspace::load(root).map_err(|mut e| {
+        e.message =
+            format!("Cannot read the workspace file {}. Choose another location. {}", file.display(), e.message);
+        e
+    })?;
+    if workspace.as_ref().is_some_and(|w| !w.is_container(root)) {
+        return Err(ide_core::IdeError::invalid(
+            "This folder is a project with attached projects. Choose another location for the workspace.",
+        ));
+    }
+    Ok(workspace)
 }
 
 fn require_attachment_trust(host: &Host, path: &Path) -> IdeResult<()> {
@@ -610,6 +663,9 @@ pub fn set_settings(
         || key.starts_with("editor.codeStyle.")
         || key == "editor.inlay"
         || key.starts_with("editor.inlay.")
+        // The project encoding is java-analyzer's `encoding`.
+        || key == "editor.encodings"
+        || key == "editor.encodings.project"
         || key == "inspections"
         || key.starts_with("inspections.")
         || key == "files"
@@ -648,7 +704,9 @@ pub fn set_settings(
         || "languages.java.maven.linkedProjects".starts_with(key)
         || "languages.java.gradle.linkedProjects".starts_with(key)
         // The selected Android build variants decide which source sets are roots.
-        || crate::android_env::affects_setting(key, "languages.android.buildVariants");
+        || crate::android_env::affects_setting(key, "languages.android.buildVariants")
+        // The linked sbt builds decide the index scope and the watchers.
+        || "languages.sbt.linkedProjects".starts_with(key);
     // Content roots and excludes (files.exclude, ignored names, excluded folders) reach the
     // index and the watchers without reopening the project (the rescan runs in the background).
     if roots_changed || key == "files" || key.starts_with("files.") {
@@ -678,11 +736,28 @@ pub fn set_settings(
         });
     }
     let roots_changed = current.as_ref().filter(|_| roots_changed && project_scope).map(|p| p.root.clone().into());
+    let settings = current.as_ref().map_or(settings, |p| p.settings.own());
     Ok(SettingsApplied {
         settings: host.with_settings_sync_password(host.with_proxy_password(settings)),
         project_scope,
         roots_changed,
     })
+}
+
+/// Applies a changed Project Structure no settings file holds (what plugins contribute) as
+/// `settings_set` applies `projectStructure`: language servers, index scope, the windows' roots.
+pub(crate) fn apply_contributed_structure(host: &Host, project: &Arc<Project>) {
+    project.invalidate_scans();
+    if let Some(bridge) = &project.kotlin_bridge {
+        bridge.schedule();
+    }
+    let lsp = project.lsp.clone();
+    host.runtime.spawn(async move { lsp.reconfigure().await });
+    let project = project.clone();
+    host.runtime.spawn_blocking(move || {
+        project.refresh_index_scope();
+        project.sink.emit(IdeEvent::ProjectRootsChanged { root: project.root.clone().into() });
+    });
 }
 
 /// Reads the GitHub CLI (`gh`) keyring accounts and which account applies to `window`'s project.
@@ -743,17 +818,35 @@ pub async fn workspace_discover_projects(
     result
 }
 
-/// New Workspace…: writes a workspace of `projects` named `name` at `path` and returns its root.
+/// How New Workspace… ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(untagged)]
+pub enum WorkspaceCreated {
+    /// `workspace` is already stored there and was left as it is. `open`: a window has it, so it
+    /// cannot be replaced.
+    Exists { root: ide_core::IpcPath, workspace: ide_workspace::workspace::Workspace, open: bool },
+    /// Keep the path result understood by older remote clients and returned by older hosts.
+    Created(ide_core::IpcPath),
+}
+
+/// New Workspace…: writes a workspace of `projects` named `name` at `path`. One that is already
+/// there is reported; with `replace` it gets the new name and projects unless a window has it.
 #[command(trust = always)]
 pub async fn workspace_create(
-    host: &Host,
+    host: &Arc<Host>,
     path: PathBuf,
     name: String,
     projects: Vec<PathBuf>,
-) -> IdeResult<ide_core::IpcPath> {
+    replace: Option<bool>,
+) -> IdeResult<WorkspaceCreated> {
+    let h = host.clone();
     host.blocking(move || {
-        ide_workspace::workspace::Workspace::save(&path, &name, projects, true)?;
-        Ok(dunce::canonicalize(path)?.into())
+        let result = create_workspace(&h, &path, &name, projects, replace.unwrap_or(false))?;
+        // Clients that omit the argument expect an error for an existing workspace.
+        if replace.is_none() && matches!(result, WorkspaceCreated::Exists { .. }) {
+            return Err(ide_core::IdeError::invalid("This folder already contains a workspace"));
+        }
+        Ok(result)
     })
     .await
 }
