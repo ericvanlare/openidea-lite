@@ -9,8 +9,8 @@ on:
       macos:
         description: macOS build host (always targets Apple Silicon)
         type: choice
-        options: [macos-latest, macos-15, macos-15-intel]
-        default: macos-latest
+        options: [macos-15-intel, macos-latest, macos-15]
+        default: macos-15-intel
       force:
         description: Rebuild inputs already shipped
         type: boolean
@@ -100,16 +100,23 @@ jobs:
 
   build:
     needs: [plan, verify]
-    runs-on: >-
-      ${{ inputs.macos == 'macos-15-intel' && 'macos-15-intel' ||
-          (inputs.macos == 'macos-15' || github.run_attempt == '2' || github.run_attempt == '4') && 'macos-15' || 'macos-latest' }}
+    runs-on: &mac-host >-
+      ${{ (inputs.macos == 'macos-latest' || (!inputs.macos && github.run_attempt == '2')) && 'macos-latest' ||
+          (inputs.macos == 'macos-15' || (!inputs.macos && github.run_attempt == '4')) && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 360
     outputs:
       binary: ${{ steps.upload.outputs.artifact-id }}
     env: *candidate
     steps:
       - *checkout
-      - run: test "$(uname -m)" = "${{ inputs.macos == 'macos-15-intel' && 'x86_64' || 'arm64' }}"
+      - name: Check build host
+        env:
+          MAC_HOST: *mac-host
+        run: |
+          case "$MAC_HOST" in
+            macos-15-intel) test "$(uname -m)" = x86_64 ;;
+            *) test "$(uname -m)" = arm64 ;;
+          esac
       - *merge
       - *node
       - *pnpm
