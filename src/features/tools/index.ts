@@ -8,6 +8,7 @@
  */
 import { useProject } from "@/platform/project";
 import { executeAction, registerActions } from "@/platform/actions";
+import { installToolUpdates } from "./autoUpdate";
 import { installExpiredServerPrompts } from "./expired";
 import { installJdkPrompts, registerJdkActions } from "./jdk";
 import {
@@ -21,7 +22,6 @@ import { installXcodeBspHint } from "./xcodeBsp";
 import { installStyledTemplatesHint } from "./styledTemplates";
 import {
   installTool,
-  loadToolUpdates,
   publishToolUpdates,
   refreshTools,
   syncToolsAcrossWindows,
@@ -29,14 +29,6 @@ import {
   toolByName,
   useTools,
 } from "./store";
-
-/** After startup has settled: a lookup goes to every tool's registry. */
-const UPDATES_DELAY_MS = 60_000;
-
-function lookForToolUpdatesLater(): () => void {
-  const timer = setTimeout(() => void loadToolUpdates(), UPDATES_DELAY_MS);
-  return () => clearTimeout(timer);
-}
 
 export function activate(): () => void {
   const disposers = [
@@ -98,7 +90,7 @@ export function activate(): () => void {
     ]),
     publishToolUpdates(),
     syncToolsAcrossWindows(),
-    lookForToolUpdatesLater(),
+    installToolUpdates(),
     installMissingServerPrompts(),
     installServerReadyExpiry(),
     installServerWarningPrompts(),
