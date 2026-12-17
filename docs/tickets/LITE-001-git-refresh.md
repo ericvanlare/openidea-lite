@@ -185,6 +185,26 @@ All three runs completed 144 automatic requests without fetch errors. Each recor
 - The first batched run saw events from ten roots. History reloaded twice, once during a load. The repeat saw two late events and reloaded once after fetching. The selection survived in every run. Refresh preserved all 632 and 605 serialized rows in the batched runs, and a fresh load matched their first 600. In the control the 600 commit IDs and order matched, but some row data changed on Refresh.
 - All three peaks during automatic checks overlapped [Project tree](../../src/features/vcs/rootSync.ts) branch updates with 144 outstanding `vcs_branch_info` requests. Backend CPU accounted for 357, 357 and 339 percentage points at those peaks. Other reads overlapped. Batching changes how often this happens while leaving the size of each burst unchanged.
 
+## Project tree at `d2bf586ff`
+
+[Project tree branch lookups](../../src/features/vcs/rootSync.ts) now share the two Git read slots in Power Save Mode. A newer refresh or disposal skips queued reads from the old pass. The [regression test](../../src/features/vcs/__tests__/rootSync.test.ts) holds one slot open, changes roots mid-pass and checks that Power Save off still starts every lookup immediately.
+
+After installation we repeated the [live comparison](#live-workspace-at-5d43e4cca) with eight restored tabs, automatic checks and ⌘9 at the first fetch. The control bypassed only the Project tree limit in the same instrumented release build. Each run made three passes over 144 roots. Peak outstanding tree requests fell from **144 to 2**. All 61 visible labels matched the recorded heads.
+
+| Run            | Watcher events | First tree pass | Startup peak | Fetch peak | Time above 300% | CPU seconds | First 300 rows |
+| -------------- | -------------: | --------------: | -----------: | ---------: | --------------: | ----------: | -------------: |
+| Limited        |              9 |          4.83 s |         264% |       347% |           2.2 s |        96.2 |         29.0 s |
+| Control        |              5 |          3.45 s |         347% |       413% |           4.5 s |        95.3 |         23.5 s |
+| Limited repeat |              4 |          4.68 s |         303% |       323% |           1.0 s |        92.5 |         23.7 s |
+
+CPU includes the backend and children, excluding WebKit. The first fetch separates startup and fetch peaks. Time above 300% uses the rolling one-second average from launch until automatic work settled. CPU seconds cover that same period. Remote activity varied. Both limited runs had lower peaks and similar total CPU time.
+
+All three completed 144 automatic requests without fetch errors or dropped events. Refresh kept the selected commit and all 627, 602 and 604 rows respectively. A fresh load matched each run’s first 600 rows. The six known file history misses remained.
+
+In the [controlled replay](#controlled-incoming-changes), both controls and the limited run agreed on 144 labels, 17 incoming badges and the first 600 serialized rows. Every displayed commit matched Git’s order. The first control ran two extra full status scans. Comparing the two runs with matching work, the fetch peak barely changed (226% → 223%). The first tree pass took 0.03 → 1.12 seconds and the first 300 rows took 6.59 → 6.83 seconds.
+
+Keep the limit. Both remaining live fetch peaks overlapped a full status scan with Git Log reads. Measure that overlap before changing refresh scheduling.
+
 ## Before merging
 
 - [x] Share the two slots with worktree lookups, skip obsolete batches and recheck first open and branch switching.
@@ -192,4 +212,4 @@ All three runs completed 144 automatic requests without fetch errors. Each recor
 - [x] Repeat with restored tabs and normal incoming checks. Check responsiveness when opening Git Log during startup.
 - [x] Replay the same incoming changes against local remotes and verify the final history against Git.
 - [x] Rebuild and install, then check peak CPU, manual refresh and selection in an isolated live workspace comparison.
-- [ ] Isolate Project tree branch reads. Test the two-slot limit against the same incoming changes and check branch labels, sync counts and time to first history page.
+- [x] Isolate Project tree branch reads. Test the two-slot limit against the same incoming changes and check branch labels, sync counts and time to first history page.
