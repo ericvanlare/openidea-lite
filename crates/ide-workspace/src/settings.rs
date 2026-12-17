@@ -59,6 +59,8 @@ pub struct SettingsStore {
     global_file: PathBuf,
     project_file: Option<PathBuf>,
     effective: RwLock<Settings>,
+    // The Settings dialog edits the next launch's policy while the running session keeps its startup copy.
+    saved_lite: RwLock<LiteSettings>,
     /// `effective` without `contributions`: what the Settings dialog shows and writes from.
     own: RwLock<Settings>,
     /// The Project Structure plugins contribute (`project-structure.set`), by plugin id: kept in
@@ -523,6 +525,7 @@ impl SettingsStore {
             global_file: config_dir.join(PROJECT_FILE),
             project_file: project_root.map(|r| project_dir::path(r, PROJECT_FILE)),
             effective: RwLock::new(Settings::default()),
+            saved_lite: RwLock::default(),
             own: RwLock::new(Settings::default()),
             contributions: RwLock::default(),
         };
@@ -558,6 +561,7 @@ impl SettingsStore {
 
     fn compute(&self) -> Settings {
         let user = user_layer(&self.global_file, read_layer_text(&self.global_file).as_deref());
+        *self.saved_lite.write() = user.1.as_ref().and_then(|s| s.lite).unwrap_or_default();
         project_settings(std::borrow::Cow::Owned(user), self.project_file.as_deref())
     }
 
@@ -569,6 +573,14 @@ impl SettingsStore {
     /// Effective (merged) settings.
     pub fn effective(&self) -> Settings {
         self.effective.read().clone()
+    }
+
+    pub fn global_for_editing(&self) -> Settings {
+        let mut settings = self.effective();
+        if DESKTOP_POLICY.get().is_some() {
+            settings.lite = Some(*self.saved_lite.read());
+        }
+        settings
     }
 
     /// Reads part of the effective settings without copying all of them.

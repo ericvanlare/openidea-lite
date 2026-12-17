@@ -1,4 +1,33 @@
-import { expect, stubDesktop, test } from "./fixtures";
+import { expect, ipcCalls, stubDesktop, test } from "./fixtures";
+
+test("Language servers saves a global boolean and shows the next launch's value", async ({ workbench: page }) => {
+  await stubDesktop(page);
+  await page.evaluate(() => {
+    let saved = false;
+    window.__ipc.handlers.settings_get = () => ({ lite: { languageServers: false } });
+    window.__ipc.handlers.settings_get_global = () => ({ lite: { languageServers: saved } });
+    window.__ipc.handlers.settings_set = ({ value }) => {
+      saved = value === "true";
+      return { lite: { languageServers: false } };
+    };
+  });
+  await page.keyboard.press("Meta+,");
+  const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
+  await dialog.getByRole("textbox", { name: "Search settings" }).fill("LSP");
+  await dialog.getByRole("treeitem", { name: "System Settings", exact: true }).click();
+  const mode = dialog.getByRole("button", { name: "Language servers", exact: true });
+  await expect(mode).toHaveText("Off");
+  await mode.click();
+  await page.getByRole("option", { name: "Automatic", exact: true }).click();
+  expect(await ipcCalls(page, "settings_set")).toEqual([]);
+  await dialog.getByRole("button", { name: "OK", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(await ipcCalls(page, "settings_set")).toEqual([
+    { scope: "global", key: "lite.languageServers", value: "true" },
+  ]);
+  await page.keyboard.press("Meta+,");
+  await expect(mode).toHaveText("Automatic");
+});
 
 test("System Settings groups file controls before caches and keeps the idle timeout unit beside its field", async ({
   workbench: page,

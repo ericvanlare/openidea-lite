@@ -329,9 +329,7 @@ pub fn window_take_settings_init(
         launch,
         remote,
         project,
-        global_settings: state
-            .host
-            .with_settings_sync_password(state.host.with_proxy_password(state.global_settings.effective())),
+        global_settings: ide_host::ops::project::settings_get_global(&state.host),
         updates: updates_configured(&app),
     }
 }

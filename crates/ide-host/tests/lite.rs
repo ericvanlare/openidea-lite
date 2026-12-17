@@ -2,6 +2,7 @@
 mod common;
 
 use ide_host::{Host, ops};
+use ide_workspace::settings::SettingsScope;
 use std::{
     fs,
     sync::{Arc, Mutex},
@@ -119,6 +120,14 @@ async fn lite_mixed_project_warms_names_without_symbol_indexing() {
     }
     for private in ["Dangling.kt", "needle", "origin", "jvm", "query.txt", "workspace"] {
         assert!(!snapshot.to_string().contains(private));
+    }
+    // The dialog can undo a saved choice before restart, while both projects keep their startup policy.
+    for enabled in [true, false] {
+        ops::project::set_settings(&host, "main", SettingsScope::Global, "lite.languageServers", &enabled.to_string())
+            .unwrap();
+        assert_eq!(ops::project::settings_get_global(&host).lite.unwrap().language_servers, enabled);
+        assert!(!ops::project::settings_get(&host, "main").lite.unwrap().language_servers);
+        assert!(!ops::project::settings_get(&host, "third").lite.unwrap().language_servers);
     }
     host.close_project("second");
     host.shutdown().await;
