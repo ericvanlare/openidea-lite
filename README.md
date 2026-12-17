@@ -1,55 +1,123 @@
-# OpenIDEA Lite
-
-An independent macOS fork of [OpenIDEA v0.1.60](https://github.com/l0ng-ai/openidea/tree/v0.1.60) for browsing, editing and reviewing changes across local checkouts. The [engineering design](EDD.md) describes the scope and tradeoffs.
-
-Open a folder anywhere. The project tree, Git, terminal, Vim support, syntax highlighting and Find in Files stay available. One low-priority worker starts listing filenames shortly after a project opens. Go to File and Search Everywhere show matches as they arrive. If a file is missing during startup, leave the query open. The list follows file changes and stays in memory until the last window closes.
-
-**One profile for every folder.** Lite seeds [the starter settings](lite/settings.toml) once at `~/Library/Application Support/local.openidea.lite/settings.toml`. Edit that file and restart the app. Existing profiles survive upgrades. No project configuration is required. Project settings cannot override the switches in `[lite]`.
-
-Background features start off. Set `backgroundIndexing` for the full symbol index, `languageServers` for server-based navigation, `diagnostics` for underlines and Problems, `buildDiscovery` for run and build integrations, `dependencyDiscovery` for package and library discovery, or `notifications` for background alerts. Some integrations need more than one switch. With the full index off, project-wide TODO scanning waits until you open its Project or Changes tab or request a refresh. Power Save Mode is an ordinary preference and starts on. Disk conflicts and marked command responses stay visible. Other notifications go to history as read.
-
-**Markdown Live Preview** shows formatting markers on the cursor line and across selections. Use the arrow keys to edit emphasis, links, inline code, ATX and underlined headings, prose blockquotes, list markers and code fences. Inside `[ ]`, type `x` to check the task or Space to clear it. Clicking the checkbox works too. On macOS, Option-Left and Option-Right move by word. Option-Up and Option-Down move to logical line boundaries. Add Shift to select.
-
-Enter continues the current list marker. A new numbered item increments the previous number and keeps its punctuation. Existing numbers stay as written. Type a backtick or tilde fence with an optional language and press Enter to create the closing line. Enter at the end of the closing fence exits the block.
-
-Move into an underlined heading to edit its `===` or `---` line. Enter continues a prose quote with the same prefix. Press Enter again on an empty quoted line to leave the quote.
-
-For quotes containing lists or tables, click the left border or press Left at the start of a list item or the first cell of a row. Edit the whole quote as Markdown, including the `>` prefixes and table separators. Move out of the quote or press Cmd+Enter (Ctrl+Enter on other platforms) to render it again. Escape cancels the edit.
-
-Use Editor Only to edit standalone table separators, horizontal rules and the literal markup around images and equations.
-
-Copy and Cut put Markdown on the clipboard. Select All copies the current source, including its original spacing. Partial selections use balanced Markdown and may normalize equivalent delimiters.
-
-The formatting and table action bars stay hidden by default. You can still edit table cells, check off tasks and change code block languages. To hide markers set `markdownSyntaxReveal = false`. To restore the bars set `markdownFormattingToolbar = true`. Both settings live under `[lite]` and take effect on restart.
-
-**Investigating a spike?** Run `openidea --activity` while Lite is open. It prints [a JSON snapshot](lite/OBSERVABILITY.md) of running and recent filename walks, index refreshes, Git status checks and fetches across windows. Lite keeps up to 512 completions for 15 minutes in memory, without paths or file contents. Each `processCpuMs` covers the whole backend during that interval. Overlapping intervals can count the same CPU time, and child processes have separate counters.
-
-## Rebuild and install Lite on macOS
-
-Use Python 3.11+, the [upstream prerequisites](docs/en/contribute/setup.mdx) and the tool versions in [mise.toml](mise.toml). Quit Lite, then run this from the `lite` branch
-
-```sh
-./lite/install_macos.py
-```
-
-The [installer](lite/install_macos.py) runs focused tests and builds the current checkout with locked dependencies. Local builds default to two Cargo jobs, optimization level 1, 16 codegen units and no link-time optimization. You can override these with `CARGO_BUILD_JOBS` and `CARGO_PROFILE_RELEASE_*`.
-
-The installer moves the bundle out of the build folder so Alfred finds just `~/Applications/OpenIDEA Lite.app`. It signs the local build ad hoc, verifies the signature and runs the bundled launcher before atomically replacing the installed app. If you open Lite during the build, the installer stops before replacing it. Quit Lite and rerun the command.
-
-Your profile and shell commands stay in place. To check the installed revision, run `"$HOME/Applications/OpenIDEA Lite.app/Contents/Resources/bin/openidea" --version`. The upstream download links and dogfood install scripts below are for upstream OpenIDEA.
-
-## Upstream README
-
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="src-tauri/icons/source/openidea-wordmark-dark.svg">
-    <img src="src-tauri/icons/source/openidea-wordmark.svg" alt="OpenIDEA" height="56">
+    <img src="src-tauri/icons/source/openidea-wordmark.svg" alt="OpenIDEA Lite" width="336">
   </picture>
 </p>
 
+<p align="center"><strong>Open the folder above your repos.</strong></p>
+
 <p align="center">
-  The IDE you know, rebuilt in Rust.
+  <a href="#install-on-macos">Install</a>
+  &nbsp;·&nbsp;
+  <a href="#settings">Settings</a>
+  &nbsp;·&nbsp;
+  <a href="docs/ROADMAP.md">Roadmap</a>
 </p>
+
+**OpenIDEA Lite** is an independent macOS fork of [OpenIDEA](https://github.com/l0ng-ai/openidea). Search your API, web client, and mobile app in one window. Review changes across all three without configuring each checkout. Full symbol indexing and language servers are opt-in.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/lite-workspace-dark.png">
+  <img src=".github/assets/lite-workspace.png" alt="OpenIDEA Lite with three repositories in the project tree and Markdown syntax revealed on the active checklist item in Live Preview.">
+</picture>
+
+## What makes it Lite?
+
+**Find files first.** Press Shift twice and start typing. A single low-priority worker gathers filenames in memory. Leave the search open and new matches appear as it goes. You can use Find in Files, syntax highlighting, Vim, and the terminal while the list fills in.
+
+**Review the whole workspace.** Press ⌘9 for Git Log or ⌘0 for Commit. Power Save Mode is on by default. It limits bulk reads for Git Log, branches, and worktrees to two at a time. That keeps CPU spikes down, though some refreshes take longer. [See the measurements across 144 repositories.](docs/tickets/LITE-001-git-refresh.md)
+
+**Edit Markdown where you read it.** In Live Preview, move to a line or select a passage to reveal its Markdown. Type an `x` between the brackets of a task, or click its checkbox. Copy and Cut put Markdown on the clipboard. The formatting and table toolbars stay hidden by default.
+
+<details>
+<summary>More Live Preview shortcuts</summary>
+
+- **Move and select.** On macOS, Option-Left and Option-Right move by word. Option-Up and Option-Down move to logical line boundaries. Add Shift to select.
+- **Lists and code.** Enter continues a list and increments the next numbered item. Type a backtick or tilde fence with an optional language and press Enter to add its closing line. Press Enter at the end of that line to leave the block.
+- **Headings and quotes.** Move into an underlined heading to edit its `===` or `---` line. Enter continues a quote. Press Enter again on an empty quoted line to leave it.
+- **Quotes with lists or tables.** Click the left border or press Left at the start of a list item or a row's first cell. Edit the whole quote, including the `>` markers. Move out or press ⌘Enter to render it again. Escape cancels the edit.
+- **Exact source.** Select All preserves the original spacing when you copy. Partial selections balance formatting markers and may normalize equivalent delimiters. Use Editor Only to edit standalone table separators, horizontal rules, and the source of images and equations.
+
+</details>
+
+## Install on macOS
+
+Building from source requires Python 3.11+, the [pinned versions of Rust, Node.js, and pnpm](mise.toml), and the [Tauri prerequisites](docs/en/contribute/setup.mdx#prerequisites). Quit Lite first if it’s running.
+
+```sh
+git clone --branch lite https://github.com/ericvanlare/openidea-lite.git
+cd openidea-lite
+./lite/install_macos.py
+```
+
+Open `~/Applications/OpenIDEA Lite.app`. Local builds keep your profile and don’t update automatically. To update, quit Lite, pull the latest changes on `lite`, and rerun the installer. We’re testing [nightly builds for Apple Silicon](docs/tickets/LITE-002-nightlies.md).
+
+<details>
+<summary>What the installer does and how to check your build</summary>
+
+The [installer](lite/install_macos.py) runs focused tests, builds with locked dependencies, applies an ad hoc signature, and verifies the bundle before replacing the installed copy. It moves the app out of the build folder to avoid duplicate launcher results. It leaves your shell commands alone. If you open Lite during the build, quit it and rerun the installer.
+
+Local builds default to two Cargo jobs, optimization level 1, 16 codegen units, and no link-time optimization. You can override these with `CARGO_BUILD_JOBS` and `CARGO_PROFILE_RELEASE_*`.
+
+```sh
+"$HOME/Applications/OpenIDEA Lite.app/Contents/Resources/bin/openidea" --version
+```
+
+</details>
+
+## Settings
+
+**One profile for every folder.** Lite copies the [starter settings](lite/settings.toml) to `~/Library/Application Support/local.openidea.lite/settings.toml` on first launch. Edit that file and restart Lite. The `[lite]` switches apply to every folder, including new checkouts. Project settings can’t override them.
+
+<details>
+<summary>Choose which background features to turn on</summary>
+
+Set a switch to `true` to enable that feature. Some integrations need more than one switch.
+
+```toml
+[lite]
+backgroundIndexing = false  # Full symbol index
+languageServers = false     # Server-based navigation
+diagnostics = false         # Editor underlines and Problems
+buildDiscovery = false      # Run and build integrations
+dependencyDiscovery = false # Packages and libraries
+notifications = false       # Background alerts
+```
+
+With the full index off, project-wide TODO scanning waits for you to open its Project or Changes tab or request a refresh. Disk conflicts and direct responses to commands stay visible. Other notifications go to history as read.
+
+Under the same `[lite]` heading, set `markdownSyntaxReveal = false` to hide formatting markers or `markdownFormattingToolbar = true` to show the toolbars.
+
+</details>
+
+<details>
+<summary>See what Lite is doing in the background</summary>
+
+With Lite open, run the bundled launcher to get a [local activity snapshot](lite/OBSERVABILITY.md).
+
+```sh
+"$HOME/Applications/OpenIDEA Lite.app/Contents/Resources/bin/openidea" --activity
+```
+
+The snapshot includes filename walks, index refreshes, Git status checks, and fetches across windows. Lite keeps up to 512 completed events for 15 minutes in memory, without paths or file contents. Each `processCpuMs` covers the whole backend during that interval. Overlapping intervals can count the same CPU time twice.
+
+</details>
+
+## Built on OpenIDEA
+
+Lite began as a fork of [OpenIDEA v0.1.60](https://github.com/l0ng-ai/openidea/tree/v0.1.60). The OpenIDEA contributors built the Rust core, editor, keymap, and tool windows. Our [design](EDD.md) keeps the changes small so Lite can follow upstream development.
+
+<img align="left" width="56" src="src-tauri/icons/source/openidea-mark.svg" alt="Blink, a face between two curly braces on a yellow tile">
+
+**Meet Blink.** We kept OpenIDEA in the name to show where Lite comes from. We put a face between two braces on a bright yellow tile so you can spot Lite in the Dock. You can install both apps side by side, each with its own settings.
+
+<br clear="left">
+
+<details>
+<summary>Upstream OpenIDEA README · downloads, benchmarks, and community</summary>
+
+The downloads, Homebrew command, and benchmarks below are for [upstream OpenIDEA](https://github.com/l0ng-ai/openidea#readme). For Lite, follow [Install on macOS](#install-on-macos).
 
 <p align="center">
   English · <a href="README.zh-CN.md">简体中文</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.ru.md">Русский</a> · <a href="README.ja.md">日本語</a>
@@ -135,8 +203,10 @@ The plugin API is still a preview.
 
 - Contributing: see [CONTRIBUTING.md](CONTRIBUTING.md) and the [contributor docs](https://openidea.sh/en/contribute/setup).
 
+</details>
+
 ## License
 
-[Apache 2.0](LICENSE). Bundled third-party assets are listed in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
+[Apache 2.0](LICENSE) · [Notices](NOTICE) · [Third-party licenses](THIRD_PARTY_LICENSES.md)
 
 <sub>Not affiliated with JetBrains. IntelliJ IDEA is a trademark of JetBrains s.r.o.</sub>
