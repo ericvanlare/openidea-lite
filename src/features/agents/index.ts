@@ -784,7 +784,11 @@ export function activate(): () => void {
   } catch (error) {
     console.warn("Read Aloud unavailable", error);
   }
-  provideAgentsService({ openTaskWithPrompt, confirmDiscardAutomationPrompt });
+  provideAgentsService({
+    openTaskWithPrompt,
+    confirmDiscardAutomationPrompt,
+    automationOpen: () => useAutomations.getState().dialog.open,
+  });
   return () => {
     provideAgentsService(undefined);
     disposers.reverse().forEach((d) => d());

@@ -1,6 +1,6 @@
 # Engineering design · Update Lite without interrupting work
 
-**Approved for isolated tests** · [LITE-005](../docs/tickets/LITE-005-updates.md) · [Distribution](DISTRIBUTION.md) · [Nightlies](RELEASES.md)
+**Private rehearsal** · [LITE-005](../docs/tickets/LITE-005-updates.md) · [Distribution](DISTRIBUTION.md) · [Nightlies](RELEASES.md)
 
 ## Proposed decision
 
@@ -62,6 +62,8 @@ Keep release builds on **Open Release Page** during this work. Exercise the reus
 Test peer veto with a live process, timeout, work and membership changes, late responses, repeat attempts, all approved and release of input. Exercise real desktop windows where possible. Run signed disposable bundle tests covering stale or wrong ownership, contention, competing replacements, crashes around the exchange, recovery and successful startup. Separate isolated evidence from live release behavior. Developer ID, Gatekeeper, clean-Mac enrollment, live quit authorization, actual re-open and session restoration remain release checks.
 
 ## Review and verification
+
+The [private implementation design](https://github.com/ericvanlare/openidea-lite/commit/691f73a100fda92a440dd5d30b8aa1edfdac4866) was approved for isolated implementation. [Desktop and recovery results](../docs/tickets/LITE-005-updates.md#two-window-and-installer-tests) describe the remaining release gates.
 
 The [first review](https://github.com/ericvanlare/openidea-lite/commit/ce141567cc520cb08cd1d4ff667322331f925887) found that one signer could authorize both channels, a second check could substitute another release, and one window could stop work before another cancelled. The [second pass](https://github.com/ericvanlare/openidea-lite/commit/f7c1c4771230d825cdd87c81bbde1300c4a7cb23) approved isolated testing after the controls above were added. See the [test results](../docs/tickets/LITE-005-updates.md#isolated-rehearsal).
 

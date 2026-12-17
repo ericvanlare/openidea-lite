@@ -31,6 +31,9 @@ def check_bundle(app):
 
 
 def check_destination(app):
+    state = app.parent / ".lite-update.noindex"
+    if any(os.path.lexists(state / name) for name in ("pending.json", "direct.json")):
+        raise SystemExit(f"Resolve Lite direct update ownership or recovery at {state} before rebuilding.")
     if app.exists() or app.is_symlink():
         check_bundle(app)
     processes = subprocess.check_output(["/bin/ps", "-axww", "-o", "comm="], text=True)

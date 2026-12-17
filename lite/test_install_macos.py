@@ -47,6 +47,19 @@ class InstallerTests(unittest.TestCase):
         self.assertNotEqual(previous, self.installed.stat().st_ino)
         self.assertEqual(list(self.root.rglob("*.app")), [self.installed])
 
+    def test_rebuild_leaves_direct_install_and_recovery_alone(self):
+        installer.install(self.apps)
+        previous = self.installed.stat().st_ino
+        private = self.apps / ".lite-update.noindex"
+        private.mkdir()
+        for name in ["pending.json", "direct.json"]:
+            (private / name).touch()
+            with self.assertRaisesRegex(SystemExit, "direct update"):
+                installer.install(self.apps)
+            self.assert_preserved(previous)
+            (private / name).unlink()
+        self.build.assert_called_once()
+
     def test_partial_build_failure_preserves_install(self):
         installer.install(self.apps)
         previous = self.installed.stat().st_ino

@@ -50,13 +50,13 @@ import {
 } from "@/workbench/contributions";
 import { beginTermination, endTermination } from "./termination";
 import { RemoteCloseMessage } from "./RemoteCloseMessage";
-import { ask, type Ask } from "@/workbench/messages";
+import { ask, type Ask, type MessageRequest } from "@/workbench/messages";
 import { AUX_CLOSED, auxiliaryWindow, closeDocumentWindows, type AuxCloseResult } from "@/platform/auxWindow";
 
 /** Document ids the backend reports dirty in this window. */
 const dirtyDocs = new Set<number>();
 
-function dirtyDocumentIds(keepUntitled = false) {
+export function dirtyDocumentIds(keepUntitled = false) {
   const editor = maybeEditorService();
   const ids = new Set([...dirtyDocs, ...(editor?.dirtyDocumentIds?.() ?? [])]);
   for (const id of editor?.untitledDirtyDocumentIds?.() ?? []) {
@@ -172,6 +172,34 @@ export async function decideClose(input: CloseInput, deps: CloseDeps): Promise<b
   }
 }
 
+export function terminatePrompt(names: readonly string[]): MessageRequest {
+  return {
+    title:
+      names.length === 1
+        ? t("app.terminateProcesses.titleOne", { name: names[0]! })
+        : t("app.terminateProcesses.titleMany", { count: names.length }),
+    body:
+      names.length === 1
+        ? t("app.terminateProcesses.bodyOne", { name: names[0]! })
+        : t("app.terminateProcesses.bodyMany", { count: names.length, names: names.join(", ") }),
+    buttons: [{ id: "terminate", label: t("app.terminateProcesses.terminate"), primary: true }],
+    checkbox: t("app.terminateProcesses.dontAsk"),
+    icon: "warning",
+  };
+}
+
+export function unsavedPrompt(dirty: number, project: string | null): MessageRequest {
+  return {
+    title: t("app.unsaved.title"),
+    body: t("app.unsaved.body", { count: dirty, project: project ?? t("app.title.default") }),
+    buttons: [
+      { id: "discard", label: t("app.unsaved.discard") },
+      { id: "save", label: t("app.unsaved.save"), primary: true },
+    ],
+    icon: "warning",
+  };
+}
+
 async function confirmClose(input: CloseInput, deps: CloseDeps): Promise<boolean> {
   if (!input.quitting && input.windows <= 1 && input.confirmExit) {
     const r = await deps.ask({
@@ -186,19 +214,7 @@ async function confirmClose(input: CloseInput, deps: CloseDeps): Promise<boolean
   let terminateNames: readonly string[] = [];
   if (input.confirmTerminate && input.processes.length > 0) {
     const names = input.processes;
-    const r = await deps.ask({
-      title:
-        names.length === 1
-          ? t("app.terminateProcesses.titleOne", { name: names[0]! })
-          : t("app.terminateProcesses.titleMany", { count: names.length }),
-      body:
-        names.length === 1
-          ? t("app.terminateProcesses.bodyOne", { name: names[0]! })
-          : t("app.terminateProcesses.bodyMany", { count: names.length, names: names.join(", ") }),
-      buttons: [{ id: "terminate", label: t("app.terminateProcesses.terminate"), primary: true }],
-      checkbox: t("app.terminateProcesses.dontAsk"),
-      icon: "warning",
-    });
+    const r = await deps.ask(terminatePrompt(names));
     if (r.button !== "terminate") return false;
     if (r.checked) await deps.disableConfirmTerminate().catch(() => {});
     // Terminated after the save question below, so cancelling that keeps the processes alive.
@@ -239,15 +255,7 @@ async function confirmClose(input: CloseInput, deps: CloseDeps): Promise<boolean
     const dirty = input.dirty + (session?.dirty ?? 0);
     let save = input.saveConfirmed;
     if (!save && dirty > 0) {
-      const r = await deps.ask({
-        title: t("app.unsaved.title"),
-        body: t("app.unsaved.body", { count: dirty, project: input.project ?? t("app.title.default") }),
-        buttons: [
-          { id: "discard", label: t("app.unsaved.discard") },
-          { id: "save", label: t("app.unsaved.save"), primary: true },
-        ],
-        icon: "warning",
-      });
+      const r = await deps.ask(unsavedPrompt(dirty, input.project));
       if (r.button === "save") save = true;
       else if (r.button === "discard") {
         await session?.discard();
@@ -347,14 +355,14 @@ async function agentTasksForClose(deps: CloseDeps): Promise<readonly RunningAgen
   return (await deps.runningAgentTasks?.().catch(() => [])) ?? [];
 }
 
-let closing = false;
+export let closing = false;
 
 /**
  * A quit can start outside this window: the Dock or a logout on macOS, another window's action, a
  * remote client. Every prompt of that flow is drawn inside the window, so a minimized or covered
  * one asks without showing anything and the app looks stuck. Bring the window up before asking.
  */
-async function raiseWindowForPrompts(): Promise<void> {
+export async function raiseWindowForPrompts(): Promise<void> {
   if (!isTauri()) return;
   try {
     const { getCurrentWindow } = await import("@tauri-apps/api/window");
@@ -387,7 +395,7 @@ function forgetTabs(): boolean {
  * Takes the page out of keyboard and pointer input; the result puts it back and refocuses what had
  * focus. `inert` alone leaves the focused editor typing, so focus moves off it first.
  */
-function freezeInput(): () => void {
+export function freezeInput(): () => void {
   const focused = document.activeElement;
   if (focused instanceof HTMLElement) focused.blur();
   document.body.toggleAttribute("inert", true);

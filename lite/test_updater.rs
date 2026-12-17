@@ -5,6 +5,9 @@ use std::{fs, process::Command};
 use tauri::test::{mock_builder, mock_context, noop_assets};
 use tauri_plugin_updater::UpdaterExt;
 
+#[cfg(all(test, target_os = "macos"))]
+mod macos_update;
+
 fn main() {
     let mut ctx = mock_context(noop_assets());
     ctx.package_info_mut().version = "1.0.9".parse().unwrap();

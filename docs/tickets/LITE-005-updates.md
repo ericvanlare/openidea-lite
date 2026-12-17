@@ -1,6 +1,6 @@
 # LITE-005 · Update Lite without interrupting work
 
-**Status** Safeguards on the distribution branch · [Design](../../lite/UPDATES.md) · [Roadmap](../ROADMAP.md) · [Release pipeline](LITE-002-nightlies.md) · [Installation](LITE-004-distribution.md)
+**Status** Private desktop and installer trials on the distribution branch · [Design](../../lite/UPDATES.md) · [Roadmap](../ROADMAP.md) · [Release pipeline](LITE-002-nightlies.md) · [Installation](LITE-004-distribution.md)
 
 An update should be ready when the user finishes work. It must never quit the IDE, stop a running task or restart a session on its own.
 
@@ -33,13 +33,27 @@ The [design](../../lite/UPDATES.md) was approved for isolated testing on the sec
 - **Cancellation.** On macOS an update offers **Open Release Page**. No app replacement, restart or window close runs from that action. The native install command also refuses the inherited immediate path. Local builds still have no feed. Ordinary Quit and cache restarts are unchanged.
 - **Competing writers.** The [local rebuild script](../../lite/install_macos.py) checks bundle, executable and plist identities across the build. A fresh install uses exclusive creation. A metadata change detected at the final precheck aborts. A conflict detected after the swap preserves the staging directory and reports its path. The competing app may have moved there. Quit Lite and compare the two copies before selecting one. Never assume the one in Applications won.
 
+## Two-window and installer tests
+
+The [update close coordinator](../../src/features/app/updateClose.ts) collects decisions before saving or handing off. It holds autosave, compares native run IDs and document revisions, and asks once for jobs shared across windows. A changed or missing participant, a failed check or a timeout cancels the attempt. Active terminals, debuggers, agents, remote sessions and unsupported documents defer to ordinary Quit. The [tests](../../src/features/app/__tests__/updateClose.test.ts) include stale replies and a replacement job with the same name.
+
+In a separate development app, open two disposable local projects. Start one long-running job in the first and edit a text file in the second. Connect the coordinator to a hold in each webview with a unique identity. Record the handoff instead of restarting. The private driver used a temporary message channel. There is no release listener or installer command enabled by this test.
+
+| Action in the development app                                  | Observed                                              |
+| -------------------------------------------------------------- | ----------------------------------------------------- |
+| Leave a prompt unanswered through the deadline                 | Dialog dismissed, both windows usable, process alive  |
+| Approve termination, cancel the unsaved edit prompt            | Same process alive, draft intact, file unchanged      |
+| Change the draft while the prompt is open, then approve saving | Revision mismatch cancelled the attempt before saving |
+| Approve both prompts without changing work                     | File saved, exactly one handoff recorded              |
+
+The [macOS transaction](../../lite/macos_update.rs) runs only in the [offline rehearsal](../../lite/test_updater.sh). [Native tests](../../lite/test_macos_update.rs) create private ad hoc signed bundles and fixture enrollment. They check owner eligibility, exact approval, stale receipts, lock contention and tampering. Child processes exit before and after the atomic exchange. Recovery reads both bundles, never repeats the exchange, and advances the receipt only after a matching healthy launch. A simulated stop between receipt advancement and journal cleanup is recoverable. The source installer respects the shared lock and refuses a pending recovery or direct receipt.
+
 ## Remaining work
 
-A two-window experiment deferred process termination and discard until both windows agreed. Veto, missing consent and changed work kept the effects pending. This used mocked callbacks. Real update relaunch still needs a reversible preflight across documents, remote backends, terminals and agents. The [current close guard](../../src/features/app/closeGuard.ts) can do irreversible work before the final window barrier.
-
-[Atomic exchange and exclusive rename](https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/man/man2/rename.2) solve different problems. An exchange can displace a newer app. Moving the old app aside and publishing exclusively preserved the competing app in two race tests, but a simulated crash left the launch path empty. An advisory lock only coordinates participants. [Homebrew](https://docs.brew.sh/FAQ) can replace contents in place. Neither the [Tauri installer](https://v2.tauri.app/plugin/updater/) nor [Sparkle’s installer architecture](https://github.com/sparkle-project/Sparkle/blob/2.x/Documentation/Installation.md) established safe arbitration with independent writers in this investigation.
-
-Keep in-place updates blocked until competing writes and crash recovery pass together. Verify two signed builds on a clean Mac before enabling automatic installation.
+- Bind the private coordinator to one native update owner. Check the offer, work and participants at the final exit boundary. Exercise a real quit, veto, restart and restored session. Keep **Open Release Page** until then.
+- Establish direct installation origin independently of the shared app bytes. Homebrew owns cask upgrades. A missing receipt or ambiguous origin must prevent automatic replacement. Test real enrollment and migration on a clean Mac.
+- A writer replacing the app before the last check wins. A writer replacing it **during** the exchange can still be displaced into the private recovery directory. Both bundles survived the test and further installation was blocked. [Atomic exchange](https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/man/man2/rename.2) provides no conditional comparison. Moving the old app aside first left a crash gap. Swapping only Contents modified a moved app and failed against an in-place writer. Keep unattended replacement disabled until supported installers coordinate safely.
+- Verify two Developer ID signed builds, notarization, protected channel signatures and installation on a clean Mac. The private tests cover process interruption, with power loss and actual launch recovery still to verify.
 
 ## Done when
 
