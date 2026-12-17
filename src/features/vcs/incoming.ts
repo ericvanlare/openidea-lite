@@ -1,11 +1,17 @@
+import { isPowerSaveMode } from "@/platform/editorSettings";
 import { isCancelled, isTauri } from "@/platform/ipc";
 import { hostSupports } from "@/platform/hostCommands";
 import { onWorkflowSettingsChange, workflowSettings } from "@/platform/workflowSettings";
 import { cancelIncomingCheck, fetchIncomingRemotes, inspectIncomingRefs } from "./incomingRequest";
 import { errorMessage, logConsole } from "./ops";
-import { batchIncomingRefs, refreshNow, useVcs, type VcsState } from "./store";
+import { refreshNow, useVcs, type VcsState } from "./store";
 
 const FIRST_DELAY = 20_000;
+
+function incomingMode() {
+  const mode = workflowSettings().vcs.git.incomingCheck;
+  return isPowerSaveMode() && mode !== "check" ? "never" : mode;
+}
 
 const intervalMs = () => workflowSettings().vcs.git.incomingCheckInterval * 60_000;
 
@@ -104,13 +110,7 @@ export function installIncomingCheck(): () => void {
     clearTimeout(timer);
     const { available, hasRemotes, roots, unavailableRoots } = useVcs.getState();
     const hasActiveRoots = roots.length > 0 || unavailableRoots.length === 0;
-    if (
-      !disposed &&
-      available &&
-      hasActiveRoots &&
-      hasRemotes !== false &&
-      workflowSettings().vcs.git.incomingCheck !== "never"
-    ) {
+    if (!disposed && available && hasActiveRoots && hasRemotes !== false && incomingMode() !== "never") {
       timer = setTimeout(() => void check(), delay);
     }
   };
@@ -119,19 +119,18 @@ export function installIncomingCheck(): () => void {
     if (running) return;
     running = true;
     const started = generation;
-    let flushRefs: (() => void) | undefined;
     const stale = () => disposed || generation !== started;
     try {
       const s = useVcs.getState();
       if (!s.available) return;
-      const mode = workflowSettings().vcs.git.incomingCheck;
+      const mode = incomingMode();
+      if (mode === "never") return;
       const roots = incomingRoots(s);
       if (!roots.length) return;
-      if (mode === "check") return await checkIncoming(roots, stale);
-      if (roots.length > 1) flushRefs = batchIncomingRefs();
-      if ((await fetchIncoming(roots, mode === "always" ? new Map() : deferred, stale)) && !stale()) await refreshNow();
+      if (mode === "check") await checkIncoming(roots, stale);
+      else if ((await fetchIncoming(roots, mode === "always" ? new Map() : deferred, stale)) && !stale())
+        await refreshNow();
     } finally {
-      flushRefs?.();
       running = false;
       schedule(stale() ? FIRST_DELAY : intervalMs());
     }
@@ -155,7 +154,7 @@ export function installIncomingCheck(): () => void {
       restart();
     else if (s.hasRemotes !== prev.hasRemotes && (s.hasRemotes === false || prev.hasRemotes === false)) restart();
   });
-  const unsubMode = onWorkflowSettingsChange((w) => w.vcs.git.incomingCheck, restart);
+  const unsubMode = onWorkflowSettingsChange(incomingMode, restart);
   const unsubInterval = onWorkflowSettingsChange(
     (w) => w.vcs.git.incomingCheckInterval,
     () => {

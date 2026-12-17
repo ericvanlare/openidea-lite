@@ -789,6 +789,7 @@ pub async fn vcs_branch_info(host: &Host, window: &str, repo: Option<PathBuf>) -
         if let Some(backend) = project.backend(repo.as_deref()) {
             return Ok(BranchInfo { head: backend.head_label(), ..BranchInfo::default() });
         }
+        let _activity = activity::start(Work::GitBranchInfo, Some(1));
         project.with_log_repo_at(repo.as_deref(), |r| r.branch_info())
     })
     .await

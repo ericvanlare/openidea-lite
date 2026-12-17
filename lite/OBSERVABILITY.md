@@ -18,6 +18,7 @@ Instrument the actual work once at each boundary. Use fixed operation and trigge
 | Index refresh         | Ignore rules or scope change                                   | Files discovered by the walk                                   |
 | Directory walk        | File watcher batch                                             | Files yielded across recursive walks                           |
 | Git status            | Full or path-scoped request, initiator unknown                 | Git repositories in scope for full, paths requested for scoped |
+| Git branch info       | Full branch details requested through `vcs_branch_info`        | Repository requests, one per call                              |
 | Git fetch             | Incoming check with the background flag or other fetch request | Repository requests, one per call                              |
 
 In `ide-index`, time the initial walk separately. At the worker's job dispatch, a scope change supersedes queued ignore rules. Record only the scan that actually ran. Return the existing discovered count through `full_scan` and preserve page release. A cancelled scan may leave its count unknown. Leave snapshot reconciliation and symbol-index startup alone. In a changed-path batch, start one interval lazily at the first recursive directory walk. End it after the changed-path loop, before individual file lookups. Sum the returned walk lengths, including overlapping results. This interval can include intervening metadata checks. Ordinary file saves create no directory-walk event.

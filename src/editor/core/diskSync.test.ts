@@ -49,14 +49,14 @@ describe("window disk synchronization", () => {
     expect(vi.mocked(executeAction).mock.calls).toEqual([["project.refresh"], ["vcs.refresh"]]);
   });
 
-  it("keeps disk and project tree sync on focus without scanning VCS in Power Save Mode", async () => {
+  it("checks open documents without reloading the tree or VCS on focus in Power Save Mode", async () => {
     const sync = vi.fn().mockResolvedValue(undefined);
     dispose = installDiskSync(sync, () => true);
     useProject.setState({ settings: { general: { powerSaveMode: true } } });
     focus();
     await vi.advanceTimersByTimeAsync(200);
     expect(sync).toHaveBeenCalledOnce();
-    expect(vi.mocked(executeAction).mock.calls).toEqual([["project.refresh"]]);
+    expect(executeAction).not.toHaveBeenCalled();
   });
 
   it("defaults on for older settings and does nothing when the setting is off", async () => {

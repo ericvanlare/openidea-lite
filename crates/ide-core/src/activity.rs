@@ -16,6 +16,7 @@ pub enum Work {
     DirectoryWalk,
     GitStatus,
     GitStatusPaths,
+    GitBranchInfo,
     BackgroundFetch,
     OtherFetch,
 }
@@ -44,6 +45,7 @@ impl Event {
             Work::DirectoryWalk => ("directory_walk", "watcher", "files_discovered"),
             Work::GitStatus => ("git_status", "unknown", "repositories"),
             Work::GitStatusPaths => ("git_status_paths", "unknown", "paths_requested"),
+            Work::GitBranchInfo => ("git_branch_info", "unknown", "repository_requests"),
             Work::BackgroundFetch => ("git_fetch", "background", "repository_requests"),
             Work::OtherFetch => ("git_fetch", "other", "repository_requests"),
         };

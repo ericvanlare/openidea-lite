@@ -28,10 +28,9 @@ export function installDiskSync(sync: () => Promise<void>, canSync: () => boolea
       running = true;
       try {
         await sync();
-        if (enabled() && useProject.getState().project === project && !lightEdit) {
+        if (enabled() && useProject.getState().project === project && !lightEdit && !isPowerSaveMode()) {
           void executeAction("project.refresh");
-          // Power Save relies on watchers and manual refresh instead of scanning every repo on focus.
-          if (!isPowerSaveMode()) void executeAction("vcs.refresh");
+          void executeAction("vcs.refresh");
         }
       } catch (e) {
         console.warn("Cannot synchronize external file changes", e);

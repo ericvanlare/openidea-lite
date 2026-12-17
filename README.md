@@ -120,7 +120,7 @@ You can [commit selected changes, stash, rebase, and resolve conflicts](https://
 
 In a test with just over a million files, the first 512 filenames were searchable 0.28 seconds after the scan began. The full scan took 16.26 seconds.
 
-Power Save Mode limits some Git reads to two at a time, which can delay branch labels. The [performance guide](lite/PERFORMANCE.md) covers these tests and how to check CPU and memory use on your Mac.
+Power Save Mode pauses scheduled Git fetches. When you switch back to Lite, it checks open files for external edits and lets the file watcher update the Project tree. You can still fetch manually. Opening Commit with ⌘0 refreshes Git status. The [performance guide](lite/PERFORMANCE.md) explains how to check CPU and memory use on your Mac.
 
 ## Markdown
 

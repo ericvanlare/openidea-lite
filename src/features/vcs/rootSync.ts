@@ -1,11 +1,12 @@
 import type { BranchInfo, FileStatus } from "@/bindings";
+import { isPowerSaveMode } from "@/platform/editorSettings";
 import { call, commands, onIdeEvent } from "@/platform/ipc";
 import { tx } from "@/platform/i18n";
 import { onWorkflowSettingsChange, workflowSettings } from "@/platform/workflowSettings";
 import { setFileDecorations, type DecorationSegment, type FileDecoration } from "@/workbench/contributions";
 import { logRead } from "./log/reads";
 import { rootOf } from "./model";
-import { deferIncomingRefs, unfetchedBranch, useVcs, vcsKindOf, type RepoHead } from "./store";
+import { unfetchedBranch, useVcs, vcsKindOf, type RepoHead } from "./store";
 import { outgoingCount } from "./syncCommits";
 
 const PROVIDER = "vcs-root-sync";
@@ -142,7 +143,14 @@ export function installRootSync(): () => void {
     return git.length > 1 ? git : [];
   };
 
+  // Status already supplies branch names. Full branch info can walk the entire commit history.
+  const namesOnly = () => isPowerSaveMode() && !workflowSettings().vcs.git.showSyncDetailsInProjectView;
+
   const update = async () => {
+    if (namesOnly()) {
+      branches.clear();
+      return render();
+    }
     const roots = visibleRoots();
     if (!roots.length) return publish(new Map());
     const current = () => !disposed && !pending;
@@ -162,12 +170,16 @@ export function installRootSync(): () => void {
     if (!roots.length) return publish(new Map());
     const s = useVcs.getState();
     const detailed = workflowSettings().vcs.git.showSyncDetailsInProjectView;
+    const heads = namesOnly() ? s.heads : null;
     // A nested non-Git root still owns its files even though it has no Git decoration.
     const changed = detailed ? changedByRoot(s.status, s.roots) : null;
     const next = new Map<string, FileDecoration>();
     for (const root of roots) {
       const info = branches.get(root);
-      if (detailed) {
+      if (heads) {
+        const head = heads[root]?.head;
+        if (head) next.set(root, { suffix: [{ text: head }], suffixColor: SUFFIX_COLOR });
+      } else if (detailed) {
         const suffix = info
           ? rootSyncSuffix(
               info,
@@ -226,9 +238,9 @@ export function installRootSync(): () => void {
     else if (s.status !== prev.status || s.unfetched !== prev.unfetched) render();
   });
   const offGit = onIdeEvent("vcsChanged", () => {
-    if (!deferIncomingRefs(scheduleSoon)) scheduleSoon();
+    if (!namesOnly()) scheduleSoon();
   });
-  const offSettings = onWorkflowSettingsChange((s) => s.vcs.git.showBranchInProjectView, schedule);
+  const offSettings = onWorkflowSettingsChange((s) => [s.vcs.git.showBranchInProjectView, namesOnly()], schedule);
   const offDetails = onWorkflowSettingsChange((s) => s.vcs.git.showSyncDetailsInProjectView, render);
   schedule();
   return () => {

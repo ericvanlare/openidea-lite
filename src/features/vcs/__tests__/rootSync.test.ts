@@ -75,7 +75,7 @@ describe("installRootSync", () => {
       status: "ok",
       data: root === "/p" ? info("main", "origin/main", 1, 0) : info("dev", null),
     }));
-    useVcs.setState({ available: true, roots: ["/p", "/p/lib"], kinds: {}, status: [] });
+    useVcs.setState({ available: true, roots: ["/p", "/p/lib"], heads: {}, kinds: {}, status: [] });
   });
 
   afterEach(() => {
@@ -83,8 +83,26 @@ describe("installRootSync", () => {
     useProject.setState({ settings: null });
   });
 
-  it.each([true, false])("shares the Git Log read slots with Power Save %s", async (powerSaveMode) => {
-    useProject.setState({ settings: { general: { powerSaveMode } } });
+  it("uses status HEADs for plain labels in Power Save, even after Git events", async () => {
+    const roots = Array.from({ length: 48 }, (_, i) => "/p/" + i);
+    const heads = Object.fromEntries(roots.map((root) => [root, { head: "main", headCommit: "c1" }]));
+    useVcs.setState({ roots, heads });
+    useProject.setState({ settings: { general: { powerSaveMode: true } } });
+    dispose = installRootSync();
+    expect(getFileDecoration("/p/47")?.suffix?.[0]?.text).toBe("main");
+    gitChanged();
+    useVcs.setState({ heads: { ...heads, "/p/47": { head: null, headCommit: "c1" } } });
+    await settle();
+    expect(getFileDecoration("/p/47")?.suffix).toBeUndefined();
+    expect(ipc.branchInfo).not.toHaveBeenCalled();
+    useProject.setState({ settings: null });
+    await vi.waitFor(() => expect(ipc.branchInfo).toHaveBeenCalledTimes(roots.length));
+  });
+
+  it.each([true, false])("shares the Git Log read slots for sync details with Power Save %s", async (powerSaveMode) => {
+    useProject.setState({
+      settings: { general: { powerSaveMode }, vcs: { git: { showSyncDetailsInProjectView: true } } },
+    } as never);
     const roots = ["/a", "/b", "/c", "/d"];
     useVcs.setState({ roots });
     const gate = deferred<void>();

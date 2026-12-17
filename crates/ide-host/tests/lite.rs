@@ -48,6 +48,7 @@ async fn lite_mixed_project_warms_names_without_symbol_indexing() {
     main.refresh_repositories();
     assert_eq!(main.repos().roots().len(), 2);
     assert!(!ops::vcs::vcs_status(&host, "main").await.unwrap().is_empty());
+    ops::vcs::vcs_branch_info(&host, "main", Some(root.join("web"))).await.unwrap();
     let doc = ops::doc::doc_open(&host, "main", file.clone()).await.unwrap();
     assert_eq!(doc.language.as_str(), "kotlin");
     assert!(main.lsp.servers().is_empty());
@@ -107,6 +108,7 @@ async fn lite_mixed_project_warms_names_without_symbol_indexing() {
         ("directory_walk", "watcher"),
         ("git_status", "unknown"),
         ("git_status_paths", "unknown"),
+        ("git_branch_info", "unknown"),
         ("git_fetch", "background"),
         ("git_fetch", "other"),
     ] {
