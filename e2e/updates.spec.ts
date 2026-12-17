@@ -32,7 +32,7 @@ for (const windowKind of ["project", "welcome", "lightEdit"]) {
       await checkForUpdates();
     }, windowKind);
     await expect(page.getByRole("status").filter({ hasText: "OpenIDEA Lite 99.0.0 is available" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Install and Restart", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Open Release Page", exact: true })).toBeVisible();
   });
 }
 

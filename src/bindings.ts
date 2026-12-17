@@ -481,6 +481,7 @@ export const commands = {
 	 *  with `app_restart`. One install runs at a time.
 	 */
 	appInstallUpdate: (source: UpdateSource, request: RequestId, onProgress: Channel<UpdateProgress>) => typedError<null, IdeError>(__TAURI_INVOKE("app_install_update", { source, request, onProgress })),
+	appLiteUpdate: (action: string, token: string, data: string) => typedError<string, IdeError>(__TAURI_INVOKE("app_lite_update", { action, token, data })),
 	appLogLocation: () => typedError<LogLocation, IdeError>(__TAURI_INVOKE("app_log_location")),
 	/**
 	 *  Snapshot of process memory and subsystem sizes, summed over all projects.
@@ -11868,6 +11869,8 @@ export type GeneralSettings = {
 	updateSource?: string,
 	/**  `stable` | `nightly`; defaults to the running build's channel. */
 	updateChannel?: string,
+	/**  Empty keeps the legacy auto-check preference. */
+	updateMode?: string,
 	autoCheckUpdates?: boolean,
 	/**  System Settings › Updates: open the What's New page after the app starts a new version. */
 	showWhatsNewAfterUpdate?: boolean,
@@ -22195,6 +22198,7 @@ export type UpdateCheck = {
 export type UpdateInfo = {
 	version: string,
 	currentVersion: string,
+	offerId?: string | null,
 	notes: string | null,
 	date: string | null,
 };

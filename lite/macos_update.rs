@@ -1,4 +1,4 @@
-//! Private LITE-005 transaction. Only the offline rehearsal links this until release verification.
+//! Private LITE-005 transaction. Only the private rehearsal links this until release verification.
 use serde::{Deserialize, Serialize};
 use std::ffi::CString;
 use std::fs::{self, File};
@@ -6,15 +6,15 @@ use std::io::{Error, Result};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-const APP: &str = "OpenIDEA Lite.app";
+pub(super) const APP: &str = "OpenIDEA Lite.app";
 const STATE: &str = ".lite-update.noindex";
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Bundle {
     dev: u64,
     inode: u64,
-    build: u64,
-    seal: String,
+    pub(super) build: u64,
+    pub(super) seal: String,
 }
 
 #[derive(Serialize, Deserialize, PartialEq)]
@@ -77,12 +77,21 @@ fn record(path: &Path, value: &impl Serialize) -> Result<()> {
     File::open(dir)?.sync_all()
 }
 
+// A concurrently spawned subprocess can briefly retain an inherited descriptor.
+struct Lock(File);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 impl Install<'_> {
-    fn state(&self) -> PathBuf {
+    pub(super) fn state(&self) -> PathBuf {
         self.applications.join(STATE)
     }
 
-    fn lock(&self) -> Result<File> {
+    fn lock(&self) -> Result<Lock> {
         let dir = self.state();
         require(
             self.owner == Owner::Direct
@@ -98,10 +107,10 @@ impl Install<'_> {
             .custom_flags(libc::O_NOFOLLOW_ANY)
             .open(self.applications.join(".openidea-lite.lock"))?;
         lock.try_lock().map_err(Error::from)?;
-        Ok(lock)
+        Ok(Lock(lock))
     }
 
-    fn inspect(&self, path: &Path) -> Result<Bundle> {
+    pub(super) fn inspect(&self, path: &Path) -> Result<Bundle> {
         let meta = path.symlink_metadata()?;
         require(meta.is_dir() && path.canonicalize()? == path)?;
         let (build, seal) = (self.verify)(path)?;
@@ -121,6 +130,51 @@ impl Install<'_> {
         let (live, staged) =
             if swapped { (&plan.candidate, &plan.old.installed) } else { (&plan.old.installed, &plan.candidate) };
         Ok(self.inspect(&plan.old.path)? == *live && self.inspect(&self.state().join(APP))? == *staged)
+    }
+
+    pub fn enrolled(&self, running: &Bundle) -> Result<()> {
+        let _lock = self.lock()?;
+        let live = self.receipt()?;
+        require(!pending(&self.state())? && running == &live.installed && self.inspect(&live.path)? == *running)
+    }
+
+    /// Replace only a known inactive bundle. An interrupted rotation may leave an
+    /// unrecognized file, which requires inspection instead of automatic deletion.
+    pub fn stage(&self, incoming: &Path, approved: (u64, &str), running: &Bundle) -> Result<Exchange> {
+        let _lock = self.lock()?;
+        let dir = self.state();
+        let path = dir.join(APP);
+        let old = self.receipt()?;
+        let candidate = self.inspect(incoming)?;
+        require(
+            !pending(&dir)?
+                && &old.installed == running
+                && self.inspect(&old.path)? == *running
+                && candidate.dev == running.dev
+                && candidate.build > running.build
+                && (candidate.build, candidate.seal.as_str()) == approved,
+        )?;
+        let inactive = dir.join("inactive.json");
+        if path.try_exists()? {
+            let known: Bundle = serde_json::from_slice(&fs::read(&inactive)?)?;
+            require(self.inspect(&path)? == known)?;
+            let retired = tempfile::tempdir_in(&dir)?;
+            let prior = retired.path().join(APP);
+            fs::rename(&path, &prior)?;
+            if self.inspect(&prior).ok() != Some(known) {
+                let _ = retired.keep();
+                return Err(Error::other("Conflicting inactive bundle"));
+            }
+        }
+        let from = CString::new(incoming.as_os_str().as_encoded_bytes())?;
+        let to = CString::new(path.as_os_str().as_encoded_bytes())?;
+        // SAFETY: valid C strings, exclusive destination.
+        if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } != 0 {
+            return Err(Error::last_os_error());
+        }
+        require(self.inspect(&path)? == candidate)?;
+        record(&inactive, &candidate)?;
+        Ok(Exchange { old, candidate })
     }
 
     /// Bind the two verified bundles to the offer at staging. The caller retains this plan
@@ -180,6 +234,7 @@ impl Install<'_> {
                 // Process stopped between updating the receipt and clearing the journal.
                 require(receipt.installed == plan.candidate)?;
             }
+            record(&dir.join("inactive.json"), &plan.old.installed)?;
             Recovery::Confirmed
         };
         fs::remove_file(journal)?;

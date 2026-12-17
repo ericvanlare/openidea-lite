@@ -638,6 +638,8 @@ impl WindowsState {
         if on {
             *self.tab_closes.lock() = None;
         } else {
+            #[cfg(lite_rehearsal)]
+            crate::rehearsal::cancel();
             self.restart.store(false, Ordering::SeqCst);
         }
     }

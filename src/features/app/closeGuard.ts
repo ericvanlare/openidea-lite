@@ -636,7 +636,15 @@ async function confirmQuit(deps: CloseDeps): Promise<boolean> {
 
 /** Quit: confirm once (if enabled), then let the backend close every window. */
 export async function quitApp(deps: CloseDeps = defaultDeps): Promise<void> {
-  if (isTauri() && (await confirmQuit(deps))) await commands.appQuit();
+  if (!isTauri()) return;
+  if (import.meta.env.VITE_LITE_REHEARSAL === "1") {
+    const token = await call(commands.appLiteUpdate("intent", "", "")).catch(() => null);
+    if (token !== null) {
+      await call(commands.appLiteUpdate((await confirmQuit(deps)) ? "quit" : "veto", token, ""));
+      return;
+    }
+  }
+  if (await confirmQuit(deps)) await commands.appQuit();
 }
 
 export function installCloseGuard(deps: CloseDeps = defaultDeps): () => void {

@@ -792,6 +792,7 @@ mod tests {
             background: false,
         };
         let update = ide_core::updates::UpdateInfo {
+            offer_id: None,
             version: "9.9.9".into(),
             current_version: "0.1.0".into(),
             notes: None,

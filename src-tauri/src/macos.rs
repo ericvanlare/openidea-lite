@@ -575,6 +575,8 @@ pub fn intercept_system_quit(app: &AppHandle) {
 
 unsafe extern "C-unwind" fn should_terminate(_this: *mut AnyObject, _selector: Sel, _sender: *mut AnyObject) -> usize {
     let Some(app) = APP.get() else { return TERMINATE_NOW };
+    #[cfg(lite_rehearsal)]
+    crate::rehearsal::system();
     // Our own quit exits through the event loop; a system quit during it goes ahead.
     if app.try_state::<WindowsState>().is_none_or(|w| w.quitting()) {
         return TERMINATE_NOW;

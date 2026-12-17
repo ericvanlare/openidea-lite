@@ -1323,6 +1323,8 @@ pub struct GeneralSettings {
     pub update_source: String,
     /// `stable` | `nightly`; defaults to the running build's channel.
     pub update_channel: String,
+    /// Empty keeps the legacy auto-check preference.
+    pub update_mode: String,
     pub auto_check_updates: bool,
     /// System Settings › Updates: open the What's New page after the app starts a new version.
     pub show_whats_new_after_update: bool,
@@ -1346,6 +1348,7 @@ impl Default for GeneralSettings {
             power_save_mode: false,
             project_name: String::new(),
             update_source: "auto".into(),
+            update_mode: String::new(),
             update_channel: crate::updates::UpdateChannel::of_version(env!("CARGO_PKG_VERSION")).as_str().into(),
             auto_check_updates: true,
             show_whats_new_after_update: true,

@@ -16,6 +16,7 @@ export const CLIENT_SETTINGS_KEYS = [
   "general.closeRemoteWindow",
   "general.updateSource",
   "general.updateChannel",
+  "general.updateMode",
   "general.autoCheckUpdates",
   "general.showWhatsNewAfterUpdate",
   "general.lastRunVersion",

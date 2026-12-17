@@ -63,7 +63,7 @@ Test peer veto with a live process, timeout, work and membership changes, late r
 
 ## End-to-end macOS rehearsal
 
-Use two separately compiled Apple Silicon Lite apps in a disposable directory. Each embeds the desktop UI, version and the same isolated app identifier, public keys, loopback feed and approved installation root at build time. Gate the rehearsal on an explicit macOS debug build switch. Ordinary development builds and all release builds keep their existing feed and installation restrictions. The driver may control the UI and inspect evidence. Only Lite may download, choose to quit, exchange, relaunch and confirm startup. Keep private keys outside both apps and the checkout, clean up after testing, and never publish these binaries.
+The driver defaults to headless verification. Passing `--desktop` explicitly enables the focus-taking window tests. Use two separately compiled Apple Silicon Lite apps in a disposable directory. Each embeds the desktop UI, version and the same isolated app identifier, public keys, loopback feed and approved installation root at build time. Gate the rehearsal on an explicit macOS debug build switch. Ordinary development builds and all release builds keep their existing feed and installation restrictions. The driver may control the UI and inspect evidence. Only Lite may download, choose to quit, exchange, relaunch and confirm startup. Keep private keys outside both apps and the checkout, clean up after testing, and never publish these binaries.
 
 ### Feed and ownership
 
@@ -82,6 +82,8 @@ Use two separately compiled Apple Silicon Lite apps in a disposable directory. E
 Exercise the UI in the isolated app. Count feed requests. Test opt-in channels, no automatic requests in Manual, notify without download, explicit staging, rejection of wrong signatures, stale authorization, a cancelled close, successful install on ordinary quit with no relaunch, and an explicit relaunch across real windows with restored projects and tabs. Verify executable identities, process exit and launch counts, and recovery state. Check the local build and managed destination stay ineligible. Record limitations separately. Real Developer ID, notarization, public discovery and promotion, clean-machine installation, migration and hostile external races remain production gates.
 
 ## Review and verification
+
+The end-to-end design passed pre-implementation review at `910a58a29`. See the [private build procedure and results](../docs/tickets/LITE-005-updates.md#end-to-end-macos-trial).
 
 The [private implementation design](https://github.com/ericvanlare/openidea-lite/commit/691f73a100fda92a440dd5d30b8aa1edfdac4866) was approved for isolated implementation. [Desktop and recovery results](../docs/tickets/LITE-005-updates.md#two-window-and-installer-tests) describe the remaining release gates.
 

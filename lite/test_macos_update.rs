@@ -92,7 +92,12 @@ fn stale_receipt_and_ambiguous_journal_fail_closed() -> Result<()> {
 #[test]
 fn changed_or_cancelled_offer_never_replaces_the_app() -> Result<()> {
     fixture(|i, plan| {
-        assert!(i.apply(plan, || false).is_err());
+        let mut reached = false;
+        let result = i.apply(plan, || {
+            reached = true;
+            false
+        });
+        assert!(reached && result.is_err(), "unexpected cancellation result {result:?}");
         assert_eq!(i.recover(None)?, Recovery::Unapplied);
         let staged = i.state().join(APP);
         let plan = i.prepare((10, &verify(&staged)?.1))?;
@@ -180,4 +185,27 @@ fn interrupted_exchange() -> Result<()> {
         })?;
     }
     Ok(())
+}
+
+#[test]
+fn only_rotate_recognized_bundles_after_healthy_launch() -> Result<()> {
+    fixture(|i, plan| {
+        let live = plan.old.path.clone();
+        let first = plan.old.installed.clone();
+        i.enrolled(&first)?;
+        let next = i.state().join("incoming.app");
+        bundle(&next, 11)?;
+        let seal = verify(&next)?.1;
+        assert!(i.stage(&next, (11, &seal), &first).is_err());
+        i.apply(plan, || true)?;
+        let second = i.inspect(&live)?;
+        assert!(i.enrolled(&second).is_err());
+        assert_eq!(i.recover(Some(&second))?, Recovery::Confirmed);
+        assert!(i.enrolled(&first).is_err());
+        let third = i.stage(&next, (11, &seal), &second)?;
+        i.apply(third, || true)?;
+        assert_eq!(i.inspect(&live)?.build, 11);
+        assert_eq!(i.inspect(&i.state().join(APP))?, second);
+        Ok(())
+    })
 }

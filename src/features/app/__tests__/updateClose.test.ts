@@ -194,3 +194,32 @@ it("a real hold detects replacement of a job with the same name and restores inp
   expect(document.body.hasAttribute("inert")).toBe(false);
   expect(resume).toHaveBeenCalledOnce();
 });
+
+it("withdraws a save when native authorization changes after a vote", async () => {
+  const { editor, ask, jobs, resume } = desktop();
+  jobs.mockResolvedValue([]);
+  editor.dirtyDocumentIds.mockReturnValue([7]);
+  vi.spyOn(commands, "docSnapshot").mockResolvedValue({ status: "ok", data: { version: 4, dirty: true } as never });
+  ask.mockResolvedValue({ button: "save", checked: false });
+  const authorize = vi.fn().mockRejectedValue(Error("changed channel"));
+  const commit = vi.fn(async () => true);
+  expect(
+    await coordinateRelaunch(
+      async () => [{ id: "a", hold: (signal) => holdForUpdate(signal, authorize) }],
+      () => true,
+      commit,
+    ),
+  ).toBe(false);
+  expect(authorize).toHaveBeenCalledOnce();
+  expect(editor.saveAll).not.toHaveBeenCalled();
+  expect(commit).not.toHaveBeenCalled();
+  expect(resume).toHaveBeenCalledOnce();
+});
+
+it("releases all participants when native handoff is refused", async () => {
+  const { a, b, members, authorized } = rehearsal();
+  const commit = vi.fn().mockRejectedValue(Error("new window"));
+  expect(await coordinateRelaunch(members, authorized, commit)).toBe(false);
+  expect(commit).toHaveBeenCalledOnce();
+  for (const p of [a, b]) expect(p.release).toHaveBeenCalledOnce();
+});

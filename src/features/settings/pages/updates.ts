@@ -54,6 +54,28 @@ const IDE_UPDATES: SectionSpec = {
   ],
 };
 
+if (import.meta.env.VITE_LITE_REHEARSAL === "1") {
+  IDE_UPDATES.options = IDE_UPDATES.options
+    .filter((o) => !("key" in o) || o.key !== "general.updateSource")
+    .map((o) => {
+      if (!("key" in o)) return o;
+      if (o.key === "general.updateChannel")
+        return { ...o, hint: "Nightly is opt-in. Switching channels never downgrades the app." };
+      if (o.key !== "general.autoCheckUpdates") return o;
+      return {
+        kind: "select",
+        key: "general.updateMode",
+        label: "IDE updates",
+        hint: "Automatic downloads updates and installs them when you quit. Notify only checks for updates. Manual waits for Check Now.",
+        options: [
+          { value: "automatic", label: "Automatic" },
+          { value: "notify", label: "Notify only" },
+          { value: "manual", label: "Manual" },
+        ],
+      };
+    });
+}
+
 /** The language servers and debuggers the IDE installed (`toolDownloads`, host settings). */
 const LANGUAGE_SERVER_UPDATES: SectionSpec = {
   title: "Language Servers",

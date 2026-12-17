@@ -22,6 +22,7 @@ import {
 
 export interface UpdateHold {
   runs: string;
+  revisions?(): Record<number, [number, boolean]>;
   decide(confirmRuns: boolean): Promise<boolean>;
   check(): Promise<boolean>;
   save(): Promise<boolean>;
@@ -35,12 +36,12 @@ export interface UpdateWindow {
 
 let pending = false;
 
-/** All effects except explicitly approved saves belong to a single, synchronous native handoff.
+/** All effects except explicitly approved saves belong to a single native handoff.
  * The caller must recheck the ready offer, window generation and work at that boundary. */
 export async function coordinateRelaunch(
   windows: () => Promise<UpdateWindow[]>,
   current: () => boolean,
-  handoff: () => boolean,
+  handoff: () => boolean | Promise<boolean>,
   timeout = 120_000,
 ): Promise<boolean> {
   if (pending || !current()) return false;
@@ -78,7 +79,8 @@ export async function coordinateRelaunch(
       // oxlint-disable-next-line no-await-in-loop
       if (signal.aborted || !current() || !(await h.save())) return false;
     }
-    return (await valid()) && !signal.aborted && current() && handoff();
+    if (!(await valid()) || signal.aborted || !current()) return false;
+    return handoff();
   }
   try {
     return await Promise.race([prepare(), stop]);
@@ -95,7 +97,7 @@ let held = false;
 
 /** Reserve local text editors and known native runs. Never call prepareClose on a notebook
  * during a vote. Unidentified work, active terminals, agents and remote sessions defer to Quit. */
-export async function holdForUpdate(signal: AbortSignal): Promise<UpdateHold> {
+export async function holdForUpdate(signal: AbortSignal, authorize?: () => Promise<void>): Promise<UpdateHold> {
   signal.throwIfAborted();
   const editor = maybeEditorService();
   if (held || closing || !editor?.suspendAutoSave || document.body.inert) throw Error("Window busy");
@@ -170,6 +172,12 @@ export async function holdForUpdate(signal: AbortSignal): Promise<UpdateHold> {
   return {
     check,
     runs: JSON.stringify(original.runs),
+    revisions() {
+      editor?.flushSession?.();
+      return Object.fromEntries(
+        original.local.map(([doc, version]) => [doc!, [version!, original.docs.some(([id]) => doc === id)]]),
+      );
+    },
     async decide(confirmRuns) {
       signal.throwIfAborted();
       if ((confirmRuns && original.runs.length) || original.docs.length) await raiseWindowForPrompts();
@@ -189,6 +197,8 @@ export async function holdForUpdate(signal: AbortSignal): Promise<UpdateHold> {
     async save() {
       if (save) {
         if (!(await check())) return false;
+        signal.throwIfAborted();
+        await authorize?.();
         signal.throwIfAborted();
         if (JSON.stringify(revisions()) !== JSON.stringify(original.local)) return false;
         await saveAll();

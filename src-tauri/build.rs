@@ -1,4 +1,11 @@
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(lite_rehearsal)");
+    println!("cargo:rerun-if-env-changed=OPENIDEA_LITE_REHEARSAL");
+    if cfg!(feature = "lite-rehearsal") && std::env::var_os("OPENIDEA_LITE_REHEARSAL").is_some() {
+        assert_eq!(std::env::var("PROFILE").unwrap(), "debug");
+        assert_eq!(std::env::var("TARGET").unwrap(), "aarch64-apple-darwin");
+        println!("cargo:rustc-cfg=lite_rehearsal");
+    }
     // Read when the script runs: a path compiled into the script would outlive a move of the checkout.
     let manifest_dir =
         std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"));

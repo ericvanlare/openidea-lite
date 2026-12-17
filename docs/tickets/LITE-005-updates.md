@@ -1,6 +1,6 @@
 # LITE-005 · Update Lite without interrupting work
 
-**Status** Private desktop and installer trials on the distribution branch · [Design](../../lite/UPDATES.md) · [Roadmap](../ROADMAP.md) · [Release pipeline](LITE-002-nightlies.md) · [Installation](LITE-004-distribution.md)
+**Status** Private end-to-end trial on the distribution branch · [Design](../../lite/UPDATES.md) · [Roadmap](../ROADMAP.md) · [Release pipeline](LITE-002-nightlies.md) · [Installation](LITE-004-distribution.md)
 
 An update should be ready when the user finishes work. It must never quit the IDE, stop a running task or restart a session on its own.
 
@@ -51,14 +51,40 @@ Saving can itself change a revision, for example when formatting runs. In that c
 
 A second private run connected the recorded handoff to a separate installer process with an approved archive signed with a disposable key from the loopback feed. A veto left the temporary 1.0.9 app unchanged. Approval exchanged the fixture, launched 1.0.10 once, confirmed the receipt and retained 1.0.9. The development IDE stayed open throughout. This tests the decision and replacement together with a test driver. The public release still needs a native exit handoff.
 
-The [macOS transaction](../../lite/macos_update.rs) runs only in the [offline rehearsal](../../lite/test_updater.sh). [Native tests](../../lite/test_macos_update.rs) create private ad hoc signed bundles and fixture enrollment. They check owner eligibility, exact approval, stale receipts, lock contention and tampering. Child processes exit before and after the atomic exchange. Recovery reads both bundles, never repeats the exchange, and advances the receipt only after a matching healthy launch. A simulated stop between receipt advancement and journal cleanup is recoverable. The source installer respects the shared lock and refuses a pending recovery, a direct receipt or unreadable update state.
+The [macOS transaction](../../lite/macos_update.rs) is shared by the [offline tests](../../lite/test_updater.sh) and private desktop build. [Native tests](../../lite/test_macos_update.rs) create private ad hoc signed bundles and fixture enrollment. They check owner eligibility, exact approval, stale receipts, lock contention and tampering. Child processes exit before and after the atomic exchange. Recovery reads both bundles, never repeats the exchange, and advances the receipt only after a matching healthy launch. A simulated stop between receipt advancement and journal cleanup is recoverable. The source installer respects the shared lock and refuses a pending recovery, a direct receipt or unreadable update state.
+
+## End-to-end macOS trial
+
+The [approved design](../../lite/UPDATES.md#end-to-end-macos-rehearsal) connects the [native updater](../../lite/rehearsal.rs) to [window consent](../../src/features/app/rehearsal.ts). Public builds retain **Open Release Page**. Source builds keep their feed disabled.
+
+**Headless by default.** Run `bash lite/test_updater.sh` for update verification and transaction tests. Run `python3 lite/rehearse_macos.py` on Apple Silicon from the checkout with frontend dependencies installed, the Rust build cache populated and Minisign 2 on PATH. The [driver](../../lite/rehearse_macos.py) builds separate versions 1.0.9 and 1.0.10, signs the same archive with disposable Stable and Nightly keys and verifies both signatures. Neither command opens the IDE.
+
+**Interactive test.** Use `--desktop` only in an available graphical session. It opens the test IDE, which can take focus for prompts and relaunch. The driver enrolls a private copy, prints its location and serves only the manifests and archive over loopback. Use throwaway projects. Quit the test IDE before ending the driver.
+
+- Start in **Automatic**. Verify one manifest and one archive request. Cancel Quit, then quit normally. Confirm the app stays closed. Reopen the same destination and check that the new build confirms startup and retains its predecessor.
+- In a fresh trial use **Notify only** and **Manual** across restarts. Check for a manifest alone and no traffic, respectively. Use **Check Now** and **Install on Quit**. Changing mode or channel must invalidate the offer and any scheduled install.
+- For **Update and Relaunch**, open two projects with text tabs. Cancel in one window and check both remain usable. Repeat with consent. Check both projects and their tabs after relaunch.
+
+### Observations from the private builds
+
+| Scenario                      | Observed behavior                                                                                                                                              |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Manual                        | No startup requests. A user check fetched the manifest. The archive waited for a button click.                                                                 |
+| Wrong channel and stale offer | The Stable client refused a Nightly signature. Changing channels and back invalidated the old token and prevented installation.                                |
+| Notify only                   | One manifest, no archive. An explicit Nightly check and Install on Quit used the Nightly archive. Cancelling Quit left 1.0.9 running.                          |
+| Normal Quit                   | Both the approved Nightly update and automatic Stable update installed on Quit and stayed closed. The next healthy launch confirmed 1.0.10 and retained 1.0.9. |
+| Update and Relaunch           | A live terminal deferred restart and remained usable. After it stopped, one replacement process restored both project windows and their Markdown tabs.         |
+| Ineligible or interrupted     | Missing enrollment, the managed target directory and a redirect each left the app unchanged. Quit completed while the server withheld the archive.             |
+
+Both ad hoc app signatures, both channel signatures and every archive member passed verification on the rebuilt pair. The driver used a separate application identifier and temporary data and removed the signing keys.
+
+The two-window desktop run preceded review fixes that bind each vote to its project, enforce the order of decisions, check native agent activity, revalidate before saving and clear aborted quit intent. A follow-up run reached the unsaved-file prompt. Repeat the interactive matrix on the final build in a dedicated session, including save, discard, system quit and windowless quit. Keep production release gates open.
 
 ## Remaining work
 
-- Bind the private coordinator to one native update owner. Check the offer, work and participants at the final exit boundary. Exercise a real quit, veto, restart and restored session. Keep **Open Release Page** until then.
 - Establish direct installation origin independently of the shared app bytes. Homebrew owns cask upgrades. A missing receipt or ambiguous origin must prevent automatic replacement. Test real enrollment and migration on a clean Mac.
 - A writer replacing the app before the last check wins. A writer replacing it **during** the exchange can still be displaced into the private recovery directory. Both bundles survived the test and further installation was blocked. [Atomic exchange](https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/man/man2/rename.2) provides no conditional comparison. Moving the old app aside first left a crash gap. Swapping only Contents modified a moved app and failed against an in-place writer. Keep unattended replacement disabled until supported installers coordinate safely.
-- Verify two Developer ID signed builds, notarization, protected channel signatures and installation on a clean Mac. The private tests cover process interruption, with power loss and actual launch recovery still to verify.
+- Verify two Developer ID signed builds, notarization, protected channel signatures and installation on a clean Mac. The private tests cover process interruption, with power loss still to verify.
 
 ## Done when
 

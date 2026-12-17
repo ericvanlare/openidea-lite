@@ -2,9 +2,7 @@
 
 mod download;
 
-use crate::commands::window::{
-    UpdateChannel, UpdateSource, check_update, update_endpoint_env, updater, updates_configured,
-};
+use crate::commands::window::{UpdateChannel, UpdateSource, update_endpoint_env, updater, updates_configured};
 use crate::state::AppState;
 use ide_core::updates::{UpdateCheck, UpdatePolicy};
 use ide_core::{CancellationToken, IdeError, IdeEvent, IdeResult};
@@ -104,7 +102,12 @@ impl Updates {
 }
 
 pub(crate) fn automatic_enabled(app: &AppHandle) -> bool {
-    updates_configured(app) && app.state::<AppState>().global_settings.effective().general.auto_check_updates
+    #[cfg(lite_rehearsal)]
+    return crate::rehearsal::automatic(&app.state::<AppState>());
+    #[cfg(not(lite_rehearsal))]
+    {
+        updates_configured(app) && app.state::<AppState>().global_settings.effective().general.auto_check_updates
+    }
 }
 
 /// Called after an ordinary window has installed its event handlers. The task survives window closes and HMR.
@@ -115,7 +118,8 @@ pub fn window_ready(app: &AppHandle, window: &str, ready: bool, system_locale: S
     }
     app.state::<AppState>().updates.ready.lock().insert(window.to_owned());
     *app.state::<AppState>().updates.system_locale.lock() = system_locale;
-    if !updates_configured(app) || (cfg!(debug_assertions) && update_endpoint_env().is_none()) {
+    if !updates_configured(app) || (cfg!(all(debug_assertions, not(lite_rehearsal))) && update_endpoint_env().is_none())
+    {
         return;
     }
     if app.state::<AppState>().updates.started.swap(true, Ordering::SeqCst) {
@@ -124,6 +128,8 @@ pub fn window_ready(app: &AppHandle, window: &str, ready: bool, system_locale: S
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        #[cfg(lite_rehearsal)]
+        crate::rehearsal::startup(&app).await;
         loop {
             let state = app.state::<AppState>();
             let wake = state.updates.wake.notified();
@@ -148,12 +154,17 @@ pub fn window_ready(app: &AppHandle, window: &str, ready: bool, system_locale: S
 /// `None` is an automatic check; explicit sources are manual checks and always return their result.
 pub async fn check(app: &AppHandle, source: Option<UpdateSource>) -> IdeResult<UpdateCheck> {
     let state = app.state::<AppState>();
+    #[cfg(lite_rehearsal)]
+    if !state.updates.started.load(Ordering::SeqCst) {
+        return Err(IdeError::unavailable("Update checks require a ready window"));
+    }
     let revision = state.updates.state.lock().revision;
     let _gate = state.updates.gate.lock().await;
     let automatic = source.is_none();
     {
         let current = state.updates.state.lock();
-        if !automatic
+        if !cfg!(lite_rehearsal)
+            && !automatic
             && current.revision != revision
             && let Some(result) = &current.result
         {
@@ -163,10 +174,14 @@ pub async fn check(app: &AppHandle, source: Option<UpdateSource>) -> IdeResult<U
             return Ok(UpdateCheck { enabled: updates_configured(app), update: None });
         }
     }
+    #[cfg(not(lite_rehearsal))]
     let source = source.unwrap_or_else(|| configured_source(&state));
     state.updates.state.lock().policy.begin(Instant::now());
     emit_status(&state);
-    let result = check_update(app, source).await;
+    #[cfg(lite_rehearsal)]
+    let result = crate::rehearsal::check(app, automatic).await;
+    #[cfg(not(lite_rehearsal))]
+    let result = crate::commands::window::check_update(app, source).await;
     let checked_at = result
         .as_ref()
         .ok()
