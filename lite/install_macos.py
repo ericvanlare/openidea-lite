@@ -132,7 +132,7 @@ def install(applications):
                 raise
             try:
                 preserve = identity(staged) != before or identity(installed) != candidate
-            except (OSError, ValueError, SystemExit) as error:
+            except (Exception, SystemExit) as error:
                 raise SystemExit(f"Could not verify installation. Staging preserved at {tmp}") from error
             if preserve:
                 raise SystemExit(f"Installation changed during replacement. Staging preserved at {tmp}")

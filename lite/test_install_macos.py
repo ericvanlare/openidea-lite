@@ -106,6 +106,20 @@ class InstallerTests(unittest.TestCase):
             installer.install(self.apps)
         self.assertEqual(len(list(self.apps.rglob("other"))), 1)
 
+    def test_partial_competitor_reports_recovery_path(self):
+        installer.install(self.apps)
+        original = installer.publish
+
+        def competing_publish(staged, installed, replace):
+            (installed / "Contents/Info.plist").write_bytes(b"<plist><dict>")
+            original(staged, installed, replace)
+
+        with patch.object(installer, "publish", competing_publish), self.assertRaises(SystemExit) as error:
+            installer.install(self.apps)
+        recovered, = self.apps.glob(".lite-*.noindex")
+        self.assertIn(str(recovered), str(error.exception))
+        self.assertEqual((recovered / installer.APP / "Contents/Info.plist").read_bytes(), b"<plist><dict>")
+
     def test_refuses_a_symlink_to_another_application(self):
         self.apps.mkdir()
         self.installed.symlink_to(self.apps / "OpenIDEA.app")

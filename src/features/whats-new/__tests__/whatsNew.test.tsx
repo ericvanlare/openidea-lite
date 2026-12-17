@@ -25,11 +25,6 @@ vi.mock("@/platform/ipc", async (importOriginal) => {
   };
 });
 
-// The Markdown pipeline has its own tests; the page only has to render what it returns.
-vi.mock("@/editor/lsp/markdown", () => ({
-  useMarkupHtml: ({ value }: { value: string }) => "<p>" + value + "</p>",
-}));
-
 const { useProject } = await import("@/platform/project");
 const { _resetReleaseNotesForTests, recordInstalledUpdate } = await import("@/platform/releaseNotes");
 const { provideEditorService } = await import("@/workbench/contributions");
@@ -143,8 +138,9 @@ describe("the page", () => {
   it("keeps restored and untranslated notes offline in Manual mode", async () => {
     useProject.setState({ settings: settingsWith({ autoCheckUpdates: false }) });
     await setLocale("zh");
-    const page = render(<WhatsNewPage input={input("Cached notes")} />);
-    expect(document.body.textContent).toContain("Cached notes");
+    const page = render(<WhatsNewPage input={input("**Cached notes** ![remote](https://example.invalid/image)")} />);
+    await waitFor(() => expect(page.container.querySelector("strong")).toHaveTextContent("Cached notes"));
+    expect(page.container.querySelector("img")).toBeNull();
     page.unmount();
     render(<WhatsNewPage input={input(null)} />);
     expect(screen.getByRole("button")).toBeInTheDocument();

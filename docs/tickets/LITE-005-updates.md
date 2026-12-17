@@ -29,9 +29,9 @@ The [design](../../lite/UPDATES.md) was approved for isolated testing on the sec
 
 ## Safeguards
 
-- **Manual checks.** Turning off automatic IDE checks also keeps What’s New offline, including restored tabs and missing translations. An external upgrade with no cached notes skips the automatic tab. Check Now still works in update-enabled builds. The backend checks the global preference too.
+- **Manual checks.** Turning off automatic IDE checks also keeps What’s New offline, including restored tabs and missing translations. An external upgrade with no cached notes skips the automatic tab. Render cached Markdown without embedded resources. Check Now still works in update-enabled builds. The backend checks the global preference too.
 - **Cancellation.** On macOS an update offers **Open Release Page**. No app replacement, restart or window close runs from that action. The native install command also refuses the inherited immediate path. Local builds still have no feed. Ordinary Quit and cache restarts are unchanged.
-- **Competing writers.** The [local rebuild script](../../lite/install_macos.py) checks bundle, executable and plist identities across the build. A fresh install uses exclusive creation. A change before the swap aborts. A conflict detected after the swap preserves the staging directory and reports its path. The competing app may have moved there. Quit Lite and compare the two copies before selecting one. Never assume the one in Applications won.
+- **Competing writers.** The [local rebuild script](../../lite/install_macos.py) checks bundle, executable and plist identities across the build. A fresh install uses exclusive creation. A metadata change detected at the final precheck aborts. A conflict detected after the swap preserves the staging directory and reports its path. The competing app may have moved there. Quit Lite and compare the two copies before selecting one. Never assume the one in Applications won.
 
 ## Remaining work
 

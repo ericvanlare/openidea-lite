@@ -49,7 +49,8 @@ export function WhatsNewPage({ input }: { input: EditorInput }) {
   }, [allowManifest, version, locale, manifestNotes, data?.notes, data?.texts]);
   // The manifest carries every language it has; a missing translation shows the English notes.
   const notes = manifestNotes?.[locale] ?? manifestNotes?.[DEFAULT_LOCALE] ?? recorded;
-  const html = useMarkupHtml({ kind: "markdown", value: notes ?? "" });
+  // Rendering cached notes must not fetch remote images or other embedded resources.
+  const html = useMarkupHtml({ kind: "markdown", value: notes ?? "" }, true);
   return (
     <div className={styles.page}>
       <header className={styles.header}>
