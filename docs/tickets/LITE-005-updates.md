@@ -39,14 +39,17 @@ The [update close coordinator](../../src/features/app/updateClose.ts) collects d
 
 In a separate development app, open two disposable local projects. Start one long-running job in the first and edit a text file in the second. Connect the coordinator to a hold in each webview with a unique identity. Record the handoff instead of restarting. The private driver used a temporary message channel. There is no release listener or installer command enabled by this test.
 
-| Action in the development app                                  | Observed                                              |
-| -------------------------------------------------------------- | ----------------------------------------------------- |
-| Leave a prompt unanswered through the deadline                 | Dialog dismissed, both windows usable, process alive  |
-| Approve termination, cancel the unsaved edit prompt            | Same process alive, draft intact, file unchanged      |
-| Change the draft while the prompt is open, then approve saving | Revision mismatch cancelled the attempt before saving |
-| Approve both prompts without changing work                     | File saved, exactly one handoff recorded              |
+| Action in the development app                                  | Observed                                                          |
+| -------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Leave a prompt unanswered through the deadline                 | Dialog dismissed, both windows usable, process alive              |
+| Approve termination, cancel the unsaved edit prompt            | Same process alive, draft intact, file unchanged                  |
+| Change the draft while the prompt is open, then approve saving | Revision mismatch cancelled the attempt before saving             |
+| Approve both prompts without changing work                     | File saved, exactly one handoff recorded                          |
+| Start a terminal session in the second window                  | Both the terminal and the job stayed active, no prompt or handoff |
 
-A second private run connected the recorded handoff to a separate installer process with an approved, disposable-key signed archive from the loopback feed. A veto left the temporary 1.0.9 app unchanged. Approval exchanged the fixture, launched 1.0.10 once, confirmed the receipt and retained 1.0.9. The development IDE stayed open throughout. This tests the decision and replacement together with a test driver. The public release still needs a native exit handoff.
+Saving can itself change a revision, for example when formatting runs. In that case the save stands and the update waits for fresh consent.
+
+A second private run connected the recorded handoff to a separate installer process with an approved archive signed with a disposable key from the loopback feed. A veto left the temporary 1.0.9 app unchanged. Approval exchanged the fixture, launched 1.0.10 once, confirmed the receipt and retained 1.0.9. The development IDE stayed open throughout. This tests the decision and replacement together with a test driver. The public release still needs a native exit handoff.
 
 The [macOS transaction](../../lite/macos_update.rs) runs only in the [offline rehearsal](../../lite/test_updater.sh). [Native tests](../../lite/test_macos_update.rs) create private ad hoc signed bundles and fixture enrollment. They check owner eligibility, exact approval, stale receipts, lock contention and tampering. Child processes exit before and after the atomic exchange. Recovery reads both bundles, never repeats the exchange, and advances the receipt only after a matching healthy launch. A simulated stop between receipt advancement and journal cleanup is recoverable. The source installer respects the shared lock and refuses a pending recovery, a direct receipt or unreadable update state.
 

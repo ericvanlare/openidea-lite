@@ -173,6 +173,7 @@ describe("untitled editor input", () => {
         expect(model.sync.idle).toBe(false);
         expect(notify).toHaveBeenCalledWith({
           level: "error",
+          userInitiated: true,
           title: "Cannot save file",
           body: "Untitled files were not saved",
         });
