@@ -1,17 +1,29 @@
 ---
 name: verify
-description: Build, launch and drive the OpenIDEA desktop app through the Tauri MCP bridge to verify a change at runtime.
+description: Verify OpenIDEA changes headlessly by default. Native GUI tests require an explicit request and an isolated VM.
 ---
 
-# Verify OpenIDEA in the running app
+# Verify OpenIDEA
 
-## Launch
+Run relevant checks headlessly. Use `pnpm vitest run <path>` or targeted Cargo tests for
+logic and `pnpm e2e <spec>` for browser interactions and screenshots. Use an unused
+`OPENIDEA_E2E_PORT` to avoid reusing another worktree's server. Report browser results
+separately from native behaviour such as window focus or Quit.
+
+## Native GUI tests (opt-in only)
+
+Only use a remote machine if the user explicitly requests that host for this task.
+For requested native checks, use a disposable VM with the host's resource safeguards.
+If the host is busy, the safeguards stop the run or the VM cannot test this revision,
+report what remains unverified. Never fall back to launching, focusing or driving an
+app on a personal desktop, even for PR screenshots.
+
+### Launch in the VM
 
 - Run the app from the worktree that holds the change: `pnpm tauri dev` in the background, logging
   into your task's scratch subdirectory. Use `pnpm dev:app` instead when your checks call
   `window.__TAURI__` from `execute_js`. The wrapper gives each worktree its own app identity, data,
-  settings and Vite port, so other worktrees and the installed app don't interfere. If it reports a
-  session already running for this worktree, reuse that one.
+  settings and Vite port. Only reuse a session you started for this test.
 - Once the app is up, `pnpm dev:status` lists this worktree's MCP bridges. Pass the reported
   `appIdentifier` (the port) on every `mcp__tauri__*` call. The MCP server is shared between
   sessions: never `driver_session stop` without an `appIdentifier`, and re-check `document.title` /
@@ -23,7 +35,7 @@ description: Build, launch and drive the OpenIDEA desktop app through the Tauri 
   reload shows an empty `#root`. Stop that app and start the session again.
 - Stop everything you started when done and nothing else; never use process-name kills.
 
-## Driving
+### Driving in the VM
 
 - `manage_window focus` before screenshots / timing-sensitive steps: a background window throttles timers
   (debounced LSP / VCS refreshes stall, `setTimeout` promises in `execute_js` time out) and native
@@ -39,7 +51,7 @@ description: Build, launch and drive the OpenIDEA desktop app through the Tauri 
 
 ## Evidence
 
-- For UI or interaction changes, capture `before.png` (on `main` or with the fix reverted) and
+- For UI or interaction changes, capture `before.png` (on the PR base or with the fix reverted) and
   `after.png` at the same state and window size, into your task's scratch subdirectory. Multi-step
   flows: a numbered series (`after-1.png`, `after-2.png`, ...). When colours, borders or icons
   change, take each in Islands Light and Islands Dark. The `pr` skill lists what evidence each
