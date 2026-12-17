@@ -1,6 +1,6 @@
 # Engineering design · Install OpenIDEA Lite on macOS
 
-**Draft for review** · [LITE-004](../docs/tickets/LITE-004-distribution.md) · [Release pipeline](RELEASES.md) · [Updates](../docs/tickets/LITE-005-updates.md)
+**Private rehearsal approved** · [LITE-004](../docs/tickets/LITE-004-distribution.md) · [Release pipeline](RELEASES.md) · [Updates](../docs/tickets/LITE-005-updates.md)
 
 ## Decision
 
@@ -28,6 +28,10 @@ For the public install guide, check both `/Applications` and `~/Applications` fo
 In a later reviewed change, feed the protected job's verified app into packaging. Preserve the [Apple checks](verify_macos.sh) and updater signature verification. Sign, notarize and staple the final disk image and verify it before hashing. Keep the notarized, stapled app in the ZIP. Follow [Apple's distribution guidance](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution). Recheck the shipped bytes after stapling. Include release notes, source revisions and checksums. Validate the GitHub draft assets before promotion and retain the previous release on failure.
 
 The current publisher reserves GitHub's latest release for a single feed. Resolve Stable promotion, version ordering and channel isolation with LITE-002 and LITE-005 before exposing public update links. Update a dedicated Lite tap only after Stable promotion. A failed tap update can retry against the same immutable release. Keep the current README build instructions until browser and Homebrew installation work on a clean Mac.
+
+## Design review
+
+[Review revision](https://github.com/ericvanlare/openidea-lite/commit/9bbc8186a177a5f799cda72cd8624cd44dbcf9d1) approved for private testing. Exercise failed detach separately. Have Homebrew parse the preview after cleanup and resolve its URL to the final DMG, including paths with spaces. Public promotion remains a separate decision.
 
 ## Evidence required
 
