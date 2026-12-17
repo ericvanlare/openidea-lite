@@ -1,6 +1,6 @@
 # LITE-007 · Measure performance and flag regressions
 
-**Status** Design review · [Roadmap](../ROADMAP.md) · [Performance guide](../../lite/PERFORMANCE.md)
+**Status** Design review · [Engineering design](../../lite/BENCHMARKS.md) · [Roadmap](../ROADMAP.md) · [Performance guide](../../lite/PERFORMANCE.md)
 
 How quickly can someone edit, search and navigate an ordinary TypeScript project? Measure the cost of switching from Lite defaults to Automatic before revisiting [on-demand servers](LITE-006-on-demand-language-servers.md).
 
