@@ -72,8 +72,11 @@ Never push directly to `lite` or bypass branch protection. Only open a PR agains
 - Keep comments sparse and purposeful; match surrounding style.
 - New regular expressions in frontend code must run on WebKit (no lookbehind):
   `src/platform/webkitCompatibility.test.ts` checks them.
-- For GUI verification, prefer Tauri MCP; use Computer Use only when Tauri MCP is
-  unavailable or cannot cover the required checks.
+- **Test headlessly by default**, including UI changes and PR evidence. Never launch,
+  focus or drive an app on a personal desktop for verification.
+- Use a remote test machine only when the user explicitly requests that host for this task.
+  Run requested native GUI checks only in an isolated VM. If the host is busy or the VM
+  is unavailable, report the gap and keep testing headlessly. See the `verify` skill.
 
 ## UX changes
 
@@ -128,13 +131,13 @@ has the full checklist.
 
 Shared agent skills live in `.agents/skills/` (`.claude/skills/` links to them):
 `pr` prepares a pull request — checks to run, evidence for the kind of change, description;
-`verify` drives the running app through Tauri MCP and captures screenshot evidence.
+`verify` covers headless checks and opt-in native GUI testing.
 
 ## Commands
 
 - Optional: `mise install` provisions the contributor toolchain; `mise tasks` lists the task aliases.
   See [Development setup](docs/en/contribute/setup.mdx). The direct commands below still work without mise.
-- `pnpm tauri dev` — run the app with worktree isolation. Use Node 22.22.2 or later on the 22.x line.
+- `pnpm tauri dev` — launch the desktop app (VM only for tests). Use Node 22.22.2 or later on the 22.x line.
   `pnpm dev:app` also enables the global Tauri API. `pnpm dev:status` reports
   this worktree's running MCP bridges and actual ports.
 - `pnpm build` — typecheck + bundle frontend.
@@ -175,8 +178,8 @@ Run what CI runs for the parts you touched:
 - New text keys: `src/platform/locales/textCatalog.test.ts` and `src/platform/i18n.test.ts`.
   New or renamed tokens: `pnpm gen:theme-docs`.
 - Changed a `pub fn` signature in a crate: run that crate's whole `cargo test`, not one test.
-- UI or runtime behaviour: verify in the running app (`.agents/skills/verify`) and collect
-  the evidence above (`.agents/skills/pr`).
+- UI or runtime behaviour: follow `.agents/skills/verify`, collect headless evidence and
+  state which native checks remain unverified.
 
 ## Pitfalls
 
@@ -195,7 +198,7 @@ Several worktrees can be developed and run side by side.
 
 - Create one per task with `git worktree add --no-track -b <branch> <path> origin/lite`, then
   `pnpm install` in it.
-- Launch with `pnpm tauri dev` / `pnpm dev:app`, not the raw `pnpm exec tauri dev` CLI. The
+- For approved VM tests, use `pnpm tauri dev` / `pnpm dev:app` instead of raw `pnpm exec tauri dev`. The
   wrapper starts Vite on a worktree-derived port (advancing if occupied), passes its actual
   URL to Tauri, and reports an existing launcher instead of starting another for the same
   worktree. HMR uses the Vite port.
