@@ -360,6 +360,7 @@ fn global_settings_replaced(window: &Window, state: &AppState) -> Settings {
     state.host.apply_git_executable();
     #[cfg(lite_rehearsal)]
     crate::rehearsal::changed(state);
+    state.host.notify_agent_idle_release_changed();
     state.updates.wake.notify_one();
     state.sink.emit(ide_core::IdeEvent::SettingsChanged { key: String::new() });
     ide_host::ops::project::settings_get(&state.host, window.label())
