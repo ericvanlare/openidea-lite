@@ -804,7 +804,8 @@ export function activateToolWindow(id: string) {
   if (!isToolWindowVisible(id)) showToolWindow(id, true);
   else if (!toggleOnShortcut() && useToolWindowLayout.getState().focused !== id && !isFocusWithinToolWindow(id))
     focusToolWindow(id);
-  else hideToolWindow(id);
+  else return hideToolWindow(id);
+  useContributions.getState().toolWindows.get(id)?.onActivate?.();
 }
 
 export function focusToolWindow(id: string) {

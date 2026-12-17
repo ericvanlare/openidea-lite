@@ -55,6 +55,19 @@ async function stubRepository(page: Page) {
   }, ROOT);
 }
 
+test("⌘0 refreshes status when opening Commit and stays quiet when hiding it", async ({ workbench: page }) => {
+  await stubRepository(page);
+  const panel = page.getByRole("region", { name: "Commit", exact: true });
+  const before = (await ipcCalls(page, "vcs_status")).length;
+  await page.keyboard.press("Meta+0");
+  await expect(panel).toBeVisible();
+  expect(await ipcCalls(page, "vcs_status")).toHaveLength(before + 1);
+  await panel.getByRole("textbox", { name: "Commit message" }).focus();
+  await page.keyboard.press("Meta+0");
+  await expect(panel).toBeHidden();
+  expect(await ipcCalls(page, "vcs_status")).toHaveLength(before + 1);
+});
+
 test("commit message completes included files automatically and on Ctrl+Space", async ({ workbench: page }) => {
   await openFromTree(page, "build.gradle.kts");
   await stubRepository(page);

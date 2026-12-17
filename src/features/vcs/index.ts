@@ -181,6 +181,7 @@ export function trackCommitWindow(): () => void {
         id: "commit",
         title: "Commit",
         icon: "toolwindow-commit",
+        onActivate: () => void refreshNow(),
         anchor: "left",
         order: 1,
         component: lazyComponent(() => import("./CommitView").then((m) => m.CommitToolWindow), { prefetch: true }),

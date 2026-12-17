@@ -23,6 +23,8 @@ export interface ToolWindowContribution {
    */
   secondary?: boolean;
   component: ComponentType<{ id: string }>;
+  /** Called when the tool window action shows or focuses this window. */
+  onActivate?: () => void;
   /** Extra header controls, right-aligned (shown on hover like IDEA). */
   headerActions?: ComponentType<{ id: string }>;
   /**
