@@ -12,11 +12,24 @@
 
 Packaging and update tests can start while nightlies run. Use the same signed, notarized app for direct downloads and Homebrew. The planned default is Stable, with Nightly available by opt-in. Each Stable release needs a separate promotion decision.
 
+## Performance and maintenance
+
+| Ticket                                                                          | Status        | Next step                                                                                                |
+| ------------------------------------------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------- |
+| [LITE-007 · Reproducible benchmarks](tickets/LITE-007-benchmarks.md)            | Design review | Compare Off and Automatic on a generated TypeScript project. Report regressions in nightly verification. |
+| [LITE-008 · Upstream synchronization](tickets/LITE-008-upstream-sync.md)        | Planned       | Prepare reviewed integrations and handle conflicting or stale candidates.                                |
+| [LITE-009 · Test isolation](tickets/LITE-009-test-isolation.md)                 | Planned       | Keep desktop prompts and relaunch tests in a dedicated macOS session.                                    |
+| [LITE-010 · Upstream contributions](tickets/LITE-010-upstream-contributions.md) | Planned       | Evaluate duplicate Git reads and refreshes for an upstream fix.                                          |
+
+## Parked
+
+[LITE-006 · On-demand language servers and idle eviction](tickets/LITE-006-on-demand-language-servers.md) stays parked. [Off and Automatic](../README.md#settings) have shipped in source. Revisit on-demand activation if repeated measurements show a material idle cost in Automatic.
+
 ## Landed on `lite`
 
-| Ticket                                                                                 | Verification and follow-up                                                                                                                                                                                                         |
-| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [LITE-001 · Reduce CPU spikes in Commit and Git Log](tickets/LITE-001-git-refresh.md)  | [Project tree limit verified](tickets/LITE-001-git-refresh.md#project-tree-at-d2bf586ff). Measure overlap between full status scans and Git Log reads at the remaining peaks.                                                      |
-| [LITE-003 · Reveal Markdown syntax at the cursor](tickets/LITE-003-markdown-syntax.md) | [Integrated on `lite`](https://github.com/ericvanlare/openidea-lite/commit/7b5895634bccb0b2c98c3eb4b29408316741245b). [Desktop verification](tickets/LITE-003-markdown-syntax.md#verification) covers the original implementation. |
+| Ticket                                                                                 | Verification and follow-up                                                                                                                                                                                                                                                                                  |
+| -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [LITE-001 · Reduce CPU spikes in Commit and Git Log](tickets/LITE-001-git-refresh.md)  | [Project tree limit verified](tickets/LITE-001-git-refresh.md#project-tree-at-d2bf586ff). Recheck status and Git Log overlap after the [focus](https://github.com/ericvanlare/openidea-lite/commit/1ea12d55e) and [Commit shortcut](https://github.com/ericvanlare/openidea-lite/commit/b8ae9a346) changes. |
+| [LITE-003 · Reveal Markdown syntax at the cursor](tickets/LITE-003-markdown-syntax.md) | [Integrated on `lite`](https://github.com/ericvanlare/openidea-lite/commit/7b5895634bccb0b2c98c3eb4b29408316741245b). [Desktop verification](tickets/LITE-003-markdown-syntax.md#verification) covers the original implementation.                                                                          |
 
 Keep one file per ticket in [tickets/](tickets/). Record the implementation and verification there when it lands.
