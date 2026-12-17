@@ -491,8 +491,8 @@ function refreshStatus(checkRefs: boolean, scopedRepos?: readonly string[]): Pro
       const remoteLines = kindOf(s, s.repo ?? s.roots[0]) !== "git";
       const scoped = Promise.all([
         call(commands.vcsBranchInfo(s.repo)),
-        s.branchesLoaded && !remoteLines ? call(commands.vcsBranches(s.repo)) : Promise.resolve(s.branches),
-        s.stashesLoaded ? call(commands.vcsStashes(s.repo)) : Promise.resolve(s.stashes),
+        s.branchesLoaded && !remoteLines ? call(commands.vcsBranches(s.repo)) : null,
+        s.stashesLoaded ? call(commands.vcsStashes(s.repo)) : null,
       ]).then(
         (values) => ({ values }),
         (error: unknown) => ({ error }),
@@ -647,8 +647,9 @@ function refreshStatus(checkRefs: boolean, scopedRepos?: readonly string[]): Pro
       );
       applyStatus(nextStatus, branch, s.repo ?? roots[0] ?? null);
       useVcs.setState({
-        branches: sameBranches(s.branches, branches) ? s.branches : branches,
-        stashes,
+        // A panel may have loaded either list while status was running. Publish only what this scan read.
+        ...(branches && { branches: sameBranches(s.branches, branches) ? s.branches : branches }),
+        ...(stashes && { stashes }),
         error: null,
       });
       // Branch info and branches above are of another repository: load the selected one's.

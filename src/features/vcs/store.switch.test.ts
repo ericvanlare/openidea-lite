@@ -10,6 +10,8 @@ import {
   discoverRoots,
   freezeLocalChanges,
   installVcsStore,
+  loadBranches,
+  loadStashes,
   onConflictsChanged,
   onConflictsCleared,
   refreshNow,
@@ -120,6 +122,26 @@ it("keeps listing the local changes while an update shelves them, then refreshes
   thaw();
   await vi.waitFor(() => expect(useVcs.getState().status).toEqual([modified]));
   expect(commands.vcsStatus).toHaveBeenCalledTimes(reads + 1);
+});
+
+it("preserves lists first opened during a status scan and refreshes them on the next scan", async () => {
+  useProject.setState({ project: git });
+  await refreshNow();
+  const scan = deferred<Ok<FileStatus[]>>();
+  vi.mocked(commands.vcsStatus).mockReturnValueOnce(scan.promise);
+  const branches = [
+    { name: "main", current: true, remote: false, upstream: null, ahead: 0, behind: 0, lastCommitMs: null },
+  ];
+  const stashes = [{ index: 0, id: "stash", message: "wip", base: null, timeMs: 0 }];
+  vi.spyOn(commands, "vcsBranches").mockResolvedValueOnce(ok(branches)).mockResolvedValue(ok([]));
+  vi.spyOn(commands, "vcsStashes").mockResolvedValueOnce(ok(stashes)).mockResolvedValue(ok([]));
+  const refresh = refreshNow();
+  await Promise.all([loadBranches(false), loadStashes()]);
+  scan.resolve(ok([modified]));
+  await refresh;
+  expect(useVcs.getState()).toMatchObject({ branches, stashes, status: [modified] });
+  await refreshNow();
+  expect(useVcs.getState()).toMatchObject({ branches: [], stashes: [], status });
 });
 
 it("uses one status read for a batch delete, its watcher events and the removal confirmation", async () => {
