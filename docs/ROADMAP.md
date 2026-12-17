@@ -12,6 +12,10 @@
 
 Packaging and update tests can start while nightlies run. Use the same signed, notarized app for direct downloads and Homebrew. The planned default is Stable, with Nightly available by opt-in. Each Stable release needs a separate promotion decision.
 
+## Editor
+
+[LITE-006 · On-demand language servers](tickets/LITE-006-on-demand-language-servers.md) is a proposed design. It would let explicit editor actions start a server and release it after 15 minutes of inactivity.
+
 ## Landed on `lite`
 
 | Ticket                                                                                 | Verification and follow-up                                                                                                                                                                                                         |
