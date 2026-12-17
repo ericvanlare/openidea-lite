@@ -112,6 +112,7 @@ export async function holdForUpdate(signal: AbortSignal): Promise<UpdateHold> {
     },
     { once: true },
   );
+  const revisions = () => editor.updateRevisions?.();
   const project = useProject.getState().project;
   async function snapshot() {
     signal.throwIfAborted();
@@ -123,17 +124,18 @@ export async function holdForUpdate(signal: AbortSignal): Promise<UpdateHold> {
       isRemoteWindow() ||
       useRemoteProgress.getState().location ||
       usePairedHost.getState() ||
-      maybeAgentsService()?.automationOpen?.() ||
+      !maybeAgentsService()?.readyForUpdate?.() ||
       maybeEditorService() !== editor ||
       useDebugRunSessions.getState().sessions.length ||
       editor?.untitledDirtyDocumentIds?.().length ||
       editor?.openTabs?.().some((tab) => tab.input.kind !== "file")
     )
       throw Error("Use normal quit");
-    const [ctx, terms, runs, tasks, providers, docs] = await Promise.all([
+    const [ctx, terms, runs, debug, tasks, providers, docs] = await Promise.all([
       commands.windowCloseContext(),
       commands.termList(),
       commands.runList(),
+      call(commands.debugSessions()),
       runningAgentTasks(),
       runningProcesses(),
       Promise.all(
@@ -151,12 +153,16 @@ export async function holdForUpdate(signal: AbortSignal): Promise<UpdateHold> {
       ctx.hasDocumentWindows ||
       ctx.quitting ||
       terms.length ||
+      debug.length ||
       tasks.length ||
       live.some((r) => r.pid === null) ||
       providers.some((p) => !live.some((r) => r.name === p.name))
     )
       throw Error("Use normal quit");
-    return { runs: live.map(({ id, pid, name }) => ({ id, pid, name })), docs };
+    const local = revisions();
+    if (!local || docs.some(([id, version]) => !local.some(([doc, v]) => doc === id && v === version)))
+      throw Error("Edit pending");
+    return { local, runs: live.map(({ id, pid, name }) => ({ id, pid, name })), docs };
   }
   const original = await snapshot();
   let save = false;
@@ -183,6 +189,8 @@ export async function holdForUpdate(signal: AbortSignal): Promise<UpdateHold> {
     async save() {
       if (save) {
         if (!(await check())) return false;
+        signal.throwIfAborted();
+        if (JSON.stringify(revisions()) !== JSON.stringify(original.local)) return false;
         await saveAll();
         original.docs = [];
       }

@@ -102,14 +102,15 @@ it("a timed out answer cannot enter the next attempt", async () => {
   expect(a.vote.save).toHaveBeenCalledOnce();
 });
 
-it("a real hold detects replacement of a job with the same name and restores input", async () => {
+function desktop() {
   const resume = vi.fn();
   const editor = {
     suspendAutoSave: () => resume,
     saveAll: vi.fn(),
     prepareClose: vi.fn(),
     openTabs: () => [],
-    dirtyDocumentIds: () => [],
+    dirtyDocumentIds: vi.fn((): number[] => []),
+    updateRevisions: vi.fn((): number[][] | null => [[7, 4, 12]]),
   };
   vi.spyOn(services, "maybeEditorService").mockReturnValue(editor as unknown as services.EditorService);
   vi.spyOn(commands, "windowCloseContext").mockResolvedValue({
@@ -119,9 +120,66 @@ it("a real hold detects replacement of a job with the same name and restores inp
     hasDocumentWindows: false,
   });
   vi.spyOn(commands, "termList").mockResolvedValue([]);
+  const debug = vi.spyOn(commands, "debugSessions").mockResolvedValue({ status: "ok", data: [] });
+  const ready = vi.fn(() => true);
+  vi.spyOn(services, "maybeAgentsService").mockReturnValue({
+    readyForUpdate: ready,
+    openTaskWithPrompt: vi.fn(),
+  } as services.AgentsService);
   const job = { id: 1, pid: 111, name: "dev", running: true, configId: "dev", pty: false };
   const jobs = vi.spyOn(commands, "runList").mockResolvedValue([job]);
-  vi.spyOn(dialogs, "ask").mockResolvedValue({ button: "terminate", checked: false });
+  const ask = vi.spyOn(dialogs, "ask").mockResolvedValue({ button: "terminate", checked: false });
+  return { editor, ask, resume, job, jobs, debug, ready };
+}
+
+it.each(["debugger", "debug query", "agents", "terminal"])(
+  "defers when a session is busy or unknown (%s)",
+  async (reason) => {
+    const { editor, debug, ready, ask, resume } = desktop();
+    if (reason === "debugger") debug.mockResolvedValue({ status: "ok", data: [{} as never] });
+    if (reason === "debug query") debug.mockRejectedValue(Error("offline"));
+    if (reason === "agents") ready.mockReturnValue(false);
+    if (reason === "terminal") vi.mocked(commands.termList).mockResolvedValue([{} as never]);
+    const handoff = vi.fn(() => true);
+    expect(
+      await coordinateRelaunch(
+        async () => [{ id: "a", hold: holdForUpdate }],
+        () => true,
+        handoff,
+      ),
+    ).toBe(false);
+    expect(ask).not.toHaveBeenCalled();
+    expect(editor.saveAll).not.toHaveBeenCalled();
+    expect(handoff).not.toHaveBeenCalled();
+    expect(resume).toHaveBeenCalledOnce();
+  },
+);
+
+it.each(["pending", "edited"])(
+  "a local change invalidates a vote even with unchanged backend revision (%s)",
+  async (reason) => {
+    const { editor, ask, jobs } = desktop();
+    jobs.mockResolvedValue([]);
+    editor.dirtyDocumentIds.mockReturnValue([7]);
+    vi.spyOn(commands, "docSnapshot").mockResolvedValue({ status: "ok", data: { version: 4, dirty: true } as never });
+    ask.mockImplementation(async () => {
+      editor.updateRevisions.mockReturnValue(reason === "pending" ? null : [[7, 4, 13]]);
+      return { button: "save", checked: false };
+    });
+    expect(
+      await coordinateRelaunch(
+        async () => [{ id: "a", hold: holdForUpdate }],
+        () => true,
+        () => true,
+      ),
+    ).toBe(false);
+    expect(ask).toHaveBeenCalledOnce();
+    expect(editor.saveAll).not.toHaveBeenCalled();
+  },
+);
+
+it("a real hold detects replacement of a job with the same name and restores input", async () => {
+  const { editor, job, jobs, resume } = desktop();
   const abort = new AbortController();
   try {
     const hold = await holdForUpdate(abort.signal);

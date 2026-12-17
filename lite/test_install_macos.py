@@ -60,6 +60,18 @@ class InstallerTests(unittest.TestCase):
             (private / name).unlink()
         self.build.assert_called_once()
 
+    def test_unreadable_update_state_blocks_rebuild(self):
+        state = self.apps / ".lite-update.noindex"
+        state.mkdir(parents=True)
+        (state / "pending.json").touch()
+        state.chmod(0)
+        try:
+            with self.assertRaises(PermissionError):
+                installer.install(self.apps)
+            self.build.assert_not_called()
+        finally:
+            state.chmod(0o700)
+
     def test_partial_build_failure_preserves_install(self):
         installer.install(self.apps)
         previous = self.installed.stat().st_ino

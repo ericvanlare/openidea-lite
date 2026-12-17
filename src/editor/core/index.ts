@@ -60,6 +60,11 @@ export function activate(): void | (() => void) {
     activeCursor: () => ctrl.activeCursor(),
     saveAll: (opts) => ctrl.saveAll(opts),
     copyAs: (path, target) => ctrl.copyAs(path, target),
+    updateRevisions: () => {
+      const models = [...ctrl.manager.byId.values()];
+      if (models.some((m) => m.closed || !m.sync.idle)) return null;
+      return models.map((m) => [m.doc, m.sync.serverVersion, m.changeCounter]);
+    },
     dirtyDocumentIds: () => [...ctrl.manager.byId.values()].filter((m) => m.getMeta().dirty).map((m) => m.doc),
     untitledDirtyDocumentIds: () =>
       [...ctrl.manager.byId.values()].filter((m) => isUntitledUri(m.path) && m.getMeta().dirty).map((m) => m.doc),

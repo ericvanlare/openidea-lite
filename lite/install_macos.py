@@ -32,7 +32,13 @@ def check_bundle(app):
 
 def check_destination(app):
     state = app.parent / ".lite-update.noindex"
-    if any(os.path.lexists(state / name) for name in ("pending.json", "direct.json")):
+    if state.is_symlink():
+        raise SystemExit(f"Refusing linked update state at {state}.")
+    for name in ("pending.json", "direct.json"):
+        try:
+            (state / name).lstat()
+        except FileNotFoundError:
+            continue
         raise SystemExit(f"Resolve Lite direct update ownership or recovery at {state} before rebuilding.")
     if app.exists() or app.is_symlink():
         check_bundle(app)

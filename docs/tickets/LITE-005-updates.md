@@ -35,7 +35,7 @@ The [design](../../lite/UPDATES.md) was approved for isolated testing on the sec
 
 ## Two-window and installer tests
 
-The [update close coordinator](../../src/features/app/updateClose.ts) collects decisions before saving or handing off. It holds autosave, compares native run IDs and document revisions, and asks once for jobs shared across windows. A changed or missing participant, a failed check or a timeout cancels the attempt. Active terminals, debuggers, agents, remote sessions and unsupported documents defer to ordinary Quit. The [tests](../../src/features/app/__tests__/updateClose.test.ts) include stale replies and a replacement job with the same name.
+The [update close coordinator](../../src/features/app/updateClose.ts) collects decisions before saving or handing off. It holds autosave, compares native run IDs and both local and backend document revisions, and asks once for jobs shared across windows. A changed or missing participant, a buffered edit, an unavailable agent or debugger state, a failed check or a timeout cancels the attempt. Active terminals, debuggers, agents, remote sessions and unsupported documents defer to ordinary Quit. The [tests](../../src/features/app/__tests__/updateClose.test.ts) include stale replies and a replacement job with the same name.
 
 In a separate development app, open two disposable local projects. Start one long-running job in the first and edit a text file in the second. Connect the coordinator to a hold in each webview with a unique identity. Record the handoff instead of restarting. The private driver used a temporary message channel. There is no release listener or installer command enabled by this test.
 
@@ -46,7 +46,9 @@ In a separate development app, open two disposable local projects. Start one lon
 | Change the draft while the prompt is open, then approve saving | Revision mismatch cancelled the attempt before saving |
 | Approve both prompts without changing work                     | File saved, exactly one handoff recorded              |
 
-The [macOS transaction](../../lite/macos_update.rs) runs only in the [offline rehearsal](../../lite/test_updater.sh). [Native tests](../../lite/test_macos_update.rs) create private ad hoc signed bundles and fixture enrollment. They check owner eligibility, exact approval, stale receipts, lock contention and tampering. Child processes exit before and after the atomic exchange. Recovery reads both bundles, never repeats the exchange, and advances the receipt only after a matching healthy launch. A simulated stop between receipt advancement and journal cleanup is recoverable. The source installer respects the shared lock and refuses a pending recovery or direct receipt.
+A second private run connected the recorded handoff to a separate installer process with an approved, disposable-key signed archive from the loopback feed. A veto left the temporary 1.0.9 app unchanged. Approval exchanged the fixture, launched 1.0.10 once, confirmed the receipt and retained 1.0.9. The development IDE stayed open throughout. This tests the decision and replacement together with a test driver. The public release still needs a native exit handoff.
+
+The [macOS transaction](../../lite/macos_update.rs) runs only in the [offline rehearsal](../../lite/test_updater.sh). [Native tests](../../lite/test_macos_update.rs) create private ad hoc signed bundles and fixture enrollment. They check owner eligibility, exact approval, stale receipts, lock contention and tampering. Child processes exit before and after the atomic exchange. Recovery reads both bundles, never repeats the exchange, and advances the receipt only after a matching healthy launch. A simulated stop between receipt advancement and journal cleanup is recoverable. The source installer respects the shared lock and refuses a pending recovery, a direct receipt or unreadable update state.
 
 ## Remaining work
 

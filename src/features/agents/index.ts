@@ -787,7 +787,10 @@ export function activate(): () => void {
   provideAgentsService({
     openTaskWithPrompt,
     confirmDiscardAutomationPrompt,
-    automationOpen: () => useAutomations.getState().dialog.open,
+    readyForUpdate: () => {
+      const { loaded, error } = useAgents.getState();
+      return loaded && error === null && !useAutomations.getState().dialog.open;
+    },
   });
   return () => {
     provideAgentsService(undefined);
