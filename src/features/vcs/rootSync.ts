@@ -3,6 +3,7 @@ import { call, commands, onIdeEvent } from "@/platform/ipc";
 import { tx } from "@/platform/i18n";
 import { onWorkflowSettingsChange, workflowSettings } from "@/platform/workflowSettings";
 import { setFileDecorations, type DecorationSegment, type FileDecoration } from "@/workbench/contributions";
+import { logRead } from "./log/reads";
 import { rootOf } from "./model";
 import { deferIncomingRefs, unfetchedBranch, useVcs, vcsKindOf, type RepoHead } from "./store";
 import { outgoingCount } from "./syncCommits";
@@ -95,9 +96,9 @@ export function changedByRoot(status: readonly FileStatus[], roots: readonly str
   return out;
 }
 
-async function branchInfoOf(root: string): Promise<[string, BranchInfo] | null> {
+async function branchInfoOf(root: string, current: () => boolean): Promise<[string, BranchInfo] | null> {
   try {
-    return [root, await call(commands.vcsBranchInfo(root))];
+    return [root, await logRead(() => call(commands.vcsBranchInfo(root)), current)];
   } catch {
     return null;
   }
@@ -144,7 +145,8 @@ export function installRootSync(): () => void {
   const update = async () => {
     const roots = visibleRoots();
     if (!roots.length) return publish(new Map());
-    const infos = await Promise.all(roots.map(branchInfoOf));
+    const current = () => !disposed && !pending;
+    const infos = await Promise.all(roots.map((root) => branchInfoOf(root, current)));
     const next = new Map<string, BranchInfo>();
     roots.forEach((root, i) => {
       // A repository whose branch can't be read now keeps what it showed.
