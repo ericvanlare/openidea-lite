@@ -147,9 +147,33 @@ All three launches made 144 automatic requests. Git reported 134 successful remo
 
 **Live refs changed during the test.** The first control saw branch lists change in 17 repositories, eight canceled log requests and 1,381 log reads before the manual reload. The patched run saw stable branch lists and 288 log reads. Their final 600 rows matched after reload. The repeat control matched the patched run's first 600 rows, then Git recorded remote updates in two repositories and the view grew to 603 rows. After reload the 600-row history fingerprint differed. The startup peak improved in both comparisons. Fetch activity varied too much to credit the patch for faster history.
 
+## Controlled incoming changes
+
+One updated remote branch can restart history for **every repository**. The [watcher](../../src/features/vcs/store.ts) scopes status to the changed root, then advances the shared `refsVersion`. [Git Log](../../src/features/vcs/GitLog.tsx) compares branches and refs across all roots. A changed signature [cancels the current load and starts over](../../src/features/vcs/logStore.ts). The [branch filter](../../src/features/vcs/log/FilterBar.tsx) also read every root after each status refresh. The [Project tree](../../src/features/vcs/rootSync.ts) independently read branch info for every root on the same event.
+
+Commit `ceca3ca30` batches these workspace-wide checks during [automatic fetches](../../src/features/vcs/incoming.ts) across multiple Git roots in Power Save Mode. The filter follows ref changes. Scoped status stays live. A full refresh publishes refs immediately, and cancellation flushes any outstanding changes. During a slow fetch, pending checks run every 30 seconds. External ref changes can share that delay. The fetch policy and repository selection are unchanged.
+
+To reproduce, give 144 clones separate local bare remotes and eight commits each. Advance the 16th remote and every eighth one after it by one commit, including the last. Use unique timestamps and restore the same starting clones for both runs. With eight Markdown tabs restored and automatic checks enabled, open Git Log on the first background fetch. Space the fetch starts 160 ms apart and count reads through the end of automatic activity, before a manual reload.
+
+One instrumented macOS release build ran with Power Save on and a fresh cache for each run. The control bypassed only batching and the filter change. Both runs completed 144 local fetches in about 23 seconds, with 17 scoped status checks, two full status scans including startup and zero dropped events. The table covers the first fetch through the last automatic refresh. CPU includes backend and child time charged at exit, excluding WebKit.
+
+| Run     | Ref-triggered reloads | History reads | Branch lists | Branch info | CPU seconds | One-second peak | First 300 rows |
+| ------- | --------------------: | ------------: | -----------: | ----------: | ----------: | --------------: | -------------: |
+| Control |                     9 |         1,324 |        4,482 |       2,466 |       56.13 |            276% |         6.74 s |
+| Batched |                     1 |           432 |          738 |         162 |       24.20 |            222% |         6.52 s |
+
+All nine control reloads interrupted an active load. Three dispatched history requests reported cancellation. Batching let the initial load finish and updated history once after the fetch. The last watcher event arrived late enough to cause one more ref comparison. Its signature matched, so history stayed put.
+
+All 17 new tips appeared automatically. Git Log [retains earlier rows](../../src/features/vcs/logStore.ts) through the last surviving commit in the loaded window, so the two runs kept 615 and 612 rows. Every displayed commit key matched the corresponding prefix of Git’s timestamp-ordered history. The first 600 serialized rows matched across both runs and their manual reloads.
+
+With no pacing, the fetches took 7–8 seconds. Both runs restarted an active load once. Batching reduced branch lists from 3,041 to 737 and peak CPU from 405% to 352%, but issued **more** history reads (432 → 484). CPU time fell from 30.53 to 27.32 seconds. The last Git reply arrived at 12.0 seconds in the control and 12.5 seconds with batching. These single pairs do not establish a latency improvement or a CPU ceiling.
+
+A 41.5-second fetch refreshed history at 30.2 seconds and again after completion. With all remotes already current, there were no extra history reloads. All six release runs matched Git’s commit order and returned the same first 600 rows after settling. The [regression test](../../src/features/vcs/__tests__/incoming.test.ts) checks the interval, manual refresh, cancellation and Power Save off.
+
 ## Before merging
 
 - [x] Share the two slots with worktree lookups, skip obsolete batches and recheck first open and branch switching.
 - [x] Isolate startup remote discovery and file history. Check result parity and the time until remote links are ready.
 - [x] Repeat with restored tabs and normal incoming checks. Check responsiveness when opening Git Log during startup.
-- [ ] Replay the same incoming ref changes against local remotes. Trace how [scoped refreshes](../../src/features/vcs/store.ts) invalidate [Git Log](../../src/features/vcs/GitLog.tsx) across roots. Test batching redundant reads while keeping the final history current.
+- [x] Replay the same incoming changes against local remotes and verify the final history against Git.
+- [ ] Verify batching in the installed app on a large live workspace. Check peak CPU, manual refresh and selection while incoming refs change.
