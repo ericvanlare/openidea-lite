@@ -10,7 +10,7 @@ Use the Linux verification job's checked merge and test profile. Run after manda
 
 ## Workload
 
-Generate one disposable, local Git repository per trial with a tsconfig, 2,000 TypeScript files, a known cross-file import and one deliberate tracked change. Exclude setup, Git initialization, profile creation and tool installation from timing. Use no remotes, user repositories, existing settings, graphical session or persistent caches. Trust only the fixture. Isolate Git configuration, home and tool data. Install vtsls and TypeScript at the [language smoke versions](../.github/tool-versions.env) in a private prefix without lifecycle scripts. No global installation. Keep tool provisioning outside the measured process.
+Generate one disposable, local Git repository per trial with a tsconfig, 2,000 TypeScript files, a known cross-file import and one deliberate tracked change. Exclude setup, Git initialization, profile creation and tool installation from timing. Use no remotes, user repositories, existing settings, graphical session or persistent caches. Trust only the fixture. Isolate Git configuration, home and tool data. Install vtsls and TypeScript at the [language smoke versions](../.github/tool-versions.env) in a private prefix without lifecycle scripts. In both profiles, set `languages.typescript.version` to the pinned TypeScript lib directory. Check both installed package versions before running and prefer the private vtsls executable. No global installation. Keep tool provisioning outside the measured process.
 
 Run three paired trials by default, alternating which mode goes first. Keep the seeded global profile and Power Save Mode constant. Only Automatic sets `lite.languageServers` to true. Measure each stage in order with a monotonic clock.
 
@@ -25,7 +25,7 @@ Run three paired trials by default, alternating which mode goes first. Keep the 
 
 Report backend CPU separately from memory including descendants. Short-lived Git and Node children are outside the CPU measurement. A missing OS reading is unavailable. Never substitute zero. Linux uses PSS with an RSS fallback. macOS uses physical footprint. The brief memory sample captures early cost. A configurable wait allows a ten-minute local experiment.
 
-Bound each child with a timeout plus the observation period. Shut down the host and clean up the temporary directory. On timeout or failure terminate only that trial's process group. Missing tools, wrong results, failed trials and incomplete reports must never look fast. Return a failing local command and omit a publishable sample set.
+Bound each child with a timeout plus the observation period. Shut down the host and clean up the temporary directory. Start each trial in a dedicated POSIX session. On timeout, failure or exit, check session membership with `getsid` and clean up only the trial session, including Git and vtsls children that create their own process groups. Test the timeout with a nested process group. Missing tools, wrong results, failed trials and incomplete reports must never look fast. Return a failing local command and omit a publishable sample set.
 
 ## Comparison and reporting
 
@@ -33,7 +33,7 @@ Save versioned JSON with raw samples, the fixture and protocol revision, repeat 
 
 Compare the same mode and metric only when the protocol, host class, toolchain and observation parameters match. A missing, invalid, older-format or incompatible baseline leaves the current data visible without a verdict. Flag a possible slowdown only when the median increases by at least 30% and an absolute floor (20 ms or 32 MiB). Report deltas even below the floor. Treat a zero baseline as non-comparable. These are investigation prompts. Shared runners, filesystem order, coarse CPU ticks and server startup introduce noise. Reproduce locally before assigning a cause.
 
-The first run establishes a baseline. The next run tries the previous successful Lite nightly on the default branch, excluding the current run and later runs. Accept the named report artifact only. A missing or expired report skips comparison. Keep the read token in the retrieval step. Upload only the new JSON and append the table to the job summary. Bound the additional work and make failures visible without blocking the existing build. Keep the correctness gate, release job, permissions to publish and Mac runner allocation unchanged. Support a local baseline file and explicit output path. Never silently replace the baseline.
+The first run establishes a baseline. Search up to five earlier successful Lite nightly runs on the default branch, newest first, excluding this run and later runs. Accept only the named report artifact. Skip missing, expired or incompatible reports, including no-build runs. Use the newest compatible report and identify its revision. If none qualifies, record that comparison is unavailable. Keep the read token in the retrieval step. Upload only the new JSON and append the table to the job summary. Bound the additional work and make failures visible without blocking the existing build. Keep the correctness gate, release job, permissions to publish and Mac runner allocation unchanged. Support a local baseline file and explicit output path. Never silently replace the baseline.
 
 ## Verification and rollout
 
