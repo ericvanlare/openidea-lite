@@ -42,7 +42,7 @@ Bind every offer to its generation, channel, version, target, exact signature an
 
 ## Private macOS implementation
 
-Keep release builds on **Open Release Page** during this work. Exercise the reusable close decisions in isolated IDE windows and the installer against temporary applications only. Keep real credentials, publication, user installs and ordinary Quit, cache restart and close behavior out of the rehearsal.
+Keep release builds on **Open Release Page** during this work. Exercise the reusable close decisions in isolated IDE windows and the installer against temporary applications only. The [end-to-end phase](#end-to-end-macos-rehearsal) connects them inside private builds. Keep real credentials, publication, user installs and ordinary Quit, cache restart and close behavior out of the rehearsal.
 
 ### One decision across windows
 
@@ -60,6 +60,26 @@ Keep release builds on **Open Release Page** during this work. Exercise the reus
 ### Evidence for this slice
 
 Test peer veto with a live process, timeout, work and membership changes, late responses, repeat attempts, all approved and release of input. Exercise real desktop windows where possible. Run signed disposable bundle tests covering stale or wrong ownership, contention, competing replacements, crashes around the exchange, recovery and successful startup. Separate isolated evidence from live release behavior. Developer ID, Gatekeeper, clean-Mac enrollment, live quit authorization, actual re-open and session restoration remain release checks.
+
+## End-to-end macOS rehearsal
+
+Use two separately compiled Apple Silicon Lite apps in a disposable directory. Each embeds the desktop UI, version and the same isolated app identifier, public keys, loopback feed and approved installation root at build time. Gate the rehearsal on an explicit macOS debug build switch. Ordinary development builds and all release builds keep their existing feed and installation restrictions. The driver may control the UI and inspect evidence. Only Lite may download, choose to quit, exchange, relaunch and confirm startup. Keep private keys outside both apps and the checkout, clean up after testing, and never publish these binaries.
+
+### Feed and ownership
+
+- Use the same ad hoc signed app payload across channels. Sign its archive separately for Stable and Nightly with different disposable keys. Restrict manifests and archives to the chosen channel under the pinned loopback origin, without redirects. Select the key from the local preference. Check version order, canonical signed fields, expected target, bundle identifier, code signature, architecture and installed path. Extract only allowed regular files and directories in a private same-volume location. Never run downloaded helper code to validate a candidate.
+- Test a fresh direct enrollment provisioned by the private distributor and bound to the actual destination and installed build. Use a distinct Homebrew target under `OpenIDEA Lite/OpenIDEA Lite.app` inside the configured app directory. The local builder respects direct ownership and recovery. Refuse automatic replacement on missing, managed, duplicate, moved or uncertain installations. These controls separate supported writers. Preserve conflicts with an uncooperative external writer. Changing installation method requires deliberate migration. Public enrollment and real cask migration still require validation.
+- Keep one native owner per process. Reuse the existing update check and notification paths where practical. Preserve the checked offer across download, including its signature, channel, URL, generation, version and target. Changing mode or channel invalidates outstanding requests and staged authorization, including a change away and back. One manual check cannot authorize a download. Suppress passive network traffic in Manual. Show the three modes, Stable and Nightly, Check Now, Install on Quit and Update and Relaunch. Hide mirror choices. An automatic download may only arm a future user quit.
+
+### Exit protocol
+
+- Snapshot an already ready plan at the start of a user quit. Veto, cancellation, cache restart, system termination, ordinary window close and abnormal exit have no permission to install. Defer ambiguous system requests. Never join a late download or wait for network activity. Keep normal close prompts. Consume the authorization after successful cleanup, including a confirmed user quit without project windows. Leave the application closed.
+- Explicit relaunch uses the reviewed [coordinator](../src/features/app/updateClose.ts). Bind each attempt to the native owner, the approved generation and the current webviews. Require every peer to remain held and agree on its exact work. Refuse stale or incomplete replies, release holds on abort and flush sessions. Keep the final commit separate from the ordinary prompt loop. Revalidate at the native boundary before shutdown. After cleanup exchange once and relaunch only the approved destination after the old process exits. Suppress relaunch on conflict.
+- Read the journal on startup. Confirm only the running replacement at a frontend readiness checkpoint. A stale journal, missing receipt, foreign signature or unexpected identity never authorizes another swap. Keep the previous bundle for recovery. Retire only known obsolete staging when preparing a subsequent approved update. Keep operations off the UI thread except the final local exit boundary.
+
+### Acceptance
+
+Exercise the UI in the isolated app. Count feed requests. Test opt-in channels, no automatic requests in Manual, notify without download, explicit staging, rejection of wrong signatures, stale authorization, a cancelled close, successful install on ordinary quit with no relaunch, and an explicit relaunch across real windows with restored projects and tabs. Verify executable identities, process exit and launch counts, and recovery state. Check the local build and managed destination stay ineligible. Record limitations separately. Real Developer ID, notarization, public discovery and promotion, clean-machine installation, migration and hostile external races remain production gates.
 
 ## Review and verification
 
