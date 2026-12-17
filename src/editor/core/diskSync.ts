@@ -1,4 +1,5 @@
 import { executeAction } from "@/platform/actions";
+import { isPowerSaveMode } from "@/platform/editorSettings";
 import { useProject } from "@/platform/project";
 
 /** One debounced disk check per window activation, scoped to its current project. */
@@ -29,7 +30,8 @@ export function installDiskSync(sync: () => Promise<void>, canSync: () => boolea
         await sync();
         if (enabled() && useProject.getState().project === project && !lightEdit) {
           void executeAction("project.refresh");
-          void executeAction("vcs.refresh");
+          // Power Save relies on watchers and manual refresh instead of scanning every repo on focus.
+          if (!isPowerSaveMode()) void executeAction("vcs.refresh");
         }
       } catch (e) {
         console.warn("Cannot synchronize external file changes", e);
