@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: { fetch-depth: 0, persist-credentials: false }
       - run: python3 -B -m unittest discover -s lite -p test_sync.py
-      - name: Check the nightly merge without executing upstream code
+      - name: Report conflicts without executing upstream code
         shell: bash
         run: |
-          python3 -B lite/sync.py 2>&1 | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -B lite/sync.py --report 2>&1 | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"

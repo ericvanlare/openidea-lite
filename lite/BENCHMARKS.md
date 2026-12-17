@@ -6,7 +6,7 @@
 
 Add a small, opt-in Rust integration test and a Python standard library driver. Exercise real project, editor, navigation and Git operations in the same [host harness](../crates/ide-host/tests/common/mod.rs) as Lite's behavior tests. Keep the application, ordinary tests and release binary unchanged. Existing UI benchmarks use a browser with simulated services. Existing index benchmarks exercise a persisted symbol index. Neither measures the default filename worker alongside an installed TypeScript server.
 
-Use the Linux verification job's checked merge and test profile. Run after mandatory correctness tests. Reuse their Cargo package selection and cache. Compile the test once and locate its executable from Cargo's JSON output. Each trial runs in a fresh process because the desktop policy freezes once. Local runs require the same tools. The measurements describe a warm filesystem and fresh process on that machine. They cannot predict native launch time.
+Use the Linux verification job's Lite checkout and test profile. Run after mandatory correctness tests. Reuse their Cargo package selection and cache. Compile the test once and locate its executable from Cargo's JSON output. Each trial runs in a fresh process because the desktop policy freezes once. Local runs require the same tools. The measurements describe a warm filesystem and fresh process on that machine. They cannot predict native launch time.
 
 ## Run locally
 
@@ -40,7 +40,7 @@ Bound each child with a timeout plus the observation period. Shut down the host 
 
 ## Comparison and reporting
 
-Save versioned JSON with raw samples, the fixture and protocol revision, repeat count, delay, OS, architecture, CPU class, Rust and language tool versions, profile and source identity. Record the fork commit, upstream commit and actual merge tree on Actions. Identify local dirty builds. Emit a Markdown table of medians for both modes with separate previous medians and changes. Use numeric data and fixed labels only. Exclude paths, hostnames, contents, process lists, secrets and raw logs.
+Save versioned JSON with raw samples, the fixture and protocol revision, repeat count, delay, OS, architecture, CPU class, Rust and language tool versions, profile and source identity. Record the fork commit and tree on Actions. Identify local dirty builds. Emit a Markdown table of medians for both modes with separate previous medians and changes. Use numeric data and fixed labels only. Exclude paths, hostnames, contents, process lists, secrets and raw logs.
 
 Compare the same mode and metric only when the protocol, host class, toolchain and observation parameters match. A missing, invalid, older-format or incompatible baseline leaves the current data visible without a verdict. Flag a possible slowdown only when the median increases by at least 30% and an absolute floor (20 ms or 32 MiB). Report deltas even below the floor. Treat a zero baseline as non-comparable. These are investigation prompts. Shared runners, filesystem order, coarse CPU ticks and server startup introduce noise. Reproduce locally before assigning a cause.
 

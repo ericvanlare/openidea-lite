@@ -10,7 +10,6 @@ import subprocess
 import sys
 
 REPO = "ericvanlare/openidea-lite"
-UPSTREAM = "https://github.com/l0ng-ai/openidea.git"
 RELEASES = f"https://github.com/{REPO}/releases"
 FEED = f"{RELEASES}/latest/download/latest.json"
 CONFIG = "src-tauri/tauri.conf.json"
@@ -52,34 +51,12 @@ def overlay(key):
     }}}
 
 
-def candidate(lite, upstream):
-    merge = subprocess.run(["git", "merge-tree", "--write-tree", "--name-only", "--no-messages",
-                            lite, upstream], text=True, stdout=subprocess.PIPE)
-    if merge.returncode == 1:
-        paths = merge.stdout.splitlines()[1:]
-        raise SystemExit("Resolve upstream conflicts on lite first\n" + "\n".join(f"    {p}" for p in paths))
-    merge.check_returncode()
-    tree = merge.stdout.strip()
-    changed = run("git", "diff", "--name-only", lite, tree, "--", "lite/", "src-tauri/icons/",
-                  "src-tauri/cli/", "src-tauri/*.plist", "src-tauri/tauri.macos.conf.json",
-                  ".github/workflows/lite-nightly.yml")
-    check(not changed, f"Review packaging changes on lite first\n{changed}")
-
-    def config(ref):
-        data = json.loads(run("git", "show", f"{ref}:{CONFIG}"))
-        del data["version"]
-        return data
-
-    check(config(lite) == config(tree), "Review tauri.conf.json changes on lite first")
-    return tree
-
-
 def version():
     return "1.0." + str(int(os.environ["GITHUB_RUN_NUMBER"]))
 
 
-def source(tree, upstream):
-    return dict(lite=os.environ["GITHUB_SHA"], upstream=upstream, tree=tree, version=version(),
+def source(tree):
+    return dict(lite=os.environ["GITHUB_SHA"], tree=tree, version=version(),
                 key_sha256=sha(public_key(KEY.read_text().strip())) if KEY.exists() else None)
 
 
@@ -99,7 +76,7 @@ def should_build(new, old, force=False):
     if not old:
         return True
     check(new["key_sha256"] == old["key_sha256"], "Updater key changed. Plan a manual migration.")
-    if not force and all(new[k] == old[k] for k in ("lite", "upstream", "tree")):
+    if not force and all(new[k] == old[k] for k in ("lite", "tree")):
         return False
     check(int(new["version"].split(".")[2]) > int(old["version"].split(".")[2]), "Stale workflow version")
     return True
@@ -112,22 +89,17 @@ def check_head():
 
 def plan():
     check_head()
-    run("git", "fetch", "--no-tags", UPSTREAM, "refs/heads/main")
-    upstream = run("git", "rev-parse", "FETCH_HEAD")
     lite = os.environ["GITHUB_SHA"]
+    check(run("git", "rev-parse", "HEAD") == lite, "Unexpected Lite checkout")
+    tree = run("git", "rev-parse", "HEAD^{tree}")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-        print(f"Lite `{lite}` + upstream `{upstream}`", file=summary)
-        try:
-            tree = candidate(lite, upstream)
-        except SystemExit as error:
-            print(f"\n{error}", file=summary)
-            raise
-        record = source(tree, upstream)
+        print(f"Lite `{lite}`", file=summary)
+        record = source(tree)
         check(os.environ["PUBLISH"] != "true" or record["key_sha256"], "Commit lite/updater.pub first")
         build = should_build(record, previous(), os.environ["FORCE"] == "true")
         print(f"\nTree `{tree}` · " + (version() if build else "already shipped"), file=summary)
         with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-            print(f"upstream={upstream}\ntree={tree}\nbuild={str(build).lower()}", file=out)
+            print(f"tree={tree}\nbuild={str(build).lower()}", file=out)
 
 
 def prepare():
@@ -157,7 +129,7 @@ def manifest(ver, signature):
 
 def publish():
     check(os.environ["PUBLISH"] == "true", "Publishing is disabled")
-    record = source(os.environ["TREE"], os.environ["UPSTREAM"])
+    record = source(os.environ["TREE"])
     tag = PREFIX + version()
     signature = (OUT / (ARCHIVE + ".sig")).read_text().strip()
     verify_signature(OUT / ARCHIVE, signature, KEY.read_text().strip(), version())
@@ -174,7 +146,7 @@ def publish():
     api = f"repos/{REPO}/releases"
     draft = json.loads(run("gh", "api", api, "-F", "draft=true", "-f", f"tag_name={tag}",
                            "-f", f"target_commitish={record['lite']}", "-f", f"name=OpenIDEA Lite {version()}",
-                           "-f", f"body=Apple Silicon macOS · Lite {record['lite']} · upstream {record['upstream']}"))
+                           "-f", f"body=Apple Silicon macOS · Lite {record['lite']} · tree {record['tree']}"))
     url = f"{api}/{draft['id']}"
     run("gh", "release", "upload", tag, "-R", REPO, *assets, sums)
     staged = json.loads(run("gh", "api", url))

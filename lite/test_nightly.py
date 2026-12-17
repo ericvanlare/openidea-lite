@@ -33,10 +33,11 @@ class Nightly(unittest.TestCase):
     def test_only_published_inputs_suppress_builds(self):
         old = dict(lite="a", upstream="b", tree="c", key_sha256="key", version="1.0.3")
         new = dict(old, version="1.0.4")
+        del new["upstream"]  # Prior releases also recorded the temporary merge input.
         self.assertTrue(n.should_build(new, None))
         self.assertFalse(n.should_build(new, old))
         self.assertTrue(n.should_build(new, old, force=True))
-        for field in ("lite", "upstream", "tree"):
+        for field in ("lite", "tree"):
             self.assertTrue(n.should_build(dict(new, **{field: "different"}), old))
         with self.assertRaisesRegex(SystemExit, "Stale"):
             n.should_build(old, new, force=True)
@@ -63,32 +64,23 @@ class Nightly(unittest.TestCase):
         self.addCleanup(os.chdir, Path.cwd())
         os.chdir(self.tmp)
 
-    def test_real_git_merge_conflict_and_packaging_drift(self):
+    @patch.dict(os.environ, PUBLISH="false", FORCE="false", GITHUB_RUN_NUMBER="2")
+    def test_plan_uses_only_the_pinned_lite_tree(self):
         self.isolate()
         n.run("git", "init", "-q", "-b", "lite")
-        n.run("git", "config", "user.name", "Fixture")
-        n.run("git", "config", "user.email", "test@example.invalid")
-
-        def commit(path, text):
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
-            Path(path).write_text(text)
-            n.run("git", "add", path)
-            n.run("git", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture")
-
-        commit(n.CONFIG, '{"version":"0.1.0"}')
-        commit("common", "base")
-        n.run("git", "branch", "main")
-        commit("common", "local")
-        n.run("git", "switch", "-q", "main")
-        commit(n.CONFIG, '{"version":"0.1.1"}')
-        tree = n.candidate("lite", "main")
-        self.assertEqual(n.run("git", "show", f"{tree}:common"), "local")
-        commit("src-tauri/Info.plist", "changed")
-        with self.assertRaisesRegex(SystemExit, "packaging"):
-            n.candidate("lite", "main")
-        commit("common", "remote")
-        with self.assertRaisesRegex(SystemExit, "    common"):
-            n.candidate("lite", "main")
+        n.run("git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+              "-c", "commit.gpgSign=false", "commit", "--allow-empty", "-qm", "lite")
+        head = n.run("git", "rev-parse", "HEAD")
+        tree = n.run("git", "rev-parse", "HEAD^{tree}")
+        # No upstream remote or network needed, even on a first build.
+        with patch.dict(os.environ, GITHUB_SHA=head, GITHUB_OUTPUT="out", GITHUB_STEP_SUMMARY="summary"), \
+                patch.object(n, "check_head") as check_head, patch.object(n, "previous", return_value=None):
+            n.plan()
+            check_head.assert_called_once()
+            self.assertEqual(Path("out").read_text().splitlines(), [f"tree={tree}", "build=true"])
+            os.environ["GITHUB_SHA"] = "stale"
+            with self.assertRaisesRegex(SystemExit, "checkout"):
+                n.plan()
 
     def test_missing_or_wrong_signed_version(self):
         for stamp in ("", "\tversion:1.0.1"):
@@ -96,7 +88,7 @@ class Nightly(unittest.TestCase):
             with patch.object(n, "run"), self.assertRaisesRegex(SystemExit, "signed version"):
                 n.verify_signature(self.tmp / "app", sig, fake_key(1), "1.0.2")
 
-    @patch.dict(os.environ, PUBLISH="true", GITHUB_SHA="abcdef", GITHUB_RUN_NUMBER="2", UPSTREAM="123", TREE="456")
+    @patch.dict(os.environ, PUBLISH="true", GITHUB_SHA="abcdef", GITHUB_RUN_NUMBER="2", TREE="456")
     @patch.object(n, "verify_signature")
     def test_publish_only_after_draft_verified_and_head_rechecked(self, verify):
         self.isolate()
