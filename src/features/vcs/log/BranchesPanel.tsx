@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import type { Branch } from "@/bindings";
 import { executeAction } from "@/platform/actions";
+import { isPowerSaveMode } from "@/platform/editorSettings";
 import { tx } from "@/platform/i18n";
 import { call, commands } from "@/platform/ipc";
 import { hasPrimaryModifier } from "@/platform/keymap";
@@ -160,9 +161,13 @@ export function BranchesPanel() {
     [logRepositories, path, paths, repositoryFilter, branchRoots],
   );
   const readOnly = useReadOnlyLog();
-  const worktreeFor = useBranchWorktrees(active && !readOnly);
   const refsVersion = useVcs((s) => s.refsVersion);
   const [allBranches, setAllBranches] = useState<Record<string, Branch[]>>({});
+  // The first branch list invalidates worktree reads started on mount. Other roots can load even if selection fails.
+  const branchesLoaded = useVcs((s) => s.branchesLoaded);
+  const worktreeFor = useBranchWorktrees(
+    active && !readOnly && (!isPowerSaveMode() || branchesLoaded || Object.keys(allBranches).length > 0),
+  );
   const [allTags, setAllTags] = useState<Record<string, string[]>>({});
   const [grouped, setGrouped] = useState(loadGrouped);
   const toggleGrouped = () => {
@@ -196,7 +201,6 @@ export function BranchesPanel() {
   const root = useVcs((s) => s.root);
   const unavailableRoots = useVcs((s) => s.unavailableRoots);
   const allUnavailable = !availableRepositories.length && unavailableRoots.length > 0;
-  const branchesLoaded = useVcs((s) => s.branchesLoaded);
   const remoteBusy = useVcs((s) => s.remoteBusy);
   const current = useVcs((s) => s.branch?.head ?? null);
   const favoritesOf = useFavoriteBranchesOf();

@@ -4,7 +4,7 @@
 
 Opening tabs and pressing ⌘9 in a large workspace coincided with five full Git status scans. Each covered all 144 repositories. Keep the workspace-wide overview of changes, branches and history in Commit (⌘0) and Git Log (⌘9). A slower refresh is acceptable if it lowers peak CPU and keeps the UI responsive. No project settings or repository exceptions.
 
-[Power Save changes](https://github.com/ericvanlare/openidea-lite/compare/8c48443f7...b94a771b8) landed on `lite`. The [desktop comparison](#project-tree-at-d2bf586ff) covers the final limits. The remaining investigation is how full status scans and Git Log reads overlap.
+[Power Save changes](https://github.com/ericvanlare/openidea-lite/compare/8c48443f7...b94a771b8) landed on `lite`. The [desktop comparison](#project-tree-at-d2bf586ff) covers the final limits. The [headless replay](#opening-git-log-during-a-status-refresh) covers a later race between a status scan and the first Git Log open.
 
 ## What we measured
 
@@ -206,6 +206,30 @@ All three completed 144 automatic requests without fetch errors or dropped event
 In the [controlled replay](#controlled-incoming-changes), both controls and the limited run agreed on 144 labels, 17 incoming badges and the first 600 serialized rows. Every displayed commit matched Git’s order. The first control ran two extra full status scans. Comparing the two runs with matching work, the fetch peak barely changed (226% → 223%). The first tree pass took 0.03 → 1.12 seconds and the first 300 rows took 6.59 → 6.83 seconds.
 
 Keep the limit. Both remaining live fetch peaks overlapped a full status scan with Git Log reads. Measure that overlap before changing refresh scheduling.
+
+## Opening Git Log during a status refresh
+
+We replayed the overlap on `dce755f6a` after Power Save stopped scheduling fetches. The replay exposed two sources of repeated work.
+
+- On first open, the [branch tree](../../src/features/vcs/log/BranchesPanel.tsx) asked every root for worktrees before it had branches. Loading the selected branch list invalidated that entire pass. In Power Save Mode, the tree now waits for a branch list. Other roots still supply their own lists if the selected one fails.
+- [Status](../../src/features/vcs/store.ts) could finish a scan by replacing freshly opened branch and stash lists with empty snapshots from the start of that scan. The log treated the missing branches as a ref change. In both modes, status now publishes only lists it queried. The next explicit refresh still updates those lists, including when they really become empty.
+
+A headless replay mounted Git Log with the branch tree visible and 144 synthetic roots in Power Save Mode. We started a second full status refresh after discovery, held the status reply until the log showed one commit per root, then released the same unchanged status. Counts cover the overlap through the end of that refresh.
+
+| Requests                      | Before | After |
+| ----------------------------- | -----: | ----: |
+| Worktree lists                |    432 |   144 |
+| Git user configuration        |    578 |   290 |
+| History                       |    288 |   144 |
+| Branch lists, tags, refs each |    288 |   288 |
+
+All 144 serialized commits, their order, selection and the **Open Existing Worktree** menu item matched. A later tip change updated the log in both runs. The [store test](../../src/features/vcs/store.switch.test.ts) holds back a scan while opening the two lists. The [mounted log test](../../src/features/vcs/__tests__/logPowerSave.test.tsx) checks one worktree request per root.
+
+Separately, we replayed the [worktree](../../crates/ide-vcs/src/manage.rs) and [configuration](../../crates/ide-vcs/src/lib.rs) commands with two workers on 144 generated one-commit repositories. Each pass ran `git worktree list --porcelain` once per root and `git config --get` for `user.email` and `user.name` per root, with two additional config reads for the selected root. The control repeated worktree reads twice and the per-root config reads once to match the original counts. All 432 distinct replies matched.
+
+On Apple Silicon with Apple Git 2.50.1, median child CPU time fell from 13.43 to 5.66 seconds and elapsed time from 8.52 to 3.61 seconds. We alternated order over six pairs after warmup with global and system Git config disabled. These times cover just those commands. Desktop CPU peaks, Git history execution and end-to-end latency were outside the replay.
+
+When the simulated branch tip moved, the log still started two reloads. They shared some reads but requested branches again after comparing refs. Check that both branch and tag changes stay visible during a slow refresh before combining those reloads.
 
 ## Integration checks
 

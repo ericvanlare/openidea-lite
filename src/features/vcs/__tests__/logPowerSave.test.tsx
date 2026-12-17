@@ -110,20 +110,20 @@ it("shares startup slots and reads remote links once when roots and upstream arr
 });
 
 it("shares one limit across the mounted log, filters and branch tree and keeps every root", async () => {
+  useVcs.setState({ branchesLoaded: false });
   let pending = 0,
     peak = 0;
   api.read.mockImplementation(async (name: string) => {
     peak = Math.max(peak, ++pending);
     await Promise.resolve();
     --pending;
+    if (name === "branches") return ok([{ name: "main", current: true, remote: false, commit: "tip" }]);
     return ok(name === "log" ? [commit("tip")] : name === "refs" ? {} : name === "config" ? null : []);
   });
   render(<LogView />);
   await waitFor(() => expect(useGitLog.getState().commits.map(commitKey)).toEqual(roots.map((r) => r + "\0tip")));
   expect(peak).toBe(2);
-  expect(new Set(api.read.mock.calls.filter(([op]) => op === "worktrees").map(([, repo]) => repo))).toEqual(
-    new Set(roots),
-  );
+  expect(api.read.mock.calls.filter(([op]) => op === "worktrees").map(([, repo]) => repo)).toEqual(roots);
   expect(api.read.mock.calls.filter(([op]) => op === "branches")).toHaveLength(roots.length);
   await act(async () => {
     await branchLines(roots[0]!);
