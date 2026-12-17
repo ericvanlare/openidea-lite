@@ -170,10 +170,26 @@ With no pacing, the fetches took 7–8 seconds. Both runs restarted an active lo
 
 A 41.5-second fetch refreshed history at 30.2 seconds and again after completion. With all remotes already current, there were no extra history reloads. All six release runs matched Git’s commit order and returned the same first 600 rows after settling. The [regression test](../../src/features/vcs/__tests__/incoming.test.ts) checks the interval, manual refresh, cancellation and Power Save off.
 
+## Live workspace at `5d43e4cca`
+
+After installation, a separate instrumented macOS release build ran three times with Power Save on. Each restored the same eight tabs, active file and cache, then invoked ⌘9 at the first automatic fetch. The middle run bypassed only batching and the branch filter change. CPU covers the backend and child processes from the first fetch through automatic refresh, excluding WebKit. Peak uses a rolling second.
+
+| Run            | Watcher events | History reloads | History reads | CPU seconds | Peak | First 300 rows |
+| -------------- | -------------: | --------------: | ------------: | ----------: | ---: | -------------: |
+| Batched        |             13 |               2 |           576 |        79.4 | 383% |         31.1 s |
+| Control        |              2 |               0 |           288 |        60.3 | 379% |         23.4 s |
+| Batched repeat |              2 |               1 |           432 |        59.0 | 339% |         23.4 s |
+
+All three runs completed 144 automatic requests without fetch errors. Each recorded two full status scans and zero dropped events. Startup peaked at 307%, 340% and 343% respectively. The six known file history misses remained. Incoming refs changed at different times and in different repositories. The live runs cannot isolate the CPU savings from batching.
+
+- The first batched run saw events from ten roots. History reloaded twice, once during a load. The repeat saw two late events and reloaded once after fetching. The selection survived in every run. Refresh preserved all 632 and 605 serialized rows in the batched runs, and a fresh load matched their first 600. In the control the 600 commit IDs and order matched, but some row data changed on Refresh.
+- All three peaks during automatic checks overlapped [Project tree](../../src/features/vcs/rootSync.ts) branch updates with 144 outstanding `vcs_branch_info` requests. Backend CPU accounted for 357, 357 and 339 percentage points at those peaks. Other reads overlapped. Batching changes how often this happens while leaving the size of each burst unchanged.
+
 ## Before merging
 
 - [x] Share the two slots with worktree lookups, skip obsolete batches and recheck first open and branch switching.
 - [x] Isolate startup remote discovery and file history. Check result parity and the time until remote links are ready.
 - [x] Repeat with restored tabs and normal incoming checks. Check responsiveness when opening Git Log during startup.
 - [x] Replay the same incoming changes against local remotes and verify the final history against Git.
-- [ ] Verify batching in the installed app on a large live workspace. Check peak CPU, manual refresh and selection while incoming refs change.
+- [x] Rebuild and install, then check peak CPU, manual refresh and selection in an isolated live workspace comparison.
+- [ ] Isolate Project tree branch reads. Test the two-slot limit against the same incoming changes and check branch labels, sync counts and time to first history page.
