@@ -1,10 +1,16 @@
 # LITE-006 · Start language servers on demand and stop them after inactivity
 
-**Engineering design · Proposed** · [Roadmap](../ROADMAP.md) · [Performance](../../lite/PERFORMANCE.md)
+**Engineering design · Parked** · [Roadmap](../ROADMAP.md) · [Performance](../../lite/PERFORMANCE.md)
 
-## Decision
+## Current decision
 
-Keep Lite's default **Off**. Add a global **On demand** mode alongside **Automatic**. Open a folder, restore tabs, type, search filenames and browse Git without launching a language server. Ask for a definition or usages and Lite starts the providers attached to that document. Lite stops each server about 15 minutes after its last explicit request finishes, even with tabs open.
+Keep the global Language servers control to two choices, **Off** (default) and **Automatic**. These correspond to `languageServers = false` and `languageServers = true` in [user settings](../../README.md#settings). No on-demand setting or eviction timer has been implemented.
+
+The design below is saved for future work. Revisit it if idle memory becomes a recurring problem in Automatic. First recheck the launch paths against current upstream. Then prototype cold startup for Go to Declaration and compare the diff with the [400-line soft budget](#scope-and-budget).
+
+## Deferred proposal
+
+Add **On demand** as a third global mode. Open a folder, restore tabs, type, search filenames and browse Git without launching a language server. Ask for a definition or usages and Lite starts the providers attached to that document. Lite stops each server about 15 minutes after its last explicit request finishes, even with tabs open.
 
 This is a local desktop policy. Keep Power Save, filename search, symbol indexing, diagnostics, build discovery, dependency discovery and notifications independent. A separately enabled build, plugin or diagnostic process can still do work. A running server can index its own project.
 
@@ -19,7 +25,7 @@ In one instrumented macOS run per configuration on `65cf64f37`, we opened eight 
 
 The fallback reported text occurrences across the workspace. A warm vtsls 0.3.0 found the relevant references inside one package. Its Node processes used about 551 MiB. Opening a TypeScript file under a second tsconfig started a second server and the combined Node footprint reached 1,042 MiB. The existing modes establish the trade-off. They tell us little about cold request latency or how much memory a stopped server will return. We need to measure both.
 
-## User contract
+## Proposed user contract
 
 Keep the existing boolean and add one default-false modifier to [LiteSettings](../../crates/ide-core/src/settings.rs). The global `[lite]` section already [freezes at desktop startup](../../crates/ide-workspace/src/settings.rs). Restart after changing it. No project overrides, repository lists or profile migration.
 
@@ -29,7 +35,7 @@ Keep the existing boolean and add one default-false modifier to [LiteSettings](.
 | true              | false or omitted          | Automatic. Preserve existing startup and lifetime.        |
 | true              | true                      | On demand. Register the same editor actions as Automatic. |
 
-Older binaries can interpret both true as Automatic. Set `languageServers = false` before downgrading for a quiet rollback. Keep the Settings UI out of the first patch. A future three-way control can write these two keys together.
+Older binaries can interpret both true as Automatic. Set `languageServers = false` before downgrading for a quiet rollback. If the proposal is revived, a three-way control could write both keys together.
 
 ### Which actions should start a server?
 
@@ -114,5 +120,3 @@ Target **400 handwritten production lines** relative to the implementation base.
 3. **First gesture.** Use the real desktop with a duplicate-name TypeScript fixture. One keypress or click must reach the correct declaration despite a pending passive lookup, a delayed `starting → ready` and a second root starting. Switch splits during a self-target lookup and verify no jump or activation in the other root. Check recent-edit retries do not renew demand. Find and Show Usages must exclude the unrelated symbol. Test missing primary with installed fallback, both missing, install then retry, slow startup, cancellation, edits and stale partial results. No retries in the harness.
 4. **Races.** Hold two actions past 15 minutes. Release both, advance 14:59, then cross the deadline and next tick. Verify one shutdown, isolation of a second active root and fresh unsaved text on reactivation. Race expiry with demand, crash recovery, manual Stop and restart. Revoke and regrant trust or detach a shared window during lock wait and startup. Check timer cleanup, external connection survival and child exit.
 5. **Desktop comparison.** Run the same executable and fixture in all three modes. Record first edit, early search, cold and warm latency, launches, CPU and process-tree memory before demand, after a second root and after eviction with tabs open. Run affected Rust and frontend suites, regenerate bindings and run TypeScript language smoke. Exercise a second language before claiming broader coverage.
-
-This proposal covers design only. Record the measured diff and runtime evidence here during implementation.

@@ -14,7 +14,11 @@ Packaging and update tests can start while nightlies run. Use the same signed, n
 
 ## Editor
 
-[LITE-006 · On-demand language servers](tickets/LITE-006-on-demand-language-servers.md) is a proposed design. It would let explicit editor actions start a server and release it after 15 minutes of inactivity.
+The planned global **Language servers** control has two values. **Off** (default) keeps language servers disabled. **Automatic** lets installed servers start when you open supported files in trusted projects. Both map to the existing [`languageServers` setting](../README.md#settings) and take effect after restarting Lite.
+
+## Future work
+
+[LITE-006 · On-demand language servers and idle eviction](tickets/LITE-006-on-demand-language-servers.md) is parked. Revisit it if regular use of Automatic shows that idle servers consume too much memory.
 
 ## Landed on `lite`
 
