@@ -6,34 +6,104 @@
 </p>
 
 <p align="center">
-  <a href="#install-on-macos">Install</a>
+  <a href="#install-on-macos">Build for macOS</a>
+  &nbsp;·&nbsp;
+  <a href="#coming-from-jetbrains">Coming from JetBrains</a>
   &nbsp;·&nbsp;
   <a href="#settings">Settings</a>
   &nbsp;·&nbsp;
   <a href="docs/ROADMAP.md">Roadmap</a>
 </p>
 
-**OpenIDEA Lite** is an independent macOS fork of [OpenIDEA](https://github.com/l0ng-ai/openidea), a native IDE with a Rust core. If you use IntelliJ IDEA, the keymap, tool windows, and Search Everywhere will be familiar.
+**OpenIDEA Lite** is an independent macOS fork of [OpenIDEA](https://github.com/l0ng-ai/openidea), a desktop IDE with a Rust core. You can [bring your keymap, fonts, and color schemes](#coming-from-jetbrains) from a JetBrains IDE.
 
-The fork began with a directory full of Git repositories and linked worktrees. We wanted to search the entire directory and review changes in one window without indexing every symbol in every project.
+We missed working in IntelliJ IDEA. In OpenIDEA, Double Shift opened Search Everywhere, ⌘E brought up recent files, and ⌘9 opened Git, just as we remembered. Then we opened a folder full of repositories to review a few diffs and watched the IDE start indexing nearly 900,000 files.
 
-By default, Lite gathers filenames and Git status when you open a folder. You can enable project-wide indexing, language servers, and build discovery separately in the [user settings file](#settings). Those choices apply to every folder you open.
+We built Lite so we could open that same folder and start editing without a full symbol index. Lite gathers filenames and Git status in the background. You can turn on indexing, language servers, diagnostics, and build discovery separately in [settings](#settings).
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/lite-workspace-dark.png">
-  <img src=".github/assets/lite-workspace.png" alt="OpenIDEA Lite with three repositories in the project tree and Markdown syntax revealed on the active checklist item in Live Preview.">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/lite-search-dark.png">
+  <img src=".github/assets/lite-search.png" alt="TypeScript open in Lite. Search Everywhere finds DownloadSize.tsx in two checkouts and shows the path to each copy.">
 </picture>
 
-_The `trails` folder contains three repositories and a second checkout of the web app. The “Changes by repository” table is part of `offline-maps.md`, shown in [Live Preview](lite/MARKDOWN.md). [View full size](.github/assets/lite-workspace.png)._
+_Search Everywhere found `DownloadSize.tsx` in two checkouts of the sample project. [View full size](.github/assets/lite-search.png)._
 
-## Working across repositories
+## Install on macOS
 
-Both checkouts of the web app have edits to `DownloadSize.tsx`. You want to review the change on `fix/units`, where you corrected the units shown next to the download size.
+**You’ll need to build Lite from source.** We’re testing [Apple Silicon nightlies](docs/tickets/LITE-002-nightlies.md). The OpenIDEA download and Homebrew package install the upstream app.
 
-1. Choose **File → Open** and select `trails`, the folder that contains both checkouts.
-2. Press Shift twice and type `DownloadSize.tsx`. Open the match under `trail-web-fix`, the linked worktree. Results appear as Lite finds files.
-3. Press ⌘0 for **Commit**. If the files are in one list, open **View Options** (the eye icon) and select **Repository** under **Group By**.
-4. Right-click `DownloadSize.tsx` under `trail-web-fix` and choose **Show Diff**. You’ll see your edits against `HEAD` on `fix/units`. The other copy is on `main`.
+Install Python 3.11+, the [pinned Rust, Node.js, and pnpm versions](mise.toml), and the [Tauri prerequisites for macOS](https://v2.tauri.app/start/prerequisites/#macos).
+
+```sh
+git clone https://github.com/ericvanlare/openidea-lite.git
+cd openidea-lite
+./lite/install_macos.py
+```
+
+The [installer](lite/install_macos.py) runs tests, builds the app, signs it locally, and verifies it. Open `OpenIDEA Lite.app` in `~/Applications`. Lite keeps its own settings and can run alongside OpenIDEA.
+
+**To update**, quit Lite, run `git pull --ff-only` in the checkout on the `lite` branch, and rerun the installer. Local builds keep your settings and don’t update automatically.
+
+## Coming from JetBrains
+
+Lite uses the IntelliJ IDEA macOS keymap by default. For your own shortcuts, fonts, color schemes, and live templates, choose **File › Manage IDE Settings › Import Settings from JetBrains IDE…**. Review the changes before importing.
+
+You can also [import a theme](https://openidea.sh/en/guide/migrate#import-a-theme) or use **Import Recent Projects from JetBrains IDE…** in the same menu. IntelliJ Platform plugins can’t run directly in Lite. See the [migration guide](https://openidea.sh/en/guide/migrate) for details.
+
+## Try it on a project
+
+Choose **File › Open** and pick a familiar project. Press Shift twice and type a filename. If yours is missing, leave the search open. Results fill in as Lite scans.
+
+| Action                       | Shortcut     |
+| ---------------------------- | ------------ |
+| Search Everywhere            | Double Shift |
+| Open the Project tree        | ⌘1           |
+| Go straight to a file        | ⇧⌘O          |
+| Reopen a recent file         | ⌘E           |
+| Find text across the project | ⇧⌘F          |
+| Find an action by name       | ⇧⌘A          |
+| Open the terminal            | ⌥F12         |
+| Review local changes         | ⌘0           |
+| Browse Git history           | ⌘9           |
+
+### Code navigation and completion
+
+Syntax highlighting works out of the box for Java, Kotlin, TypeScript, Python, Go, Rust, C++, and [other languages](https://openidea.sh/en/languages).
+
+- **Find Usages (⌥F7)** can identify local references from syntax. For other names it can fall back to text matches, which may include unrelated symbols.
+- **Cyclic Expand Word (⌥/)** completes a word from open editors. Press it again for the next match.
+- **Go to Declaration (⌘B), symbol Rename (⇧F6), and Basic Completion (⌃Space)** are off on a fresh install. [Enable language servers](#settings) to use them. Support varies by language and server.
+
+## Settings
+
+In Finder, choose **Go › Go to Folder** and paste this path.
+
+```text
+~/Library/Application Support/local.openidea.lite
+```
+
+Lite creates `settings.toml` on first launch. To enable navigation and completion without diagnostic underlines, change `languageServers` to `true` in the existing `[lite]` section. Then restart Lite.
+
+```toml
+[lite]
+languageServers = true
+diagnostics = false
+```
+
+Use a trusted project with a compatible server installed. To see suggestions as you type, turn off **File › Power Save Mode**. It’s on by default.
+
+The [settings file](lite/settings.toml) applies to every folder. Set any of these switches to `true` under `[lite]` and restart Lite to enable them.
+
+- `backgroundIndexing` builds a persistent file and symbol index for project-wide navigation.
+- `buildDiscovery` enables build integration, run configurations, and the debugger.
+- `dependencyDiscovery` enables package and library discovery. Enable it alongside `languageServers` to use the installer in **Settings › Languages & Frameworks › Language Servers**.
+- `notifications` restores background alerts. With it off, disk conflicts and replies to commands still appear.
+
+## Git and worktrees
+
+Open the folder containing your repositories. In **Commit** (⌘0), choose **View Options › Group By › Repository** to see changes by checkout and branch.
+
+Both copies of `DownloadSize.tsx` have edits. To review `fix/units`, right-click the file under `trail-web-fix` and choose **Show Diff**. The copy under `trail-web` is on `main`.
 
 <p align="center">
   <picture>
@@ -42,93 +112,45 @@ Both checkouts of the web app have edits to `DownloadSize.tsx`. You want to revi
   </picture>
 </p>
 
-## Install on macOS
+You can [commit selected changes, stash, rebase, and resolve conflicts](https://openidea.sh/en/guide/vcs). [Local History](https://openidea.sh/en/guide/vcs#local-history) can also recover edits you never committed.
 
-Build Lite from source with Python 3.11+, the [pinned versions of Rust, Node.js, and pnpm](mise.toml), and the [Tauri prerequisites](docs/en/contribute/setup.mdx#prerequisites). Quit Lite first if it’s running.
+## Performance
 
-```sh
-git clone https://github.com/ericvanlare/openidea-lite.git
-cd openidea-lite
-./lite/install_macos.py
-```
+In a test with just over a million files, the first 512 filenames were searchable 0.28 seconds after the scan began. The full scan took 16.26 seconds.
 
-The [installer](lite/install_macos.py) runs tests, builds with locked dependencies, signs the app locally, and verifies it before replacing your installed copy. In `~/Applications`, open `OpenIDEA Lite.app`.
+Power Save Mode limits some Git reads to two at a time, which can delay branch labels. The [performance guide](lite/PERFORMANCE.md) covers these tests and how to check CPU and memory use on your Mac.
 
-Local builds keep your settings and don’t update automatically. To update, quit Lite. On the `lite` branch, run `git pull --ff-only` and rerun the installer. We’re testing [nightly builds for Apple Silicon](docs/tickets/LITE-002-nightlies.md).
+## Markdown
 
-### Check the version and activity
+[Live Preview](lite/MARKDOWN.md) reveals Markdown on the active line and any lines you select. Edit a checkbox or code fence directly. Copying a selection preserves Markdown formatting.
 
-With Lite running, use the bundled launcher to print the version and a [local activity snapshot](lite/OBSERVABILITY.md).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/lite-workspace-dark.png">
+  <img src=".github/assets/lite-workspace.png" alt="OpenIDEA Lite with three repositories in the project tree and Markdown syntax revealed on the active checklist item in Live Preview.">
+</picture>
 
-```sh
-app="$HOME/Applications/OpenIDEA Lite.app"
-"$app/Contents/Resources/bin/openidea" --version
-"$app/Contents/Resources/bin/openidea" --activity
-```
+_Editing the second checklist item. The table is part of `offline-maps.md`. [View full size](.github/assets/lite-workspace.png)._
 
-The snapshot covers filename scans, indexing, Git status checks, and fetches across windows. Lite keeps up to 512 completed events in memory for 15 minutes. It omits file paths and contents. Overlapping events can count the same backend CPU time twice.
+The [Markdown settings](lite/MARKDOWN.md#settings) control syntax reveal and formatting toolbars independently.
 
-## Settings
+## Tools and plugins
 
-On first launch, Lite copies the [starter settings](lite/settings.toml) to your user profile. In Finder, choose **Go → Go to Folder** and paste this path.
-
-```text
-~/Library/Application Support/local.openidea.lite
-```
-
-Edit `settings.toml` and restart Lite. The `[lite]` section applies to every folder you open. Project settings can’t override it.
-
-```toml
-[lite]
-backgroundIndexing = false
-languageServers = false
-diagnostics = false
-buildDiscovery = false
-dependencyDiscovery = false
-notifications = false
-markdownFormattingToolbar = false
-markdownSyntaxReveal = true
-```
-
-Find in Files and syntax highlighting work with the full symbol index off. To navigate with a language server, set `languageServers = true`. To keep diagnostic underlines off, leave `diagnostics = false`.
-
-With notifications off, background alerts go to history as read. Lite still shows disk conflicts and responses to your commands.
-
-In [Markdown Live Preview](lite/MARKDOWN.md), formatting markers appear on the active line and any lines you select. The toolbars have a separate setting.
-
-## Git performance
-
-Power Save Mode is on by default. Lite limits bulk reads for Git Log, branches, and worktrees to two at a time. Branch labels can take longer to appear.
-
-We timed Project tree branch lookups across 144 Git roots. Each run used the same build and restored eight tabs. In the control run, we lifted the limit only for those lookups.
-
-| Run             | Peak lookups in flight | First pass |
-| --------------- | ---------------------: | ---------: |
-| Control         |                    144 |     3.45 s |
-| Limited         |                      2 |     4.83 s |
-| Limited, repeat |                      2 |     4.68 s |
-
-All 61 visible branch labels matched Git. The backend and its child processes had lower CPU peaks and similar total CPU time with the limit. Remote activity varied. See the [results and controlled replay](docs/tickets/LITE-001-git-refresh.md#project-tree-at-d2bf586ff).
+- **Editing.** Split the editor, use live templates, or switch on **Tools › Vim**. [Vim mode](https://openidea.sh/en/guide/vim) reads IdeaVim-style mappings from `~/.ideavimrc`.
+- **Running code.** Use the [terminal](https://openidea.sh/en/guide/terminal) or enable build discovery for [run configurations](https://openidea.sh/en/guide/run), [tests](https://openidea.sh/en/guide/testing), and [debugging](https://openidea.sh/en/guide/debugging).
+- **HTTP and SQL.** Run [requests](https://openidea.sh/en/guide/http-client) from `.http` files, browse [schemas](https://openidea.sh/en/guide/database), and query a database.
+- **Remote work.** [Open a project over SSH](https://openidea.sh/en/guide/remote/ssh) to run the backend on the host that holds your code.
+- **Coding agents.** Connect an [installed agent](https://openidea.sh/en/guide/agents), give a task its own worktree, and review the diff.
+- **Plugins.** Browse **Settings › Plugins** for themes and tools. [WebAssembly plugins](https://openidea.sh/en/plugins) can add actions, editors, and tool windows. The API is in preview.
 
 ## About the fork
 
-The OpenIDEA contributors built the editor and most of Lite’s tools. We started from [OpenIDEA v0.1.60](https://github.com/l0ng-ai/openidea/tree/v0.1.60). We use existing settings where we can to keep [our changes](EDD.md) small and make it easier to merge upstream fixes and features.
+The [OpenIDEA](https://github.com/l0ng-ai/openidea) contributors built the editor and most of Lite’s tools. We started from [v0.1.60](https://github.com/l0ng-ai/openidea/tree/v0.1.60). We use existing settings where possible to keep [our changes](EDD.md) small and make upstream updates easier to merge.
 
 <img align="left" width="48" src="src-tauri/icons/source/openidea-mark.svg" alt="Blink, the yellow OpenIDEA Lite icon">
 
-Lite and OpenIDEA can run side by side with separate settings. We gave Lite a yellow icon called Blink so the two are easy to tell apart in the Dock.
+We gave Lite a yellow icon called Blink so you can tell the two apps apart in the Dock. See [OpenIDEA’s README](https://github.com/l0ng-ai/openidea#readme) for upstream downloads, sponsors, and benchmarks.
 
 <br clear="left">
-
-See [OpenIDEA’s README](https://github.com/l0ng-ai/openidea#readme) for upstream downloads, sponsors, and benchmarks.
-
-## Editor and plugins
-
-The [OpenIDEA docs](https://openidea.sh/en/introduction) cover shared tools including the editor, Vim mode, terminal, and database and HTTP clients.
-
-Plugins run as sandboxed WebAssembly components. They can add actions, completion, quick fixes, tool windows, and custom editors. Themes, file icons, and languages need no code.
-
-Install plugins from **Settings › Plugins**. To [write a plugin](https://openidea.sh/en/plugins), start with `openidea-plugin new`. The plugin API is still a preview.
 
 ## Community
 
