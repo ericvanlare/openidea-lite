@@ -135,7 +135,7 @@ pub fn settings_get(host: &Host, window: &str) -> Settings {
 /// projects (and projects without their own value) get.
 #[command(trust = always)]
 pub fn settings_get_global(host: &Host) -> Settings {
-    host.with_settings_sync_password(host.with_proxy_password(host.global_settings.effective()))
+    host.with_settings_sync_password(host.with_proxy_password(host.global_settings.global_for_editing()))
 }
 
 /// Read the same host-wide value for the close dialog and the idle timer: another project's

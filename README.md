@@ -76,13 +76,15 @@ Syntax highlighting works out of the box for Java, Kotlin, TypeScript, Python, G
 
 ## Settings
 
-In Finder, choose **Go › Go to Folder** and paste this path.
+Language servers are **Off** by default. To enable navigation and completion, open **Settings › Appearance & Behavior › System Settings**, set **Language servers** to **Automatic** and restart Lite. This applies to all projects and leaves diagnostics unchanged. Installed servers can start when you open supported files in trusted projects.
+
+Lite also reads these preferences from `settings.toml`, which it creates on first launch. To find it in Finder, choose **Go › Go to Folder** and paste this path.
 
 ```text
 ~/Library/Application Support/local.openidea.lite
 ```
 
-Lite creates `settings.toml` on first launch. To enable navigation and completion without diagnostic underlines, change `languageServers` to `true` in the existing `[lite]` section. Then restart Lite.
+For automatic language servers without diagnostic underlines, use these values in the existing `[lite]` section and restart Lite.
 
 ```toml
 [lite]
@@ -90,7 +92,7 @@ languageServers = true
 diagnostics = false
 ```
 
-Use a trusted project with a compatible server installed. To see suggestions as you type, turn off **File › Power Save Mode**. It’s on by default.
+To see suggestions as you type, turn off **File › Power Save Mode**. It’s on by default.
 
 The [settings file](lite/settings.toml) applies to every folder. Set any of these switches to `true` under `[lite]` and restart Lite to enable them.
 

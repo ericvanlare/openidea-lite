@@ -240,9 +240,9 @@ export function selectProjectStructureSection(section: ProjectStructureSection) 
   useSettingsDialog.setState({ projectStructureSection: section });
 }
 
-/** With a project open the effective settings include its values; the Global scope shows the global layer. */
+/** Even without a project, saved Lite preferences can differ from the running session. */
 async function loadGlobalBase() {
-  if (!isTauri() || !useProject.getState().project) return;
+  if (!isTauri()) return;
   try {
     const globalBase = validateSettings(await commands.settingsGetGlobal());
     useSettingsDialog.setState((s) => (s.open || s.projectStructureOpen ? { globalBase } : {}));
