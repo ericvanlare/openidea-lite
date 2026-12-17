@@ -4,11 +4,11 @@
 
 ## Releases
 
-| Ticket                                                                          | Status    | Next step                                                                                                        |
-| ------------------------------------------------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------- |
-| [LITE-002 · Apple Silicon nightlies](tickets/LITE-002-nightlies.md)             | Verifying | Track runner allocation and build completion for seven nights. Prepare the protected signing and publishing job. |
-| [LITE-004 · Install Lite on macOS](tickets/LITE-004-distribution.md)            | Planned   | Rehearse packaging a DMG and ZIP from one app. Test first launch, then add a Lite Homebrew cask.                 |
-| [LITE-005 · Update Lite without interrupting work](tickets/LITE-005-updates.md) | Planned   | Design update channels and test install on quit, explicit restart and manual checks against two versions.        |
+| Ticket                                                                          | Status    | Next step                                                                                                                                 |
+| ------------------------------------------------------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| [LITE-002 · Apple Silicon nightlies](tickets/LITE-002-nightlies.md)             | Verifying | Track runner allocation and build completion for seven nights. Prepare the protected signing and publishing job.                          |
+| [LITE-004 · Install Lite on macOS](tickets/LITE-004-distribution.md)            | Rehearsed | [Private packaging passed](tickets/LITE-004-distribution.md#private-rehearsal). Verify signing, first launch and Homebrew on a clean Mac. |
+| [LITE-005 · Update Lite without interrupting work](tickets/LITE-005-updates.md) | Draft     | Review the [update design](../lite/UPDATES.md). Test channel isolation and installation on quit with two disposable versions.             |
 
 Packaging and update tests can start while nightlies run. Use the same signed, notarized app for direct downloads and Homebrew. The planned default is Stable, with Nightly available by opt-in. Each Stable release needs a separate promotion decision.
 

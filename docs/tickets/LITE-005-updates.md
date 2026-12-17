@@ -1,6 +1,6 @@
 # LITE-005 · Update Lite without interrupting work
 
-**Status** Planned · [Roadmap](../ROADMAP.md) · [Release pipeline](LITE-002-nightlies.md) · [Installation](LITE-004-distribution.md)
+**Status** Design drafted · [Design](../../lite/UPDATES.md) · [Roadmap](../ROADMAP.md) · [Release pipeline](LITE-002-nightlies.md) · [Installation](LITE-004-distribution.md)
 
 An update should be ready when the user finishes work. It must never quit the IDE, stop a running task or restart a session on its own.
 
@@ -18,9 +18,9 @@ Update-enabled builds inherit [scheduled checks](../../src-tauri/src/updates.rs)
 
 Default public installs to Automatic on Stable. Offer Nightly as an explicit choice. Keep **Check for Updates** available in every mode. Show the current version, channel, last check and release notes. When an update is ready, offer **Update and Relaunch** and **Install on Quit** without stealing focus. Make the pending update visible even with notification balloons off.
 
-## First step
+## Next step
 
-Design the channel feeds and version ordering with [LITE-002](LITE-002-nightlies.md) before the first release. The [existing publisher](../../lite/nightly.py) and updater assume one feed. Test two versions with a local feed and disposable keys. Reuse the existing download, verification and quit handling where possible.
+Review the [channel and quit design](../../lite/UPDATES.md) alongside [LITE-002](LITE-002-nightlies.md). The [current publisher](../../lite/nightly.py) assumes one feed. Prove channel isolation and version ordering with two disposable versions before changing the publisher or desktop. Test staged replacement separately, including a cancelled quit and a competing Homebrew update.
 
 ## Done when
 
