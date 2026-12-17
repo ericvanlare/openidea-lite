@@ -14,12 +14,12 @@ Packaging and update tests can start while nightlies run. Use the same signed, n
 
 ## Performance and maintenance
 
-| Ticket                                                                          | Status        | Next step                                                                                                |
-| ------------------------------------------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------- |
-| [LITE-007 · Reproducible benchmarks](tickets/LITE-007-benchmarks.md)            | Design review | Compare Off and Automatic on a generated TypeScript project. Report regressions in nightly verification. |
-| [LITE-008 · Upstream synchronization](tickets/LITE-008-upstream-sync.md)        | Planned       | Prepare reviewed integrations and handle conflicting or stale candidates.                                |
-| [LITE-009 · Test isolation](tickets/LITE-009-test-isolation.md)                 | Planned       | Keep desktop prompts and relaunch tests in a dedicated macOS session.                                    |
-| [LITE-010 · Upstream contributions](tickets/LITE-010-upstream-contributions.md) | Planned       | Evaluate duplicate Git reads and refreshes for an upstream fix.                                          |
+| Ticket                                                                          | Status    | Next step                                                                                                                     |
+| ------------------------------------------------------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| [LITE-007 · Reproducible benchmarks](tickets/LITE-007-benchmarks.md)            | Verifying | [Local comparison passed](tickets/LITE-007-benchmarks.md#local-verification). Check the first two compatible nightly reports. |
+| [LITE-008 · Upstream synchronization](tickets/LITE-008-upstream-sync.md)        | Planned   | Prepare reviewed integrations and handle conflicting or stale candidates.                                                     |
+| [LITE-009 · Test isolation](tickets/LITE-009-test-isolation.md)                 | Planned   | Keep desktop prompts and relaunch tests in a dedicated macOS session.                                                         |
+| [LITE-010 · Upstream contributions](tickets/LITE-010-upstream-contributions.md) | Planned   | Evaluate duplicate Git reads and refreshes for an upstream fix.                                                               |
 
 ## Parked
 
