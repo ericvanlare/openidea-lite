@@ -1,5 +1,6 @@
 """Run with python3 -B -m unittest lite.test_install_macos on macOS."""
 
+import os
 import plistlib
 import shutil
 import subprocess
@@ -9,6 +10,20 @@ from pathlib import Path
 from unittest.mock import patch
 
 from lite import install_macos as installer
+
+
+class BuildTests(unittest.TestCase):
+    def test_local_build_scopes_revision_to_desktop(self):
+        with (
+            patch.dict(os.environ, {"OPENIDEA_BUILD": "inherited", "PATH": os.defpath}, clear=True),
+            patch.object(subprocess, "check_output", return_value="abc123\n"),
+            patch.object(subprocess, "run") as run,
+        ):
+            installer.build()
+        env = run.call_args.kwargs["env"]
+        self.assertNotIn("OPENIDEA_BUILD", env)
+        self.assertEqual(env["OPENIDEA_LITE_LOCAL_BUILD"], "abc123")
+        self.assertEqual(env["CARGO_PROFILE_RELEASE_INCREMENTAL"], "true")
 
 
 class InstallerTests(unittest.TestCase):

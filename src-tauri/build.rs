@@ -1,4 +1,12 @@
 fn main() {
+    // Stamp local installs here so a new revision doesn't recompile ide-host's web server.
+    println!("cargo:rerun-if-env-changed=OPENIDEA_LITE_LOCAL_BUILD");
+    if let Ok(build) = std::env::var("OPENIDEA_LITE_LOCAL_BUILD") {
+        println!("cargo:rerun-if-env-changed=OPENIDEA_BUILD");
+        if std::env::var_os("OPENIDEA_BUILD").is_none() {
+            println!("cargo:rustc-env=OPENIDEA_BUILD={build}");
+        }
+    }
     println!("cargo:rustc-check-cfg=cfg(lite_rehearsal)");
     println!("cargo:rerun-if-env-changed=OPENIDEA_LITE_REHEARSAL");
     if cfg!(feature = "lite-rehearsal") && std::env::var_os("OPENIDEA_LITE_REHEARSAL").is_some() {

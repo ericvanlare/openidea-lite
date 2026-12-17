@@ -55,6 +55,8 @@ def build():
     env.setdefault("CARGO_PROFILE_RELEASE_OPT_LEVEL", "1")
     env.setdefault("CARGO_PROFILE_RELEASE_LTO", "false")
     env.setdefault("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "16")
+    env.setdefault("CARGO_PROFILE_RELEASE_INCREMENTAL", "true")
+    env.pop("OPENIDEA_BUILD", None)
     local_bin = ROOT / "target/lite-tools/node_modules/.bin"
     if (local_bin / "pnpm").exists():
         env["PATH"] = f"{local_bin}:{env['PATH']}"
@@ -65,7 +67,7 @@ def build():
     run("pnpm", "install", "--frozen-lockfile")
     run("pnpm", "exec", "vitest", "run", "src/features/lite.test.ts", "src/features/todo/store.test.ts")
     run("cargo", "test", "--locked", "-p", "ide-host", "-p", "ide-workspace", "--test", "lite")
-    env["OPENIDEA_BUILD"] = subprocess.check_output(
+    env["OPENIDEA_LITE_LOCAL_BUILD"] = subprocess.check_output(
         ["git", "describe", "--always", "--dirty", "--exclude", "*"], cwd=ROOT, text=True
     ).strip()
     run("pnpm", "exec", "tauri", "build", "--bundles", "app", "--ci", "--", "--locked")
