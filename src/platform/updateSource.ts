@@ -2,6 +2,8 @@ import { resolveLocale } from "@/platform/i18n";
 import type { UpdateSource } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
 
+export const LITE_RELEASES = "https://github.com/ericvanlare/openidea-lite/releases";
+
 /** System Settings > Updates > Update source; `auto` picks the CNB mirror for the Chinese UI. */
 export function updateSource(): UpdateSource {
   const { settings } = useProject.getState();

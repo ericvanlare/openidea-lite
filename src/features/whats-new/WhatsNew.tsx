@@ -8,17 +8,11 @@ import { DEFAULT_LOCALE, useI18n, useT } from "@/platform/i18n";
 import { call, commands } from "@/platform/ipc";
 import { openExternalUrl } from "@/platform/openUrl";
 import { useProject } from "@/platform/project";
-import { updateSource } from "@/platform/updateSource";
+import { LITE_RELEASES, updateSource } from "@/platform/updateSource";
 import { Checkbox, selectableText } from "@/ui";
 import type { EditorInput } from "@/workbench/contributions";
 import { setShowAfterUpdate, type WhatsNewData } from "./model";
 import styles from "./WhatsNew.module.css";
-
-const RELEASES = "https://github.com/l0ng-ai/openidea/releases";
-
-function releasePage(version: string) {
-  return version ? RELEASES + "/tag/v" + version : RELEASES;
-}
 
 export function WhatsNewPage({ input }: { input: EditorInput }) {
   const t = useT();
@@ -30,10 +24,17 @@ export function WhatsNewPage({ input }: { input: EditorInput }) {
   const [manifestNotes, setManifestNotes] = useState<Record<string, string> | null>(null);
   // Nothing recorded and a version to look up: the manifest read starts with the first render.
   const [loading, setLoading] = useState(!data?.notes && !!version);
+  const allowManifest = useProject((s) => !!s.settings && s.settings.general?.autoCheckUpdates !== false);
   const show = useProject((s) => s.settings?.general?.showWhatsNewAfterUpdate !== false);
   // Installed outside the app, or the recorded notes lack this language: read the update manifest.
   useEffect(() => {
-    if (!version || manifestNotes || (data?.notes && (locale === DEFAULT_LOCALE || data?.texts?.[locale]))) return;
+    if (
+      !allowManifest ||
+      !version ||
+      manifestNotes ||
+      (data?.notes && (locale === DEFAULT_LOCALE || data?.texts?.[locale]))
+    )
+      return;
     let live = true;
     void call(commands.appReleaseNotes(version, updateSource()))
       .catch(() => null)
@@ -45,7 +46,7 @@ export function WhatsNewPage({ input }: { input: EditorInput }) {
     return () => {
       live = false;
     };
-  }, [version, locale, manifestNotes, data?.notes, data?.texts]);
+  }, [allowManifest, version, locale, manifestNotes, data?.notes, data?.texts]);
   // The manifest carries every language it has; a missing translation shows the English notes.
   const notes = manifestNotes?.[locale] ?? manifestNotes?.[DEFAULT_LOCALE] ?? recorded;
   const html = useMarkupHtml({ kind: "markdown", value: notes ?? "" });
@@ -72,7 +73,7 @@ export function WhatsNewPage({ input }: { input: EditorInput }) {
               }}
               dangerouslySetInnerHTML={{ __html: html }}
             />
-          ) : loading ? (
+          ) : allowManifest && loading ? (
             <div className={styles.empty}>{t("app.whatsNew.loading")}</div>
           ) : (
             <div className={styles.empty}>
@@ -80,7 +81,7 @@ export function WhatsNewPage({ input }: { input: EditorInput }) {
               <button
                 type="button"
                 className={styles.link}
-                onClick={() => void openExternalUrl(releasePage(version)).catch(() => {})}
+                onClick={() => void openExternalUrl(LITE_RELEASES).catch(() => {})}
               >
                 {t("app.whatsNew.openReleases")}
               </button>

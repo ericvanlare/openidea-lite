@@ -103,7 +103,7 @@ impl Updates {
     }
 }
 
-fn automatic_enabled(app: &AppHandle) -> bool {
+pub(crate) fn automatic_enabled(app: &AppHandle) -> bool {
     updates_configured(app) && app.state::<AppState>().global_settings.effective().general.auto_check_updates
 }
 

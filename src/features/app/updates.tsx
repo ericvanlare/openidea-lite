@@ -20,9 +20,11 @@ import {
   type UpdateProgress,
   type UpdateSource,
 } from "@/platform/ipc";
+import { openExternalUrl } from "@/platform/openUrl";
+import { usePlatform } from "@/platform/platformInfo";
 import { useProject } from "@/platform/project";
 import { recordInstalledUpdate } from "@/platform/releaseNotes";
-import { updateSource } from "@/platform/updateSource";
+import { LITE_RELEASES, updateSource } from "@/platform/updateSource";
 import { notifications } from "@/workbench/contributions";
 import { upsertTask } from "@/workbench/tasks";
 import { UpdateBalloonBody } from "./UpdateBalloonBody";
@@ -163,7 +165,12 @@ export async function notifyUpdate(update: UpdateInfo, userInitiated = false): P
     sticky: true,
     key: UPDATE_KEY,
     actions: [
-      { label: t("app.update.install"), run: () => void installUpdate(update.version, updateSource(), update.notes) },
+      usePlatform.getState().os === "macos"
+        ? { label: t("app.whatsNew.openReleases"), run: () => void openExternalUrl(LITE_RELEASES) }
+        : {
+            label: t("app.update.install"),
+            run: () => void installUpdate(update.version, updateSource(), update.notes),
+          },
     ],
     userInitiated,
   });

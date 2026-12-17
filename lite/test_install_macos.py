@@ -69,6 +69,43 @@ class InstallerTests(unittest.TestCase):
                 installer.install(self.apps)
         self.assert_preserved(previous)
 
+    def test_concurrent_install_wins_during_build(self):
+        def competing_build():
+            self.bundle()
+            shutil.copytree(self.output, self.installed)
+            (self.installed / "other").touch()
+
+        self.build.side_effect = competing_build
+        with self.assertRaisesRegex(SystemExit, "changed"):
+            installer.install(self.apps)
+        self.assertTrue((self.installed / "other").exists())
+
+    def test_late_fresh_install_never_replaces_a_competitor(self):
+        original = installer.publish
+
+        def competing_publish(staged, installed, replace):
+            shutil.copytree(staged, installed)
+            (installed / "other").touch()
+            original(staged, installed, replace)
+
+        with patch.object(installer, "publish", competing_publish), self.assertRaises(FileExistsError):
+            installer.install(self.apps)
+        self.assertTrue((self.installed / "other").exists())
+
+    def test_late_competitor_survives_cleanup(self):
+        installer.install(self.apps)
+        original = installer.publish
+
+        def competing_publish(staged, installed, replace):
+            installed.rename(self.root / "retired")
+            shutil.copytree(staged, installed)
+            (installed / "other").touch()
+            original(staged, installed, replace)
+
+        with patch.object(installer, "publish", competing_publish), self.assertRaisesRegex(SystemExit, "preserved"):
+            installer.install(self.apps)
+        self.assertEqual(len(list(self.apps.rglob("other"))), 1)
+
     def test_refuses_a_symlink_to_another_application(self):
         self.apps.mkdir()
         self.installed.symlink_to(self.apps / "OpenIDEA.app")

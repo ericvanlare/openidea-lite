@@ -6,7 +6,7 @@
 
 Let the user decide when Lite exits. A new public installation defaults to Stable and Automatic. Stage a verified update in the background and apply it only on an approved quit. A normal quit leaves Lite closed. **Update and Relaunch** is the only update action that requests a restart. Keep local builds disconnected.
 
-The [current publisher](nightly.py) reserves GitHub's latest release for Nightly. The [desktop routing guard](../src-tauri/src/commands/window.rs) accepts a single Lite feed. The [install action](../src/features/app/updates.tsx) replaces the app before asking the windows to close. Resolve those three constraints before enabling public updates. This draft changes no live behavior.
+The [current publisher](nightly.py) reserves GitHub's latest release for Nightly. The [desktop routing guard](../src-tauri/src/commands/window.rs) accepts a single Lite feed. The inherited [install action](../src/features/app/updates.tsx) replaces the app before asking the windows to close. Resolve those three constraints before enabling public updates. The [current macOS safeguard](../docs/tickets/LITE-005-updates.md#safeguards) keeps release checks separate from installation.
 
 ## Controls
 
@@ -44,6 +44,6 @@ Bind every offer to its generation, channel, version, target, exact signature an
 
 The [first review](https://github.com/ericvanlare/openidea-lite/commit/ce141567cc520cb08cd1d4ff667322331f925887) found that one signer could authorize both channels, a second check could substitute another release, and one window could stop work before another cancelled. The [second pass](https://github.com/ericvanlare/openidea-lite/commit/f7c1c4771230d825cdd87c81bbde1300c4a7cb23) approved isolated testing after the controls above were added. See the [test results](../docs/tickets/LITE-005-updates.md#isolated-rehearsal).
 
-**Open release blocker.** An atomic swap can still displace a newer installation that arrived after the last identity check. The [installer lock](install_macos.py) coordinates cooperating writers only. Hold it without waiting, preserve both bundles and compare their identities after exchange. On conflict, suppress relaunch and automatic cleanup. Never blindly swap back over another replacement. Keep unattended replacement disabled until a safe protocol is demonstrated for external writers and interrupted recovery.
+**Open blocker for in-place updates.** An atomic swap can still displace a newer installation that arrived after the last identity check. The [installer lock](install_macos.py) coordinates cooperating writers only. Hold it without waiting, preserve both bundles and compare their identities after exchange. On conflict, suppress relaunch and automatic cleanup. Never blindly swap back over another replacement. Keep unattended replacement disabled until a safe protocol is demonstrated for external writers and interrupted recovery.
 
 Before shipping, count requests in Manual and local builds across startup, automatic release notes and scheduled checks. Exercise cancellation in a second window with live work, timeout, quit without windows, late download and unrelated restart. Verify zero unrequested launches, exactly one explicit relaunch, session restore and recovery. Require two signed builds and a clean Mac.

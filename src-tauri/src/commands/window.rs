@@ -886,6 +886,10 @@ pub async fn app_install_update(
     request: RequestId,
     on_progress: Channel<UpdateProgress>,
 ) -> IdeResult<()> {
+    // Lite on macOS offers the release page until replacement and relaunch are safe (LITE-005).
+    if cfg!(target_os = "macos") {
+        return Err(IdeError::unavailable("Install OpenIDEA Lite from the release page on macOS"));
+    }
     let _guard =
         InstallingGuard::acquire().ok_or_else(|| IdeError::unavailable("an update is already being installed"))?;
     let token = state.host.begin_request(request);
@@ -945,6 +949,10 @@ pub async fn app_release_notes(
     version: String,
     source: UpdateSource,
 ) -> IdeResult<Option<BTreeMap<String, String>>> {
+    // Restored What’s New tabs can request a manifest independently of the scheduler.
+    if !crate::updates::automatic_enabled(&app) {
+        return Ok(None);
+    }
     let endpoints = update_endpoints(&app, source);
     let client = ide_http::client::shared()?;
     for endpoint in endpoints {

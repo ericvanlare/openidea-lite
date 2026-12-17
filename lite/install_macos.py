@@ -83,11 +83,21 @@ def stage(directory):
     return staged
 
 
-def publish(staged, installed):
+def identity(app):
+    if not app.exists() and not app.is_symlink():
+        return None
+    check_bundle(app)
+    # Some installers update the contents without replacing the outer directory.
+    return tuple((s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns) for s in (
+        app.lstat(), (app / "Contents/Info.plist").stat(), (app / "Contents/MacOS/openidea").stat(),
+    ))
+
+
+def publish(staged, installed, replace=True):
     # macOS renamex_np atomically exchanges nonempty directories on one volume.
     # The old app becomes the temporary directory's responsibility on success.
     rename = ctypes.CDLL(None, use_errno=True).renamex_np
-    flags = 0x02 if installed.exists() else 0x04  # RENAME_SWAP or RENAME_EXCL
+    flags = 0x02 if replace else 0x04  # RENAME_SWAP or RENAME_EXCL
     if rename(os.fsencode(staged), os.fsencode(installed), flags) != 0:
         err = ctypes.get_errno()
         raise OSError(err, os.strerror(err), installed)
@@ -104,10 +114,31 @@ def install(applications):
         except BlockingIOError:
             raise SystemExit("Another Lite install is in progress.")
         check_destination(installed)
-        with tempfile.TemporaryDirectory(dir=applications, prefix=".lite-", suffix=".noindex") as tmp:
-            staged = stage(Path(tmp))
+        before = identity(installed)
+        tmp = Path(tempfile.mkdtemp(dir=applications, prefix=".lite-", suffix=".noindex"))
+        preserve = False
+        try:
+            staged = stage(tmp)
+            candidate = identity(staged)
             check_destination(installed)
-            publish(staged, installed)
+            if identity(installed) != before:
+                raise SystemExit("Lite changed during the build. Leaving the current installation alone.")
+            # Keep the staging directory on any interruption after the swap.
+            preserve = True
+            try:
+                publish(staged, installed, before is not None)
+            except OSError:
+                preserve = False  # A failed atomic rename moved nothing.
+                raise
+            try:
+                preserve = identity(staged) != before or identity(installed) != candidate
+            except (OSError, ValueError, SystemExit) as error:
+                raise SystemExit(f"Could not verify installation. Staging preserved at {tmp}") from error
+            if preserve:
+                raise SystemExit(f"Installation changed during replacement. Staging preserved at {tmp}")
+        finally:
+            if not preserve:
+                shutil.rmtree(tmp)
         print(f"Installed {installed}")
         if LSREGISTER.exists() and subprocess.run([LSREGISTER, "-f", installed]).returncode:
             print("Launch Services refresh failed. Open the installed app from Finder.", file=sys.stderr)

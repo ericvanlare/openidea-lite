@@ -4,11 +4,11 @@
 
 ## Releases
 
-| Ticket                                                                          | Status    | Next step                                                                                                                                  |
-| ------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| [LITE-002 · Apple Silicon nightlies](tickets/LITE-002-nightlies.md)             | Verifying | Track runner allocation and build completion for seven nights. Prepare the protected signing and publishing job.                           |
-| [LITE-004 · Install Lite on macOS](tickets/LITE-004-distribution.md)            | Rehearsed | [Private packaging passed](tickets/LITE-004-distribution.md#private-rehearsal). Verify signing, first launch and Homebrew on a clean Mac.  |
-| [LITE-005 · Update Lite without interrupting work](tickets/LITE-005-updates.md) | Rehearsed | [Channel tests passed](tickets/LITE-005-updates.md#isolated-rehearsal). Resolve competing installs and verify cancellation across windows. |
+| Ticket                                                                          | Status    | Next step                                                                                                                                           |
+| ------------------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [LITE-002 · Apple Silicon nightlies](tickets/LITE-002-nightlies.md)             | Verifying | Track runner allocation and build completion for seven nights. Prepare the protected signing and publishing job.                                    |
+| [LITE-004 · Install Lite on macOS](tickets/LITE-004-distribution.md)            | Rehearsed | [Private packaging passed](tickets/LITE-004-distribution.md#private-rehearsal). Verify signing, first launch and Homebrew on a clean Mac.           |
+| [LITE-005 · Update Lite without interrupting work](tickets/LITE-005-updates.md) | Guarded   | [Manual checks and release handoff](tickets/LITE-005-updates.md#safeguards). Prove safe replacement and all-window consent before in-place updates. |
 
 Packaging and update tests can start while nightlies run. Use the same signed, notarized app for direct downloads and Homebrew. The planned default is Stable, with Nightly available by opt-in. Each Stable release needs a separate promotion decision.
 
