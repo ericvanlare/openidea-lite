@@ -17,7 +17,7 @@ Start with a private packaging rehearsal on a Mac. Keep the installer, GitHub wo
 
 ## Homebrew and migration
 
-Prepare a Lite-only cask using the [upstream generator](../scripts/homebrew-cask.ts) as a reference. For rehearsal pin the actual DMG checksum and use a local file URL. Parse it locally without installing into the user's Applications folder or writing to an existing tap. For publication use a version-specific URL and the final approved Stable checksum. Restrict it to Apple Silicon macOS and install only the app. Declare `auto_updates true` when the public build supports self-updates. A Nightly run cannot advance the cask.
+Prepare a Lite-only cask using the [upstream generator](../scripts/homebrew-cask.ts) as a reference. For rehearsal pin the actual DMG checksum and use a local file URL. Parse it locally without installing into the user's Applications folder or writing to an existing tap. For publication use a version-specific URL and the final approved Stable checksum. Restrict it to Apple Silicon macOS and install only the app. Homebrew owns upgrades of cask installations. Omit `auto_updates` and require [positive direct enrollment](UPDATES.md#one-owner-per-installation) for in-app replacement. A Nightly run cannot advance the cask.
 
 Offer the shell launcher separately. The [existing installer](../crates/ide-cli/src/install.rs) recognizes links to either product by suffix. Before promoting the CLI, test command conflicts and require confirmation or refuse to replace another app's link. Avoid automatic CLI installation, destructive uninstall rules and profile removal.
 
