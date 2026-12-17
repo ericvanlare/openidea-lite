@@ -5,9 +5,11 @@
  */
 import { executeAction, type Action } from "@/platform/actions";
 import { writeClipboardText } from "@/platform/clipboard";
+import { isPowerSaveMode } from "@/platform/editorSettings";
 import { tx } from "@/platform/i18n";
 import { notifications, registerMenuGroup } from "@/workbench/contributions";
 import { openUrl } from "./issueLinks";
+import { logRead } from "./log/reads";
 import { fileWebUrl, remoteHosting, rootOf } from "./model";
 import { remoteWebSource } from "./remoteUrl";
 import { useVcs } from "./store";
@@ -29,9 +31,9 @@ function remoteName(root: string): string {
   return upstream ? upstream.slice(0, upstream.indexOf("/")) : "origin";
 }
 
-async function readRemoteUrl(root: string): Promise<string | null> {
+async function readRemoteUrl(root: string, current = () => true): Promise<string | null> {
   const url = await remoteWebSource(root, remoteName(root));
-  remoteUrls.set(root, url);
+  if (current()) remoteUrls.set(root, url);
   return url;
 }
 
@@ -115,13 +117,19 @@ export const openOnRemoteActions: Action[] = [
 
 /** Open In › <hosting>, for files and directories inside a repository with a web remote. */
 export function registerOpenOnRemote(): () => void {
-  const refresh = (roots: readonly string[]) => {
+  let generation = 0;
+  const refresh = async (roots: readonly string[]) => {
+    const id = ++generation;
+    const current = () => id === generation;
+    // Status publishes roots and the selected upstream separately in the same turn.
+    if (isPowerSaveMode()) await Promise.resolve();
+    if (!current()) return;
     for (const root of [...remoteUrls.keys()]) if (!roots.includes(root)) remoteUrls.delete(root);
-    for (const root of roots) void readRemoteUrl(root);
+    for (const root of roots) void logRead(() => readRemoteUrl(root, current), current).catch(() => undefined);
   };
-  refresh(useVcs.getState().roots);
+  void refresh(useVcs.getState().roots);
   const unsubscribe = useVcs.subscribe((s, prev) => {
-    if (s.roots !== prev.roots || s.branch?.upstream !== prev.branch?.upstream) refresh(s.roots);
+    if (s.roots !== prev.roots || s.branch?.upstream !== prev.branch?.upstream) void refresh(s.roots);
   });
   const unregister = registerMenuGroup({
     id: "vcs.openOnRemote",
@@ -160,6 +168,7 @@ export function registerOpenOnRemote(): () => void {
     },
   });
   return () => {
+    generation++;
     unsubscribe();
     unregister();
     remoteUrls.clear();

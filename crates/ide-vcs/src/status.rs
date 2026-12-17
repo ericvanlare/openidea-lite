@@ -364,20 +364,22 @@ fn gix_entries(r: &Repo, ignored: &IgnoredNames, patterns: &[String]) -> IdeResu
         .index_worktree_submodules(gix::status::Submodule::AsConfigured { check_dirty: true })
         .tree_index_track_renames(staged_renames());
     // On local macOS volumes, parallel stat calls beyond six workers cost both
-    // CPU and wall time. Leave remote mounts and pathspec reads alone.
+    // CPU and wall time. Power Save Mode trades some latency for fewer busy cores.
+    #[cfg(target_os = "macos")]
+    let workers = if r.status_power_save.load(std::sync::atomic::Ordering::Acquire) { 1 } else { 6 };
     #[cfg(target_os = "macos")]
     let platform = if patterns.is_empty()
         && let Ok(available) = std::thread::available_parallelism()
-        && available.get() > 6
+        && available.get() > workers
     {
         let available = available.get();
         // One snapshot sizes the cap and feeds the status read.
         let index = repo.index_or_empty().map_err(gx)?;
-        // With at most min(available, 11) entries gitoxide starts fewer than six workers; a cap could only add some.
-        let cap = index.entries().len() > available.min(11) && local_volume(r.root());
+        // For small indexes gitoxide may already start fewer workers than the cap.
+        let cap = index.entries().len() > available.min(2 * workers - 1) && local_volume(r.root());
         platform.index(gix::worktree::IndexPersistedOrInMemory::Persisted(index)).index_worktree_options_mut(|opts| {
             if cap {
-                opts.thread_limit = Some(6);
+                opts.thread_limit = Some(workers);
             }
         })
     } else {

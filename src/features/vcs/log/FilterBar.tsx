@@ -1,4 +1,5 @@
 import { tx, txPart } from "@/platform/i18n";
+import { isPowerSaveMode } from "@/platform/editorSettings";
 import { getAction, isActionEnabled } from "@/platform/actions";
 import { useContextKeys } from "@/platform/context";
 import { Icon, IconButton, Menu, SearchField, Spinner, type MenuItem } from "@/ui";
@@ -106,7 +107,7 @@ export function FilterBar({ fileHistory = false }: { fileHistory?: boolean }) {
   const commits = useGitLog((s) => s.commits);
   const selectedBranches = useVcs((s) => s.branches);
   const [branches, setBranches] = useState(selectedBranches);
-  const version = useVcs((s) => s.version);
+  const version = useVcs((s) => (s.roots.length > 1 && isPowerSaveMode() ? s.refsVersion : s.version));
   const root = useVcs((s) => s.root);
   // A Subversion log is searched by message or revision number (`123`, `r123`).
   const svn = useVcsKind() === "subversion";

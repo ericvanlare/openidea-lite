@@ -2469,6 +2469,76 @@ fn linked_worktree_and_submodule() {
     assert_eq!(status_of(&st, "sub").unstaged, Some(ChangeKind::Modified));
 }
 
+/// Run on its own so unrelated tests do not contribute to process CPU time.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "manual comparison of full status scans on generated local repositories"]
+fn bench_power_save_status() {
+    use std::time::Duration;
+
+    fn cpu_time() -> Duration {
+        let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: ts is writable for the duration of the call.
+        assert_eq!(unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &mut ts) }, 0);
+        Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32)
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    for i in 0..15 {
+        let dir = root.join(format!("repo-{i:02}"));
+        std::fs::create_dir(&dir).unwrap();
+        git_in(&dir, &["init", "-q"]);
+        configure(&dir);
+        for d in 0..if i == 0 { 128 } else { 1 } {
+            let sub = dir.join(format!("d{d:03}"));
+            std::fs::create_dir(&sub).unwrap();
+            for j in 0..128 {
+                std::fs::write(sub.join(format!("f{j:03}.txt")), "original\n").unwrap();
+            }
+        }
+        git_in(&dir, &["add", "-A"]);
+        git_in(&dir, &["commit", "-qm", "base"]);
+        if i == 1 {
+            git_in(&dir, &["worktree", "add", "-q", "-b", "linked", "../linked"]);
+        }
+    }
+    let repos = Repos::discover(&root, &|_| false).unwrap();
+    assert_eq!(repos.all().len(), 16);
+    for repo in repos.all() {
+        let dir = repo.root();
+        assert!(dir.starts_with(&root));
+        repo.set_execution_allowed(true);
+        std::fs::write(dir.join("d000/f000.txt"), "unstaged edit\n").unwrap();
+        std::fs::remove_file(dir.join("d000/f001.txt")).unwrap();
+        std::fs::write(dir.join("d000/f002.txt"), "staged change\n").unwrap();
+        git_in(dir, &["add", "d000/f002.txt"]);
+        std::fs::write(dir.join("d000/f002.txt"), "both staged and unstaged\n").unwrap();
+        std::fs::write(dir.join("untracked.txt"), "new file\n").unwrap();
+    }
+    let baseline = repos.status().unwrap();
+    assert_eq!(baseline.len(), 64);
+    let expected = serde_json::to_vec(&baseline).unwrap();
+    for round in 0..=8 {
+        let first = round % 2 == 1;
+        for save in [first, !first] {
+            for repo in repos.all() {
+                repo.set_status_power_save(save);
+            }
+            let before = cpu_time();
+            let start = Instant::now();
+            let rows = repos.status().unwrap();
+            let wall = start.elapsed();
+            let cpu = cpu_time() - before;
+            assert!(serde_json::to_vec(&rows).unwrap() == expected, "status changed in round {round}");
+            if round > 0 {
+                eprintln!("round={round} save={save} wall={wall:.3?} cpu={cpu:.3?}");
+            }
+            std::thread::sleep(Duration::from_millis(170));
+        }
+    }
+}
+
 /// Manual benchmark: `OPENIDEA_VCS_BENCH_REPO=/path/to/large/repo cargo test -p ide-vcs --release -- --ignored bench`.
 #[test]
 #[ignore]
@@ -3742,6 +3812,9 @@ fn status_from_the_git_command_line_matches_the_in_process_one() {
     repo.set_ignored_names(ide_core::settings::Settings::default().ignored_names());
     let show = |s: Vec<FileStatus>| s.into_iter().map(|f| (f.rel_path, f.staged, f.unstaged)).collect::<Vec<_>>();
     let in_process = show(repo.status().unwrap());
+    repo.set_status_power_save(true);
+    assert_eq!(show(repo.status().unwrap()), in_process);
+    repo.set_status_power_save(false);
     repo.set_cli_status(true);
     let from_git = show(repo.status().unwrap());
     assert_eq!(from_git, in_process);

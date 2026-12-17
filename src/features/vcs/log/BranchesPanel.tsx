@@ -32,6 +32,7 @@ import { useLogOptions } from "../logOptions";
 import { canUpdateBranch, useBranchesPane, type BranchTarget } from "../logPaneActions";
 import { reloadLog, scopedLogRepositories, setLogBranches, setLogFilters, useGitLog } from "../logStore";
 import { branchesByRepo } from "../multiRoot";
+import { logRead } from "./reads";
 import { branchRepositoryRoots, commonBranches, repoColorOf } from "../repoBranches";
 import { currentRepo, loadBranches, repoName, sameBranches, useVcs, useVcsKind } from "../store";
 import { useBranchWorktrees } from "../worktrees";
@@ -222,9 +223,9 @@ export function BranchesPanel() {
         if (live) setAllBranches((old) => mergeBranchLists(old, value));
       })
       .catch(() => undefined);
-    void Promise.all(
-      queriedGit.map(async (r) => [r, await call(commands.vcsTags(r)).catch(() => [] as string[])] as const),
-    ).then((entries) => {
+    const current = () => live;
+    const tagsFor = (root: string) => logRead(() => call(commands.vcsTags(root)), current).catch(() => [] as string[]);
+    void Promise.all(queriedGit.map(async (r) => [r, await tagsFor(r)] as const)).then((entries) => {
       if (!live) return;
       setAllTags((old) => {
         const next = Object.fromEntries(

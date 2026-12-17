@@ -1214,6 +1214,7 @@ pub struct Repo {
     ignored: std::sync::RwLock<IgnoredNames>,
     /// Working-tree status from `git status` instead of gitoxide.
     cli_status: std::sync::atomic::AtomicBool,
+    status_power_save: std::sync::atomic::AtomicBool,
     /// Set once the worktree or its git directory is no longer valid so callers stop retrying it.
     stale: std::sync::atomic::AtomicBool,
     automatic_shelf: std::sync::RwLock<Option<shelf::AutomaticShelf>>,
@@ -1278,6 +1279,10 @@ impl Repo {
     /// (encryption or protection layers) whose metadata only the system git reads correctly.
     pub fn set_cli_status(&self, on: bool) {
         self.cli_status.store(on, std::sync::atomic::Ordering::Release);
+    }
+    /// Prefer lower CPU use for full, local working-tree scans on macOS.
+    pub fn set_status_power_save(&self, on: bool) {
+        self.status_power_save.store(on, std::sync::atomic::Ordering::Release);
     }
     /// Staged (HEAD↔index) and unstaged (index↔worktree, incl. untracked) changes,
     /// sorted by path. Conflicted files report `unstaged: Conflicted` and no staged kind.

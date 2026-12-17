@@ -9,7 +9,9 @@ vi.mock("@/platform/ipc", async (original) => {
 
 import { emitLocalIdeEvent } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
+import { deferred } from "@/test/deferred";
 import { getFileDecoration } from "@/workbench/contributions";
+import { logRead } from "../log/reads";
 import { installRootSync, rootBranchSuffix, rootSyncSuffix } from "../rootSync";
 import { useVcs } from "../store";
 
@@ -79,6 +81,22 @@ describe("installRootSync", () => {
   afterEach(() => {
     dispose?.();
     useProject.setState({ settings: null });
+  });
+
+  it.each([true, false])("shares the Git Log read slots with Power Save %s", async (powerSaveMode) => {
+    useProject.setState({ settings: { general: { powerSaveMode } } });
+    const roots = ["/a", "/b", "/c", "/d"];
+    useVcs.setState({ roots });
+    const gate = deferred<void>();
+    const other = logRead(() => gate.promise);
+    dispose = installRootSync();
+    const started = ipc.branchInfo.mock.calls.length;
+    useVcs.setState({ roots: ["/x", "/y"] });
+    gate.resolve();
+    await other;
+    await vi.waitFor(() => expect(getFileDecoration("/y")?.suffix?.[0]?.text).toBe("dev"));
+    expect(started).toBe(powerSaveMode ? 1 : roots.length);
+    expect(ipc.branchInfo.mock.calls.flat()).toEqual([...roots.slice(0, started), "/x", "/y"]);
   });
 
   it("is on by default in a workspace with several repositories", async () => {
