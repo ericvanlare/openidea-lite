@@ -20,9 +20,11 @@ import {
   type UpdateProgress,
   type UpdateSource,
 } from "@/platform/ipc";
+import { openExternalUrl } from "@/platform/openUrl";
+import { usePlatform } from "@/platform/platformInfo";
 import { useProject } from "@/platform/project";
 import { recordInstalledUpdate } from "@/platform/releaseNotes";
-import { updateSource } from "@/platform/updateSource";
+import { LITE_RELEASES, updateSource } from "@/platform/updateSource";
 import { notifications } from "@/workbench/contributions";
 import { upsertTask } from "@/workbench/tasks";
 import { UpdateBalloonBody } from "./UpdateBalloonBody";
@@ -124,6 +126,11 @@ async function runCheck() {
 /** Start one backend schedule after this window can receive its notifications. */
 export function installUpdateChecks(): () => void {
   let disposed = false;
+  let stop: (() => void) | undefined;
+  if (import.meta.env.VITE_LITE_REHEARSAL === "1" && isTauri())
+    void import("./rehearsal").then((m) => {
+      if (!disposed) stop = m.listen();
+    });
   const off = onIdeEvent("updateAvailable", ({ update }) => {
     if (!installing) void notifyUpdate(update);
   });
@@ -135,6 +142,7 @@ export function installUpdateChecks(): () => void {
   });
   return () => {
     disposed = true;
+    stop?.();
     off();
     if (isTauri()) void call(commands.appUpdateWindowReady(false, navigator.language)).catch(() => {});
   };
@@ -156,6 +164,10 @@ export async function notifyUpdate(update: UpdateInfo, userInitiated = false): P
     );
     if (!claimed) return;
   }
+  if (import.meta.env.VITE_LITE_REHEARSAL === "1" && update.offerId) {
+    (await import("./rehearsal")).offer(update.offerId, update.version, userInitiated);
+    return;
+  }
   notifications().notify({
     level: "info",
     title: t("app.update.available", { version: update.version }),
@@ -163,7 +175,12 @@ export async function notifyUpdate(update: UpdateInfo, userInitiated = false): P
     sticky: true,
     key: UPDATE_KEY,
     actions: [
-      { label: t("app.update.install"), run: () => void installUpdate(update.version, updateSource(), update.notes) },
+      usePlatform.getState().os === "macos"
+        ? { label: t("app.whatsNew.openReleases"), run: () => void openExternalUrl(LITE_RELEASES) }
+        : {
+            label: t("app.update.install"),
+            run: () => void installUpdate(update.version, updateSource(), update.notes),
+          },
     ],
     userInitiated,
   });

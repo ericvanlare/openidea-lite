@@ -33,7 +33,7 @@ fn app_bundle(binary: &Path) -> Option<PathBuf> {
     contents.parent().map(Path::to_path_buf)
 }
 
-fn wait_then_open(pid: u32, opener: &Path, bundle: &Path, args: &[OsString]) -> Command {
+pub(crate) fn wait_then_open(pid: u32, opener: &Path, bundle: &Path, args: &[OsString]) -> Command {
     use std::os::unix::process::CommandExt;
     let mut command = Command::new("/bin/sh");
     command

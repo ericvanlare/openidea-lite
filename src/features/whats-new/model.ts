@@ -90,5 +90,7 @@ export async function checkAfterUpdate(): Promise<void> {
   // The first run has nothing to compare against.
   if (!previous || !showAfterUpdate()) return;
   await windowReady();
+  const settings = useProject.getState().settings;
+  if ((!settings || settings.general?.autoCheckUpdates === false) && !recordedNotes(info.version)) return;
   openWhatsNew(info.version);
 }

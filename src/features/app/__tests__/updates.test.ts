@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createElement } from "react";
 import { act, render, screen, within } from "@testing-library/react";
 import type { Settings, UpdateCheck, UpdateInfo, UpdateProgress } from "@/bindings";
@@ -77,6 +77,9 @@ const {
 } = await import("../updates");
 const { provideNotificationService } = await import("@/workbench/contributions");
 const { updateSource } = await import("@/platform/updateSource");
+const { usePlatform } = await import("@/platform/platformInfo");
+vi.mock("@/platform/openUrl", () => ({ openExternalUrl: vi.fn(async () => {}) }));
+const { openExternalUrl } = await import("@/platform/openUrl");
 const { useProject } = await import("@/platform/project");
 const { useTasks } = await import("@/workbench/tasks");
 
@@ -89,6 +92,10 @@ const ok = <T>(data: T): Result<T> => ({ status: "ok", data });
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {
+  // Exercise the inherited in-app installer on platforms where it remains available.
+  const { os } = usePlatform.getState();
+  usePlatform.setState({ os: "linux" });
+  onTestFinished(() => usePlatform.setState({ os }));
   notes = [];
   expired = [];
   channel = null;
@@ -102,6 +109,20 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks());
 
 describe("Install and Restart", () => {
+  it("offers Lite releases on macOS without installing, recording notes or closing any window", async () => {
+    usePlatform.setState({ os: "macos" });
+    await notifyUpdate({ version: "1.0.10", currentVersion: "1.0.9", notes: null, date: null }, true);
+    expect(openExternalUrl).not.toHaveBeenCalled();
+    const action = notes[0]!.actions![0]!;
+    expect(action.label).toBe("Open Release Page");
+    action.run();
+    await tick();
+    expect(openExternalUrl).toHaveBeenCalledWith("https://github.com/ericvanlare/openidea-lite/releases");
+    expect(appInstallUpdate).not.toHaveBeenCalled();
+    expect(recordInstalledUpdate).not.toHaveBeenCalled();
+    expect(appRestart).not.toHaveBeenCalled();
+  });
+
   it("runs as a background task with download progress, then restarts", async () => {
     const done = installUpdate("0.1.22");
     expect(notes.at(-1)).toMatchObject({

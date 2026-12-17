@@ -100,6 +100,8 @@ impl UpdateChannel {
 pub struct UpdateInfo {
     pub version: String,
     pub current_version: String,
+    #[specta(optional)]
+    pub offer_id: Option<String>,
     pub notes: Option<String>,
     pub date: Option<String>,
 }

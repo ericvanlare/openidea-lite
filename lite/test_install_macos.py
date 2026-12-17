@@ -47,6 +47,31 @@ class InstallerTests(unittest.TestCase):
         self.assertNotEqual(previous, self.installed.stat().st_ino)
         self.assertEqual(list(self.root.rglob("*.app")), [self.installed])
 
+    def test_rebuild_leaves_direct_install_and_recovery_alone(self):
+        installer.install(self.apps)
+        previous = self.installed.stat().st_ino
+        private = self.apps / ".lite-update.noindex"
+        private.mkdir()
+        for name in ["pending.json", "direct.json"]:
+            (private / name).touch()
+            with self.assertRaisesRegex(SystemExit, "direct update"):
+                installer.install(self.apps)
+            self.assert_preserved(previous)
+            (private / name).unlink()
+        self.build.assert_called_once()
+
+    def test_unreadable_update_state_blocks_rebuild(self):
+        state = self.apps / ".lite-update.noindex"
+        state.mkdir(parents=True)
+        (state / "pending.json").touch()
+        state.chmod(0)
+        try:
+            with self.assertRaises(PermissionError):
+                installer.install(self.apps)
+            self.build.assert_not_called()
+        finally:
+            state.chmod(0o700)
+
     def test_partial_build_failure_preserves_install(self):
         installer.install(self.apps)
         previous = self.installed.stat().st_ino
@@ -68,6 +93,57 @@ class InstallerTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "Quit OpenIDEA Lite"):
                 installer.install(self.apps)
         self.assert_preserved(previous)
+
+    def test_concurrent_install_wins_during_build(self):
+        def competing_build():
+            self.bundle()
+            shutil.copytree(self.output, self.installed)
+            (self.installed / "other").touch()
+
+        self.build.side_effect = competing_build
+        with self.assertRaisesRegex(SystemExit, "changed"):
+            installer.install(self.apps)
+        self.assertTrue((self.installed / "other").exists())
+
+    def test_late_fresh_install_never_replaces_a_competitor(self):
+        original = installer.publish
+
+        def competing_publish(staged, installed, replace):
+            shutil.copytree(staged, installed)
+            (installed / "other").touch()
+            original(staged, installed, replace)
+
+        with patch.object(installer, "publish", competing_publish), self.assertRaises(FileExistsError):
+            installer.install(self.apps)
+        self.assertTrue((self.installed / "other").exists())
+
+    def test_late_competitor_survives_cleanup(self):
+        installer.install(self.apps)
+        original = installer.publish
+
+        def competing_publish(staged, installed, replace):
+            installed.rename(self.root / "retired")
+            shutil.copytree(staged, installed)
+            (installed / "other").touch()
+            original(staged, installed, replace)
+
+        with patch.object(installer, "publish", competing_publish), self.assertRaisesRegex(SystemExit, "preserved"):
+            installer.install(self.apps)
+        self.assertEqual(len(list(self.apps.rglob("other"))), 1)
+
+    def test_partial_competitor_reports_recovery_path(self):
+        installer.install(self.apps)
+        original = installer.publish
+
+        def competing_publish(staged, installed, replace):
+            (installed / "Contents/Info.plist").write_bytes(b"<plist><dict>")
+            original(staged, installed, replace)
+
+        with patch.object(installer, "publish", competing_publish), self.assertRaises(SystemExit) as error:
+            installer.install(self.apps)
+        recovered, = self.apps.glob(".lite-*.noindex")
+        self.assertIn(str(recovered), str(error.exception))
+        self.assertEqual((recovered / installer.APP / "Contents/Info.plist").read_bytes(), b"<plist><dict>")
 
     def test_refuses_a_symlink_to_another_application(self):
         self.apps.mkdir()

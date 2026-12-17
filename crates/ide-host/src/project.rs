@@ -222,6 +222,35 @@ fn configure_clangd_database(
     }
 }
 
+/// The libraries java-analyzer gets: Project Structure's, plus the `WEB-INF/lib` of each Web
+/// facet, or of the web folder holding `WEB-INF/web.xml` in a project that configures none. A
+/// build puts those JARs on the classpath and jdtls gets them as referenced libraries.
+fn java_analyzer_libraries(
+    root: &Path,
+    structure: &ide_core::settings::ProjectStructureSettings,
+) -> Vec<ide_core::settings::ProjectLibrary> {
+    let mut libraries = structure.libraries.clone();
+    let mut web: Vec<String> = structure.facets.iter().filter(|f| f.kind == "web").map(|f| f.web_dir()).collect();
+    if web.is_empty()
+        && let Some(dir) = ide_workspace::roots::eclipse::web_root(root)
+    {
+        web.push(dir);
+    }
+    let classes: Vec<String> = web
+        .iter()
+        .map(|dir| format!("{}/WEB-INF/lib", dir.trim_end_matches('/')))
+        .filter(|lib| root.join(lib).is_dir())
+        .collect();
+    if !classes.is_empty() {
+        libraries.push(ide_core::settings::ProjectLibrary {
+            name: "WEB-INF/lib".into(),
+            classes,
+            ..Default::default()
+        });
+    }
+    libraries
+}
+
 /// Selects the same managed Vue executable for Volar and the vtsls companion plugin.
 fn configure_vue_release(settings: &mut ide_core::settings::Settings, project_root: &Path, app_data: &Path) {
     let name = ide_tools::vue::SERVER;
@@ -245,6 +274,17 @@ pub struct OpenedProject {
     pub project: Arc<Project>,
     /// The previous and new key of each carried draft. Absent when reusing the same project.
     pub carried_untitled: Option<BTreeMap<String, String>>,
+}
+
+/// The event that tells a window `index` is still indexing; none when it is idle.
+fn indexing_state(index: &ProjectIndex) -> Option<IdeEvent> {
+    let status = index.status();
+    status.indexing.then_some(IdeEvent::IndexState {
+        indexing: true,
+        scan: status.scan,
+        files: status.files,
+        symbols: status.symbols,
+    })
 }
 
 fn restore_untitled(project: &Project, carried: UntitledBuffers) -> BTreeMap<String, String> {
@@ -307,15 +347,7 @@ impl Host {
             && current.root == root
             && !current.light
         {
-            let status = current.index.status();
-            if status.indexing {
-                current.sink.emit(IdeEvent::IndexState {
-                    indexing: true,
-                    scan: status.scan,
-                    files: status.files,
-                    symbols: status.symbols,
-                });
-            }
+            current.views.replay(window, || indexing_state(&current.index));
             return Ok(OpenedProject { project: current, carried_untitled: None });
         }
         let background = crate::mcp::BackgroundProjects::is_key(window);
@@ -330,15 +362,7 @@ impl Host {
             self.close_project_for_switch(window, &mut carried);
             self.insert_project(window, shared.clone());
             let carried_untitled = Some(restore_untitled(&shared, carried));
-            let status = shared.index.status();
-            if status.indexing {
-                (self.window_sink_for)(window).emit(IdeEvent::IndexState {
-                    indexing: true,
-                    scan: status.scan,
-                    files: status.files,
-                    symbols: status.symbols,
-                });
-            }
+            shared.views.replay(window, || indexing_state(&shared.index));
             tracing::info!(window, root = %root.display(), windows = ?shared.views.windows(), "joined an open project");
             return Ok(OpenedProject { project: shared, carried_untitled });
         }
@@ -516,7 +540,10 @@ impl Host {
                     ide_sdk::maven_profiles::configure_offline(cfg, ide_build::maven_offline(&cache));
                 }
                 ide_sdk::java::cap_java_home(cfg, &ide_sdk::java::installed_jdks());
-                ide_sdk::apply::configure_java_analyzer_libraries(cfg, root, &effective.project_structure.libraries);
+                if cfg.name == "java-analyzer" {
+                    let libraries = java_analyzer_libraries(root, &effective.project_structure);
+                    ide_sdk::apply::configure_java_analyzer_libraries(cfg, root, &libraries);
+                }
                 if cfg.name == "jdtls" {
                     let problem = ide_lsp::jdtls::configure_formatter(
                         cfg,
@@ -1202,6 +1229,9 @@ impl Host {
         // The source keeps its documents until fallible destination setup finishes.
         self.close_project_for_switch(window, &mut carried);
         self.wait_detached_closes_for(&root);
+        // Detaching the previous project may have cleared its indexing state in this window;
+        // re-send the new project's state if its scan already started above.
+        views.replay(window, || indexing_state(&index));
         // Start the new project environment after the old remote environment was cleared.
         let post_start =
             trusted.load(Ordering::Acquire).then(|| self.environment.project_opened(&root, &sink)).flatten();
@@ -1350,6 +1380,12 @@ impl Host {
             let weak = Arc::downgrade(&project);
             project.agents.set_security_hook(Arc::new(move || {
                 weak.upgrade().map(|p| p.settings.effective().agent_security).unwrap_or_default()
+            }));
+        }
+        {
+            let settings = project.settings.clone();
+            project.agents.set_idle_release_hook(Arc::new(move || {
+                ide_core::settings::agent_idle_release_delay(settings.read_effective(|s| s.agents.idle_release_minutes))
             }));
         }
         {
@@ -1547,6 +1583,12 @@ impl Host {
             agents.set_recovery_settings_hook(Arc::new(move || {
                 let effective = settings.effective();
                 (effective.agents.network_retry_window, effective.agents.resume_interrupted)
+            }));
+        }
+        {
+            let settings = settings.clone();
+            agents.set_idle_release_hook(Arc::new(move || {
+                ide_core::settings::agent_idle_release_delay(settings.read_effective(|s| s.agents.idle_release_minutes))
             }));
         }
         if let Some(git_on) = force_git_enabled {
@@ -5504,5 +5546,35 @@ mod framework_root_tests {
         assert_eq!(found, PathBuf::from("/side/app"));
         let loose = framework_root(Path::new("/p"), &roots, Path::new("/elsewhere/a.html"));
         assert_eq!(loose, PathBuf::from("/p"));
+    }
+}
+
+#[cfg(test)]
+mod java_analyzer_library_tests {
+    use ide_core::settings::{FacetConfig, ProjectLibrary, ProjectStructureSettings};
+
+    #[test]
+    fn java_analyzer_gets_the_web_inf_lib_jars_of_a_web_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("WebRoot/WEB-INF/lib")).unwrap();
+        std::fs::write(root.join("WebRoot/WEB-INF/web.xml"), "<web-app/>").unwrap();
+        std::fs::write(root.join("WebRoot/WEB-INF/lib/hutool.jar"), "").unwrap();
+        let configured =
+            ProjectLibrary { name: "own".into(), classes: vec!["libs/a.jar".into()], ..Default::default() };
+        // No facet configured: the folder holding WEB-INF/web.xml.
+        let structure = ProjectStructureSettings { libraries: vec![configured.clone()], ..Default::default() };
+        let libraries = super::java_analyzer_libraries(root, &structure);
+        assert_eq!(libraries[0], configured);
+        assert_eq!(libraries[1].classes, ["WebRoot/WEB-INF/lib"]);
+        // A configured facet names the web folder.
+        std::fs::create_dir_all(root.join("site/WEB-INF/lib")).unwrap();
+        let facet =
+            FacetConfig { kind: "web".into(), module: ".".into(), web_root: "site".into(), ..Default::default() };
+        let structure = ProjectStructureSettings { facets: vec![facet], ..Default::default() };
+        assert_eq!(super::java_analyzer_libraries(root, &structure)[0].classes, ["site/WEB-INF/lib"]);
+        // Nothing to add without a WEB-INF/lib folder.
+        let plain = tempfile::tempdir().unwrap();
+        assert!(super::java_analyzer_libraries(plain.path(), &ProjectStructureSettings::default()).is_empty());
     }
 }

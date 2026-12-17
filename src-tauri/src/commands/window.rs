@@ -630,7 +630,10 @@ pub struct BuildInfo {
 #[specta::specta]
 pub fn app_build_info(app: AppHandle) -> BuildInfo {
     BuildInfo {
+        #[cfg(not(lite_rehearsal))]
         version: env!("CARGO_PKG_VERSION").into(),
+        #[cfg(lite_rehearsal)]
+        version: app.package_info().version.to_string(),
         build: option_env!("OPENIDEA_BUILD").unwrap_or("dev").into(),
         profile: if cfg!(debug_assertions) { "debug" } else { "release" }.into(),
         os: std::env::consts::OS.into(),
@@ -643,6 +646,19 @@ pub fn app_build_info(app: AppHandle) -> BuildInfo {
 use ide_core::updates::UpdateInfo;
 pub use ide_core::updates::{UpdateChannel, UpdateCheck, UpdateSource, UpdateStatus};
 
+#[desktop_command(trust = always)]
+#[tauri::command]
+#[specta::specta]
+pub async fn app_lite_update(window: WebviewWindow, action: String, token: String, data: String) -> IdeResult<String> {
+    #[cfg(lite_rehearsal)]
+    return crate::rehearsal::command(window, &action, token, data).await;
+    #[cfg(not(lite_rehearsal))]
+    {
+        let _ = (window, action, token, data);
+        Err(IdeError::unavailable("Private update rehearsal disabled"))
+    }
+}
+
 pub(crate) fn update_endpoint_env() -> Option<String> {
     // Never accept the stock app's release feed in Lite.
     None
@@ -650,7 +666,7 @@ pub(crate) fn update_endpoint_env() -> Option<String> {
 
 /// Only signed Lite releases opt in. Local builds hide Check for Updates.
 pub fn updates_configured<R: tauri::Runtime>(app: &AppHandle<R>) -> bool {
-    !config_endpoints(app).is_empty() || update_endpoint_env().is_some()
+    cfg!(lite_rehearsal) || !config_endpoints(app).is_empty() || update_endpoint_env().is_some()
 }
 
 const CNB_ENDPOINT: &str = "https://cnb.cool/l0ng-ai/openidea/-/releases/latest/download/latest.json";
@@ -776,6 +792,7 @@ pub(crate) async fn check_update(app: &AppHandle, source: UpdateSource) -> IdeRe
     Ok(UpdateCheck {
         enabled: true,
         update: update.map(|u| UpdateInfo {
+            offer_id: None,
             version: u.version.clone(),
             current_version: u.current_version.clone(),
             notes: u.body.clone(),
@@ -884,6 +901,10 @@ pub async fn app_install_update(
     request: RequestId,
     on_progress: Channel<UpdateProgress>,
 ) -> IdeResult<()> {
+    // Lite on macOS offers the release page until replacement and relaunch are safe (LITE-005).
+    if cfg!(target_os = "macos") {
+        return Err(IdeError::unavailable("Install OpenIDEA Lite from the release page on macOS"));
+    }
     let _guard =
         InstallingGuard::acquire().ok_or_else(|| IdeError::unavailable("an update is already being installed"))?;
     let token = state.host.begin_request(request);
@@ -943,6 +964,10 @@ pub async fn app_release_notes(
     version: String,
     source: UpdateSource,
 ) -> IdeResult<Option<BTreeMap<String, String>>> {
+    // Restored What’s New tabs can request a manifest independently of the scheduler.
+    if cfg!(lite_rehearsal) || !crate::updates::automatic_enabled(&app) {
+        return Ok(None);
+    }
     let endpoints = update_endpoints(&app, source);
     let client = ide_http::client::shared()?;
     for endpoint in endpoints {
@@ -1207,6 +1232,7 @@ mod tests {
 
 ide_command::desktop_domain!(
     app_build_info,
+    app_lite_update,
     app_cancel_quit,
     app_check_update,
     app_cli_install,

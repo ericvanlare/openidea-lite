@@ -119,6 +119,7 @@ export interface AppearanceExtras {
   /** Project tabs of a window group take the width of their names instead of sharing the row. */
   projectTabsFitNames: boolean;
   projectColorsInToolbar: boolean;
+  projectColorFullWidth: boolean;
   projectColorStrength: number;
   dndWithAltOnly: boolean;
   menuIcons: boolean;
@@ -172,6 +173,7 @@ export interface GeneralExtras {
   closeRemoteWindow: CloseRemoteWindow;
   updateSource: UpdateSourceSetting;
   /** System Settings › Updates › Update channel; defaults to the running build's channel. */
+  updateMode: "automatic" | "notify" | "manual";
   updateChannel: UpdateChannelSetting;
   autoCheckUpdates: boolean;
   /** System Settings › Updates: show the What's New page after the app starts a new version. */
@@ -233,6 +235,7 @@ export const DEFAULT_APPEARANCE_EXTRAS: AppearanceExtras = {
   fullPathInTitle: false,
   projectTabsFitNames: false,
   projectColorsInToolbar: true,
+  projectColorFullWidth: false,
   projectColorStrength: 22,
   dndWithAltOnly: false,
   menuIcons: true,
@@ -271,6 +274,7 @@ export const DEFAULT_GENERAL_EXTRAS: GeneralExtras = {
   openProjectIn: "ask",
   closeRemoteWindow: "ask",
   updateSource: "auto",
+  updateMode: "automatic",
   updateChannel: BUILD_UPDATE_CHANNEL,
   autoCheckUpdates: true,
   showWhatsNewAfterUpdate: true,
@@ -331,6 +335,7 @@ export function validateAppearanceExtras(raw: unknown): AppearanceExtras {
     fullPathInTitle: b("fullPathInTitle"),
     projectTabsFitNames: b("projectTabsFitNames"),
     projectColorsInToolbar: b("projectColorsInToolbar"),
+    projectColorFullWidth: b("projectColorFullWidth"),
     projectColorStrength: int(a.projectColorStrength, d.projectColorStrength, PROJECT_COLOR_STRENGTH),
     dndWithAltOnly: b("dndWithAltOnly"),
     menuIcons: b("menuIcons"),
@@ -425,6 +430,11 @@ export function validateGeneralExtras(raw: unknown): GeneralExtras {
     openProjectIn: oneOf(g.openProjectIn, ["ask", "new", "same", "tab"] as const, d.openProjectIn),
     closeRemoteWindow: oneOf(g.closeRemoteWindow, ["ask", "keep", "stop"] as const, d.closeRemoteWindow),
     updateSource: oneOf(g.updateSource, ["auto", "github", "cnb"] as const, d.updateSource),
+    updateMode: oneOf(
+      g.updateMode,
+      ["automatic", "notify", "manual"] as const,
+      g.autoCheckUpdates === false ? "manual" : d.updateMode,
+    ),
     updateChannel: oneOf(g.updateChannel, ["stable", "nightly"] as const, d.updateChannel),
     autoCheckUpdates: bool(g.autoCheckUpdates, d.autoCheckUpdates),
     showWhatsNewAfterUpdate: bool(g.showWhatsNewAfterUpdate, d.showWhatsNewAfterUpdate),

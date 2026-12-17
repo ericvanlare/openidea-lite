@@ -169,7 +169,7 @@ OpenIDEA contributors and users discuss the IDE on [Discord](https://discord.gg/
 
 - WeChat group
 
-  <img src=".github/assets/wechat-group-7.png" alt="WeChat group QR code" width="200">
+  <img src=".github/assets/wechat-group-8.png" alt="WeChat group QR code" width="200">
 
 </details>
 

@@ -12,6 +12,9 @@ import { validateGeneralExtras, validateAppearanceExtras, validateNotifications 
 describe("appearance & behavior settings", () => {
   it("defaults automatic update checks to on and respects an explicit opt-out", () => {
     expect(validateSettings({}).general.autoCheckUpdates).toBe(true);
+    expect(validateSettings({}).general.updateMode).toBe("automatic");
+    expect(validateSettings({ general: { autoCheckUpdates: false } }).general.updateMode).toBe("manual");
+    expect(validateSettings({ general: { updateMode: "notify" } }).general.updateMode).toBe("notify");
     expect(validateSettings({ general: { autoCheckUpdates: false } }).general.autoCheckUpdates).toBe(false);
     expect(validateSettings({ general: { autoCheckUpdates: "off" } }).general.autoCheckUpdates).toBe(true);
   });

@@ -25,11 +25,6 @@ vi.mock("@/platform/ipc", async (importOriginal) => {
   };
 });
 
-// The Markdown pipeline has its own tests; the page only has to render what it returns.
-vi.mock("@/editor/lsp/markdown", () => ({
-  useMarkupHtml: ({ value }: { value: string }) => "<p>" + value + "</p>",
-}));
-
 const { useProject } = await import("@/platform/project");
 const { _resetReleaseNotesForTests, recordInstalledUpdate } = await import("@/platform/releaseNotes");
 const { provideEditorService } = await import("@/workbench/contributions");
@@ -102,6 +97,13 @@ describe("the first start after an update", () => {
     expect(openInput).not.toHaveBeenCalled();
   });
 
+  it("skips empty automatic notes after an external upgrade in Manual mode", async () => {
+    useProject.setState({ settings: settingsWith({ autoCheckUpdates: false }) });
+    await checkAfterUpdate();
+    expect(settingsSet).toHaveBeenCalled();
+    expect(openInput).not.toHaveBeenCalled();
+  });
+
   it("opens the running version from Help at any time", async () => {
     await openCurrentWhatsNew();
     expect(openInput).toHaveBeenCalledWith(expect.objectContaining({ kind: "whatsNew", key: "whatsNew:0.1.41" }), {
@@ -131,6 +133,18 @@ describe("the page", () => {
     expect(settingsSet).toHaveBeenCalledWith("global", "general.showWhatsNewAfterUpdate", "false");
     expect(useProject.getState().settings?.general?.showWhatsNewAfterUpdate).toBe(false);
     expect(screen.getByRole("checkbox")).not.toBeChecked();
+  });
+
+  it("keeps restored and untranslated notes offline in Manual mode", async () => {
+    useProject.setState({ settings: settingsWith({ autoCheckUpdates: false }) });
+    await setLocale("zh");
+    const page = render(<WhatsNewPage input={input("**Cached notes** ![remote](https://example.invalid/image)")} />);
+    await waitFor(() => expect(page.container.querySelector("strong")).toHaveTextContent("Cached notes"));
+    expect(page.container.querySelector("img")).toBeNull();
+    page.unmount();
+    render(<WhatsNewPage input={input(null)} />);
+    expect(screen.getByRole("button")).toBeInTheDocument();
+    expect(appReleaseNotes).not.toHaveBeenCalled();
   });
 
   it("reads the manifest when the install recorded no notes", async () => {
