@@ -1,8 +1,8 @@
 # Engineering design · Update Lite without interrupting work
 
-**Draft for review** · [LITE-005](../docs/tickets/LITE-005-updates.md) · [Distribution](DISTRIBUTION.md) · [Nightlies](RELEASES.md)
+**Approved for isolated tests** · [LITE-005](../docs/tickets/LITE-005-updates.md) · [Distribution](DISTRIBUTION.md) · [Nightlies](RELEASES.md)
 
-## Decision proposed
+## Proposed decision
 
 Let the user decide when Lite exits. A new public installation defaults to Stable and Automatic. Stage a verified update in the background and apply it only on an approved quit. A normal quit leaves Lite closed. **Update and Relaunch** is the only update action that requests a restart. Keep local builds disconnected.
 
@@ -40,10 +40,10 @@ Bind every offer to its generation, channel, version, target, exact signature an
 4. At [final exit](../src-tauri/src/lib.rs), after process cleanup and before [relaunch](../src-tauri/src/relaunch.rs), recheck the ready state and destination. Never wait for downloads, request credentials or bypass a guard. Prototype a same-volume atomic exchange with the prior bundle retained for recovery. Reject changed staging or a competing replacement, including a newer Homebrew install. If integrity cannot be guaranteed without delaying exit, defer the update.
 5. Record completion only when the new build starts successfully. Recover an interrupted exchange by inspecting the actual installed version and the pending record. Never reapply on a stale marker. Report failures locally and keep a verified recovery copy until successful startup. Leave settings and workspaces intact.
 
-## Smallest proof before implementation
+## Review and verification
 
-First test two disposable versions on loopback with separate throwaway keys and the pinned Tauri updater. Exercise both channels and promotion of identical bytes. Reject unauthorized promotion, drift between offer and download, changed digests, swapped feeds, invalid signatures, missing or repeated signed fields, wrong versions, rollback and replay. Check that failed promotion preserves Stable.
+The [first review](https://github.com/ericvanlare/openidea-lite/commit/ce141567cc520cb08cd1d4ff667322331f925887) found that one signer could authorize both channels, a second check could substitute another release, and one window could stop work before another cancelled. The [second pass](https://github.com/ericvanlare/openidea-lite/commit/f7c1c4771230d825cdd87c81bbde1300c4a7cb23) approved isolated testing after the controls above were added. See the [test results](../docs/tickets/LITE-005-updates.md#isolated-rehearsal).
 
-Next test staging in temporary app locations. Interrupt downloads, deny writes, change staged bytes and replace the destination externally. Exercise crashes around the exchange. A local model can test veto, stale results and intent ordering. It cannot prove desktop behavior.
+**Open release blocker.** An atomic swap can still displace a newer installation that arrived after the last identity check. The [installer lock](install_macos.py) coordinates cooperating writers only. Hold it without waiting, preserve both bundles and compare their identities after exchange. On conflict, suppress relaunch and automatic cleanup. Never blindly swap back over another replacement. Keep unattended replacement disabled until a safe protocol is demonstrated for external writers and interrupted recovery.
 
 Before shipping, count requests in Manual and local builds across startup, automatic release notes and scheduled checks. Exercise cancellation in a second window with live work, timeout, quit without windows, late download and unrelated restart. Verify zero unrequested launches, exactly one explicit relaunch, session restore and recovery. Require two signed builds and a clean Mac.
