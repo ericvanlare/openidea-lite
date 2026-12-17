@@ -40,6 +40,11 @@ fn lite_global_policy_is_stable_across_roots_and_saves() {
     assert_eq!(store.effective().lite, Some(policy));
     assert_eq!(store.for_project(second.path()).effective().lite, Some(policy));
     assert_eq!(store.reader().effective(second.path()).lite, Some(policy));
+    // A warning in another setting must not hide the next launch's choice or change this session.
+    std::fs::write(dir.join("settings.toml"), "lite.languageServers=true\neditor.tabSize='wide'\n").unwrap();
+    assert_eq!(store.reload().lite, Some(policy));
+    assert!(store.global_for_editing().lite.unwrap().language_servers);
+    assert_eq!(store.warnings()[0].invalid[0].path, ["editor", "tabSize"]);
     let layer = json!({"lite":policy});
     assert_eq!(settings_sync::clean("other", &layer), json!({}));
     let remote = [(settings_sync::file_name("other"), settings_sync::to_file(&layer))].into();
