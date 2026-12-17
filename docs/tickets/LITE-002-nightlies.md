@@ -2,7 +2,13 @@
 
 **Status** Verification active on `lite` · [Roadmap](../ROADMAP.md) · [Engineering design](../../lite/RELEASES.md)
 
-Keeping multiple Macs current should take one initial install and an in-app update thereafter. Rebuilding every upstream release locally is expensive. A bad merge or a failed signing run must leave a working download in place.
+Build and verify an Apple Silicon candidate from pinned Lite and upstream revisions. A failed merge, build or signing attempt must leave the last working download available.
+
+## Release scope
+
+This ticket owns the build, signing, notarization and publication pipeline. [LITE-004](LITE-004-distribution.md) covers what people download and how they install it. [LITE-005](LITE-005-updates.md) covers the update controls and what happens when Lite quits.
+
+The [current design](../../lite/RELEASES.md#update-and-trust-boundaries) uses one feed tied to GitHub’s latest regular release. Before enabling automatic updates, define separate Stable and Nightly feeds and version ordering in LITE-005. A successful nightly must never advance Stable automatically.
 
 ## Done when
 
@@ -11,6 +17,12 @@ Keeping multiple Macs current should take one initial install and an in-app upda
 - Only an explicitly enabled, protected release job can sign, notarize and publish. Check the shipped archive, updater signature, version, checksums and source record before promotion.
 - A fresh install and an in-app upgrade between two signed builds work on a clean Mac. A failed run leaves the previous release available. Local builds keep updates disabled.
 - Document first setup, conflicts, recovery and verification. Keep the branch, installed apps and upstream release matrix independent of each run.
+
+## Next steps
+
+- Track Linux verification, Mac allocation attempts and completed builds separately for seven nights. Confirm the [retry workflow](../../.github/workflows/lite-retry.yml) retries only allocation failures and preserves the tested source tree.
+- In parallel, follow the [provisioning plan](../../lite/RELEASES.md#provision-once) for Developer ID signing, notarization, an independent updater key and the protected release environment. Keep publishing off during verification.
+- Rehearse a clean install, a signed upgrade and recovery from a failed release before unattended promotion.
 
 ## Rollout evidence
 
@@ -21,5 +33,3 @@ Keeping multiple Macs current should take one initial install and an in-app upda
 - All four initial runs passed planning. GitHub cancelled the Mac jobs after 15 minutes without assigning a runner, including the [scheduled run](https://github.com/ericvanlare/openidea-lite/actions/runs/49754173166) and the [morning retry](https://github.com/ericvanlare/openidea-lite/actions/runs/49854337669). Upstream's [December 15 arm64 compile](https://github.com/l0ng-ai/openidea/actions/runs/49612665022/job/152790341840) took 3 h 33 min. Lite now allows six hours for compilation.
 - [Run 5](https://github.com/ericvanlare/openidea-lite/actions/runs/49860819333/job/153645140328) passed Linux verification. GitHub [could not assign an Apple Silicon runner](https://github.com/ericvanlare/openidea-lite/actions/runs/49860819333/job/153661887959) for the fifth time.
 - [Run 6](https://github.com/ericvanlare/openidea-lite/actions/runs/49866616083/job/153693546288) acquired an Intel runner in 5 min 7 s and cross-compiled in 2 h 26 min. The arm64 check passed. Intel is now the default build host with Apple Silicon as the fallback.
-- Track Linux results, Mac allocation attempts and completed builds separately for seven nights. Confirm the [retry workflow](../../.github/workflows/lite-retry.yml) only retries allocation failures and preserves the tested source tree.
-- Pending production signing and notarization, a fresh install, a second signed in-app upgrade, and failure recovery. Keep publishing off until provisioning is complete.
