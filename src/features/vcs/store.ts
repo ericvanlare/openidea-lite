@@ -283,6 +283,35 @@ export function conflictedFiles(status: readonly FileStatus[] = useVcs.getState(
 // Reopening the same root starts a new lifetime.
 let projectGeneration = 0;
 
+// A background fetch visits roots sequentially. Keep status live, but group the
+// workspace-wide ref reads until the final refresh, or every 30s on slow remotes.
+let incomingRefs: Set<() => void> | undefined;
+
+export function batchIncomingRefs() {
+  if (!isPowerSaveMode()) return;
+  const pending = new Set<() => void>();
+  incomingRefs = pending;
+  const flush = () => {
+    if (incomingRefs !== pending) return;
+    for (const read of pending) read();
+    pending.clear();
+  };
+  const timer = setInterval(flush, 30_000);
+  return () => {
+    clearInterval(timer);
+    flush();
+    if (incomingRefs === pending) incomingRefs = undefined;
+  };
+}
+
+export function deferIncomingRefs(read: () => void): boolean {
+  if (!incomingRefs || !isPowerSaveMode()) return false;
+  incomingRefs.add(read);
+  return true;
+}
+
+const publishRefs = () => useVcs.setState((s) => ({ refsVersion: s.refsVersion + 1 }));
+
 let timer: ReturnType<typeof setTimeout> | undefined;
 /** A full refresh is queued; it answers for every path an incremental one would. */
 let pendingFull = false;
@@ -662,10 +691,12 @@ function refreshStatus(checkRefs: boolean, scopedRepos?: readonly string[]): Pro
       }
     } finally {
       if (generation === projectGeneration) {
+        const publish = refreshRefs && !(scopedList && deferIncomingRefs(publishRefs));
+        if (publish) incomingRefs?.delete(publishRefs);
         useVcs.setState((st) => ({
           loading: false,
           version: st.version + 1,
-          refsVersion: refreshRefs ? st.refsVersion + 1 : st.refsVersion,
+          refsVersion: publish ? st.refsVersion + 1 : st.refsVersion,
         }));
       }
       inflight = null;
@@ -964,6 +995,7 @@ export function installVcsStore(): () => void {
     const root = project?.root ?? null;
     if (useVcs.getState().root === root && useVcs.getState().available === available) return;
     projectGeneration++;
+    incomingRefs = undefined;
     pendingRefs = false;
     pendingFull = false;
     clearTimeout(timer);

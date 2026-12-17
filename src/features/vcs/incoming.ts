@@ -3,7 +3,7 @@ import { hostSupports } from "@/platform/hostCommands";
 import { onWorkflowSettingsChange, workflowSettings } from "@/platform/workflowSettings";
 import { cancelIncomingCheck, fetchIncomingRemotes, inspectIncomingRefs } from "./incomingRequest";
 import { errorMessage, logConsole } from "./ops";
-import { refreshNow, useVcs, type VcsState } from "./store";
+import { batchIncomingRefs, refreshNow, useVcs, type VcsState } from "./store";
 
 const FIRST_DELAY = 20_000;
 
@@ -119,6 +119,7 @@ export function installIncomingCheck(): () => void {
     if (running) return;
     running = true;
     const started = generation;
+    let flushRefs: (() => void) | undefined;
     const stale = () => disposed || generation !== started;
     try {
       const s = useVcs.getState();
@@ -126,10 +127,11 @@ export function installIncomingCheck(): () => void {
       const mode = workflowSettings().vcs.git.incomingCheck;
       const roots = incomingRoots(s);
       if (!roots.length) return;
-      if (mode === "check") await checkIncoming(roots, stale);
-      else if ((await fetchIncoming(roots, mode === "always" ? new Map() : deferred, stale)) && !stale())
-        await refreshNow();
+      if (mode === "check") return await checkIncoming(roots, stale);
+      if (roots.length > 1) flushRefs = batchIncomingRefs();
+      if ((await fetchIncoming(roots, mode === "always" ? new Map() : deferred, stale)) && !stale()) await refreshNow();
     } finally {
+      flushRefs?.();
       running = false;
       schedule(stale() ? FIRST_DELAY : intervalMs());
     }

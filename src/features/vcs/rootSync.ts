@@ -4,7 +4,7 @@ import { tx } from "@/platform/i18n";
 import { onWorkflowSettingsChange, workflowSettings } from "@/platform/workflowSettings";
 import { setFileDecorations, type DecorationSegment, type FileDecoration } from "@/workbench/contributions";
 import { rootOf } from "./model";
-import { unfetchedBranch, useVcs, vcsKindOf, type RepoHead } from "./store";
+import { deferIncomingRefs, unfetchedBranch, useVcs, vcsKindOf, type RepoHead } from "./store";
 import { outgoingCount } from "./syncCommits";
 
 const PROVIDER = "vcs-root-sync";
@@ -205,6 +205,7 @@ export function installRootSync(): () => void {
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   const scheduleSoon = () => {
+    if (disposed) return;
     clearTimeout(timer);
     timer = setTimeout(schedule, GIT_CHANGE_DELAY_MS);
   };
@@ -222,7 +223,9 @@ export function installRootSync(): () => void {
     // The changed-file counts follow the working tree as the status refreshes, without asking git.
     else if (s.status !== prev.status || s.unfetched !== prev.unfetched) render();
   });
-  const offGit = onIdeEvent("vcsChanged", scheduleSoon);
+  const offGit = onIdeEvent("vcsChanged", () => {
+    if (!deferIncomingRefs(scheduleSoon)) scheduleSoon();
+  });
   const offSettings = onWorkflowSettingsChange((s) => s.vcs.git.showBranchInProjectView, schedule);
   const offDetails = onWorkflowSettingsChange((s) => s.vcs.git.showSyncDetailsInProjectView, render);
   schedule();

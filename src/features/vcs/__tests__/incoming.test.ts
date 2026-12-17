@@ -57,6 +57,7 @@ vi.mock("@/platform/ipc", async (importOriginal) => {
         status: "ok",
         data: ROOTS.map((root) => ({ root, operation: null, head: "main", headCommit: "c1", hasRemotes: true })),
       }),
+      vcsStatusPaths: async () => ({ status: "ok", data: [] }),
       vcsStatus: async () => ({ status: "ok", data: [] }),
       vcsBranches: async () => ({ status: "ok", data: [] }),
       vcsStashes: async () => ({ status: "ok", data: [] }),
@@ -68,7 +69,7 @@ import { useProject } from "@/platform/project";
 import { provideNotificationService } from "@/workbench/contributions";
 import { fetchIncoming, installIncomingCheck } from "../incoming";
 import { runRemote } from "../ops";
-import { unfetchedBranch, useVcs } from "../store";
+import { refreshNow, scheduleRepoRefresh, unfetchedBranch, useVcs } from "../store";
 
 beforeEach(() => {
   provideNotificationService({ notify: () => undefined, expire: () => undefined });
@@ -150,6 +151,43 @@ describe("fetchIncoming", () => {
 });
 
 describe("installIncomingCheck", () => {
+  it.each([true, false])(
+    "batches scoped ref checks during automatic fetch with Power Save %s",
+    async (powerSaveMode) => {
+      vi.useFakeTimers();
+      useProject.setState({ settings: { general: { powerSaveMode } } });
+      useVcs.setState({ statusLoaded: true });
+      let finish!: () => void;
+      pending = new Promise((resolve) => (finish = resolve));
+      const dispose = installIncomingCheck();
+      try {
+        await vi.advanceTimersByTimeAsync(20_000);
+        const { refsVersion, version } = useVcs.getState();
+        scheduleRepoRefresh(ROOTS[1]!);
+        await vi.advanceTimersByTimeAsync(300);
+        scheduleRepoRefresh(ROOTS[2]!);
+        await vi.advanceTimersByTimeAsync(300);
+        expect(useVcs.getState().version).toBe(version + 2);
+        expect(useVcs.getState().refsVersion).toBe(refsVersion + (powerSaveMode ? 0 : 2));
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(useVcs.getState().refsVersion).toBe(refsVersion + (powerSaveMode ? 1 : 2));
+        const beforeManual = useVcs.getState().refsVersion;
+        await refreshNow();
+        expect(useVcs.getState().refsVersion).toBe(beforeManual + 1);
+        // Even cancellation must publish the changes already seen.
+        scheduleRepoRefresh(ROOTS[1]!);
+        await vi.advanceTimersByTimeAsync(300);
+        finish();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(useVcs.getState().refsVersion).toBe(beforeManual + 2);
+      } finally {
+        finish();
+        dispose();
+        useVcs.setState({ statusLoaded: false });
+      }
+    },
+  );
+
   it("publishes only matching observations in check-only mode and clears them when disabled", async () => {
     vi.useFakeTimers();
     const root = ROOTS[0]!;
