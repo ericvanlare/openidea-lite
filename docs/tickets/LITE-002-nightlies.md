@@ -2,7 +2,7 @@
 
 **Status** Verification active on `lite` · [Roadmap](../ROADMAP.md) · [Engineering design](../../lite/RELEASES.md)
 
-Build and verify an Apple Silicon candidate from pinned Lite and upstream revisions. A failed merge, build or signing attempt must leave the last working download available.
+Build and verify an Apple Silicon candidate from the pinned Lite revision. A failed build or signing attempt must leave the last working download available.
 
 ## Release scope
 
@@ -12,8 +12,8 @@ The [current design](../../lite/RELEASES.md#update-and-trust-boundaries) uses on
 
 ## Done when
 
-- A daily or manual hosted run records exact Lite and upstream inputs, stops on conflicts with actionable output, and skips already shipped inputs.
-- A clean merge passes Lite's quiet-start and search checks and compiles for Apple Silicon without release credentials. This works before provisioning.
+- A daily or manual hosted run records the exact Lite commit and tree and skips already shipped inputs. It can proceed while an [upstream conflict](LITE-008-upstream-sync.md) awaits review.
+- The pinned commit passes Lite's quiet-start and search checks and compiles for Apple Silicon without release credentials. This works before provisioning.
 - Only an explicitly enabled, protected release job can sign, notarize and publish. Check the shipped archive, updater signature, version, checksums and source record before promotion.
 - A fresh install and an in-app upgrade between two signed builds work on a clean Mac. A failed run leaves the previous release available. Local builds keep updates disabled.
 - Document first setup, conflicts, recovery and verification. Keep the branch, installed apps and upstream release matrix independent of each run.

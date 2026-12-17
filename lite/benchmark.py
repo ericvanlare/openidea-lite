@@ -107,7 +107,7 @@ def source():
     hosted = os.environ.get("GITHUB_ACTIONS") == "true"
     return dict(lite=output("git", "rev-parse", "HEAD"),
                 tree=os.environ["OPENIDEA_BUILD"] if hosted else output("git", "rev-parse", "HEAD^{tree}"),
-                upstream=os.environ["UPSTREAM"] if hosted else None,
+                upstream=None,
                 dirty=not hosted and bool(output("git", "status", "--porcelain")))
 
 
