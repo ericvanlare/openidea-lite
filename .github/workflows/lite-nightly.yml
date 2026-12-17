@@ -53,11 +53,28 @@ jobs:
     needs: plan
     if: needs.plan.outputs.build == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 102
+    permissions:
+      contents: read
+      actions: read
     env: &candidate
       UPSTREAM: ${{ needs.plan.outputs.upstream }}
       OPENIDEA_BUILD: ${{ needs.plan.outputs.tree }}
     steps:
+      - name: Fetch earlier performance reports
+        continue-on-error: true
+        timeout-minutes: 2
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run list -R "$GITHUB_REPOSITORY" --workflow lite-nightly.yml --branch lite --status success \
+            --limit 100 --json databaseId,number | jq -r 'map(select(.number < (env.GITHUB_RUN_NUMBER | tonumber)))
+              | sort_by(.number) | reverse | .[:5] | to_entries[] | "\(.key) \(.value.databaseId)"' |
+          while read -r index id; do
+            gh run download "$id" -R "$GITHUB_REPOSITORY" -n lite-perf -D "$RUNNER_TEMP/history/$index" ||
+              echo "No report for run $id"
+          done
       - *checkout
       - &merge
         name: Reproduce the checked merge
@@ -97,6 +114,27 @@ jobs:
                        lite_update_routing; do
             grep -Fq "$check ... ok" "$RUNNER_TEMP/tests"
           done
+
+      - name: Measure headless performance
+        id: perf
+        continue-on-error: true
+        timeout-minutes: 8
+        shell: bash
+        env:
+          CARGO_PROFILE_TEST_DEBUG: "0"
+        run: |
+          python3 -B -m unittest discover -s lite -p test_benchmark.py
+          python3 lite/benchmark.py --output "$RUNNER_TEMP/lite-perf.json" \
+            --baseline "$RUNNER_TEMP"/history/{0..4}/lite-perf.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: steps.perf.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        continue-on-error: true
+        timeout-minutes: 2
+        with:
+          name: lite-perf
+          path: ${{ runner.temp }}/lite-perf.json
+          if-no-files-found: error
+          overwrite: true
 
   build:
     needs: [plan, verify]

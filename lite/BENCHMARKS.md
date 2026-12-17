@@ -8,6 +8,17 @@ Add a small, opt-in Rust integration test and a Python standard library driver. 
 
 Use the Linux verification job's checked merge and test profile. Run after mandatory correctness tests. Reuse their Cargo package selection and cache. Compile the test once and locate its executable from Cargo's JSON output. Each trial runs in a fresh process because the desktop policy freezes once. Local runs require the same tools. The measurements describe a warm filesystem and fresh process on that machine. They cannot predict native launch time.
 
+## Run locally
+
+Use a prepared [development checkout](../docs/en/contribute/setup.mdx) on macOS or x86-64 Linux with Python 3.10+, Git, Node 22, npm and Rust. Run from the repository root. The first invocation compiles the test targets and needs access to the pinned packages or a populated npm cache.
+
+```sh
+python3 lite/benchmark.py --output target/before.json
+python3 lite/benchmark.py --baseline target/before.json --output target/after.json
+```
+
+The [driver](benchmark.py) runs the [host trial](../crates/ide-host/tests/lite_perf.rs) once per mode per pair. Use `--pairs 1 --idle-seconds 600` for a longer observation of each mode. Keep parameters identical across runs. In Lite nightly, open the run summary for medians or download `lite-perf` for the raw JSON. A failed measurement leaves the release checks in place.
+
 ## Workload
 
 Generate one disposable, local Git repository per trial with a tsconfig, 2,000 TypeScript files, a known cross-file import and one deliberate tracked change. Exclude setup, Git initialization, profile creation and tool installation from timing. Use no remotes, user repositories, existing settings, graphical session or persistent caches. Trust only the fixture. Isolate Git configuration, home and tool data. Install vtsls and TypeScript at the [language smoke versions](../.github/tool-versions.env) in a private prefix without lifecycle scripts. In both profiles, set `languages.typescript.version` to the pinned TypeScript lib directory. Check both installed package versions before running and prefer the private vtsls executable. No global installation. Keep tool provisioning outside the measured process.
