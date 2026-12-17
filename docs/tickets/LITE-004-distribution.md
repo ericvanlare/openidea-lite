@@ -1,12 +1,24 @@
 # LITE-004 · Install Lite on macOS
 
-**Status** Planned · [Roadmap](../ROADMAP.md) · [Release pipeline](LITE-002-nightlies.md) · [Updates](LITE-005-updates.md)
+**Status** Private rehearsal passed · [Design](../../lite/DISTRIBUTION.md) · [Roadmap](../ROADMAP.md) · [Release pipeline](LITE-002-nightlies.md) · [Updates](LITE-005-updates.md)
 
 Someone with a clean Apple Silicon Mac should be able to open Lite from a Finder download or a Homebrew install without cloning the repository, installing developer tools or signing in to GitHub.
 
-## First step
+## Private rehearsal
 
-Rehearse packaging locally with a disposable app and a temporary destination. Build the DMG and ZIP from the same bundle, mount or extract each, and compare the app identity, version, architecture, icon, launcher and signature. Keep the rehearsal private. The [existing ZIP verification](../../lite/verify_macos.sh) is a starting point.
+The [packager and tests](https://github.com/ericvanlare/openidea-lite/commit/39b7d7bbbe0952e4a59bd09837a2a487fefd52e3) run on macOS with Python 3.11 or newer and the Apple command line tools. From the repo root, use a trusted Lite build and a fresh directory under an existing parent.
+
+```sh
+python3 -B -m unittest discover -s lite -p 'test_*.py'
+mkdir -p target
+python3 -B -m lite.package_macos "$HOME/Applications/OpenIDEA Lite.app" "target/private preview"
+```
+
+A disposable signed fixture and an ad hoc signed arm64 build of Lite 0.1.60 passed. The real build produced a 124 MiB DMG and a 112 MiB ZIP. Both restored copies matched the input file hashes, executable bits and signature checks. The DMG mounted read-only with an Applications link. Both checksums, disk image verification and ZIP integrity passed.
+
+Homebrew parsed the local cask after staging cleanup. Its URL resolved to the final DMG in a directory containing spaces and a `#`. Its checksum and arm64 restriction matched. The tests also cover invalid bundles, output collisions, verification failure and a simulated failure to detach the disk image.
+
+Keep the output private. The preview cask includes a local file URL. No installation, signing for distribution, notarization or publication took place. Next, exercise [protected signing](../../lite/RELEASES.md#provision-once) and verify first launch and Homebrew installation on a clean Mac.
 
 ## Done when
 
