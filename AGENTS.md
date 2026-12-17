@@ -5,6 +5,24 @@ Visual style: rounded content islands on a grey frame, low-contrast greys, one c
 Islands Light is the default theme. `src/styles/tokens.css` is the source of truth for colours
 and metrics; `DESIGN.md` and `PRODUCT.md` describe the design system and who the product is for.
 
+## Landing changes in OpenIDEA Lite
+
+“Get it into `lite`” means **merge a PR into `ericvanlare/openidea-lite` with base `lite`**.
+Never push directly to `lite` or bypass branch protection. Only open a PR against upstream
+(`l0ng-ai/openidea`) when the user explicitly asks for an upstream contribution.
+
+1. Verify that `origin` fetches from and pushes to the fork. Run `git fetch origin lite`
+   and start a separate worktree from `origin/lite`. Reserve `sync/*` for automated upstream syncs.
+2. Review the diff, run the relevant checks below and push only the topic branch to `origin`.
+   Set the repository explicitly on every `gh pr` command. Create the PR with
+   `gh pr create -R ericvanlare/openidea-lite --base lite --head <branch>` and include test evidence.
+3. Confirm the PR targets the fork's `lite` branch and its head matches the reviewed commit.
+   Run `gh pr merge <number> -R ericvanlare/openidea-lite --auto --merge --match-head-commit <sha>`.
+4. Monitor the PR until it merges. `Lite checks` must pass on an up-to-date branch.
+   No GitHub approval is required. Fix failures and review any updates to the branch.
+5. Fetch `origin/lite`, verify it contains the reviewed commit and report the PR link and merge SHA.
+   Clean up only this task's worktree.
+
 ## Layout
 
 - `crates/ide-*` — backend crates; one domain each. Depend on `ide-core` for shared
@@ -175,7 +193,7 @@ Run what CI runs for the parts you touched:
 
 Several worktrees can be developed and run side by side.
 
-- Create one per task: `git worktree add ../<name> -b <branch> origin/main`, then
+- Create one per task with `git worktree add --no-track -b <branch> <path> origin/lite`, then
   `pnpm install` in it.
 - Launch with `pnpm tauri dev` / `pnpm dev:app`, not the raw `pnpm exec tauri dev` CLI. The
   wrapper starts Vite on a worktree-derived port (advancing if occupied), passes its actual
@@ -196,4 +214,4 @@ Several worktrees can be developed and run side by side.
 - Stop only processes started for the current worktree/session. Never use broad
   process-name kills such as `pkill openidea`.
 - When done: stop that worktree's app and dev session, delete its build output, then
-  `git worktree remove ../<name>`.
+  `git worktree remove <path>`.
