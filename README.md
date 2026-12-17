@@ -5,8 +5,6 @@
   </picture>
 </p>
 
-<p align="center"><strong>Open the folder above your repos.</strong></p>
-
 <p align="center">
   <a href="#install-on-macos">Install</a>
   &nbsp;·&nbsp;
@@ -15,29 +13,36 @@
   <a href="docs/ROADMAP.md">Roadmap</a>
 </p>
 
-**OpenIDEA Lite** is an independent macOS fork of [OpenIDEA](https://github.com/l0ng-ai/openidea). Search your API, web client, and mobile app in one window. Review changes across all three without configuring each checkout. Full symbol indexing and language servers are opt-in.
+**OpenIDEA Lite** is an independent macOS fork of [OpenIDEA](https://github.com/l0ng-ai/openidea), a native IDE with a Rust core. If you use IntelliJ IDEA, the keymap, tool windows, and Search Everywhere will be familiar.
+
+The fork began with a directory full of Git repositories and linked worktrees. We wanted to search the entire directory and review changes in one window without indexing every symbol in every project.
+
+By default, Lite gathers filenames and Git status when you open a folder. You can enable project-wide indexing, language servers, and build discovery separately in the [user settings file](#settings). Those choices apply to every folder you open.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/lite-workspace-dark.png">
   <img src=".github/assets/lite-workspace.png" alt="OpenIDEA Lite with three repositories in the project tree and Markdown syntax revealed on the active checklist item in Live Preview.">
 </picture>
 
-## What makes it Lite?
+## Working in Lite
 
-**Find files first.** Press Shift twice and start typing. A single low-priority worker gathers filenames in memory. Leave the search open and new matches appear as it goes. You can use Find in Files, syntax highlighting, Vim, and the terminal while the list fills in.
+Choose **File → Open** and select a folder. With the default keymap, press Shift twice for Search Everywhere, ⌘1 for the project tree, ⌘9 for Git Log, or ⌘0 for Commit.
 
-**Review the whole workspace.** Press ⌘9 for Git Log or ⌘0 for Commit. Power Save Mode is on by default. It limits bulk reads for Git Log, branches, and worktrees to two at a time. That keeps CPU spikes down, though some refreshes take longer. [See the measurements across 144 repositories.](docs/tickets/LITE-001-git-refresh.md)
+Filename matches appear as Lite scans the folder. If a file is missing just after startup, leave the search open. Find in Files and syntax highlighting work with the full symbol index off.
 
-**Edit Markdown where you read it.** In Live Preview, move to a line or select a passage to reveal its Markdown. Type an `x` between the brackets of a task, or click its checkbox. Copy and Cut put Markdown on the clipboard. The formatting and table toolbars stay hidden by default.
+The [OpenIDEA documentation](https://openidea.sh/en/introduction) covers the editor, Vim mode, terminal, database and HTTP clients, and other tools shared by both apps.
 
 <details>
-<summary>More Live Preview shortcuts</summary>
+<summary>Markdown Live Preview</summary>
 
-- **Move and select.** On macOS, Option-Left and Option-Right move by word. Option-Up and Option-Down move to logical line boundaries. Add Shift to select.
-- **Lists and code.** Enter continues a list and increments the next numbered item. Type a backtick or tilde fence with an optional language and press Enter to add its closing line. Press Enter at the end of that line to leave the block.
-- **Headings and quotes.** Move into an underlined heading to edit its `===` or `---` line. Enter continues a quote. Press Enter again on an empty quoted line to leave it.
-- **Quotes with lists or tables.** Click the left border or press Left at the start of a list item or a row's first cell. Edit the whole quote, including the `>` markers. Move out or press ⌘Enter to render it again. Escape cancels the edit.
-- **Exact source.** Select All preserves the original spacing when you copy. Partial selections balance formatting markers and may normalize equivalent delimiters. Use Editor Only to edit standalone table separators, horizontal rules, and the source of images and equations.
+The screenshot shows Live Preview with the cursor in a checklist item. The active line and any selected lines show their Markdown syntax. The formatting and table toolbars are hidden by default.
+
+- Option-Left and Option-Right move by word. Option-Up and Option-Down move to logical line boundaries. Add Shift to select.
+- Click a checkbox or type an `x` between the brackets. Enter continues a list and increments the next numbered item.
+- Type a backtick or tilde fence with an optional language and press Enter to add its closing line. Press Enter at the end of that line to leave the block.
+- Move into an underlined heading to edit its `===` or `---` line. Enter continues a quote. Press Enter again on an empty quoted line to leave it.
+- For quotes containing lists or tables, click the left border or press Left at the start of a list item or a row’s first cell. Edit the whole quote, including the `>` markers. Move out or press ⌘Enter to render it again. Escape cancels the edit.
+- Copy and Cut put Markdown on the clipboard. Select All preserves the original spacing. Partial selections balance formatting markers and may normalize equivalent delimiters. Use Editor Only to edit standalone table separators, horizontal rules, and the source of images and equations.
 
 </details>
 
@@ -68,12 +73,12 @@ Local builds default to two Cargo jobs, optimization level 1, 16 codegen units, 
 
 ## Settings
 
-**One profile for every folder.** Lite copies the [starter settings](lite/settings.toml) to `~/Library/Application Support/local.openidea.lite/settings.toml` on first launch. Edit that file and restart Lite. The `[lite]` switches apply to every folder, including new checkouts. Project settings can’t override them.
+Lite copies the [starter settings](lite/settings.toml) to `~/Library/Application Support/local.openidea.lite/settings.toml` on first launch. Edit that file and restart Lite. The `[lite]` section applies across projects. For example, setting `languageServers = true` and leaving `diagnostics = false` lets you use a language server for navigation without turning on diagnostic underlines.
 
 <details>
-<summary>Choose which background features to turn on</summary>
+<summary>Background and Markdown settings</summary>
 
-Set a switch to `true` to enable that feature. Some integrations need more than one switch.
+These defaults are set in the user profile. Project settings can’t override them. Some integrations need more than one switch.
 
 ```toml
 [lite]
@@ -92,7 +97,9 @@ Under the same `[lite]` heading, set `markdownSyntaxReveal = false` to hide form
 </details>
 
 <details>
-<summary>See what Lite is doing in the background</summary>
+<summary>Git performance and background activity</summary>
+
+Power Save Mode is on by default. Lite limits bulk reads for Git Log, branches, and worktrees to two at a time. This reduces CPU spikes, though some refreshes take longer. The [Git performance notes](docs/tickets/LITE-001-git-refresh.md) include measurements across 144 repositories.
 
 With Lite open, run the bundled launcher to get a [local activity snapshot](lite/OBSERVABILITY.md).
 
@@ -104,20 +111,20 @@ The snapshot includes filename walks, index refreshes, Git status checks, and fe
 
 </details>
 
-## Built on OpenIDEA
+## About the fork
 
-Lite began as a fork of [OpenIDEA v0.1.60](https://github.com/l0ng-ai/openidea/tree/v0.1.60). The OpenIDEA contributors built the Rust core, editor, keymap, and tool windows. Our [design](EDD.md) keeps the changes small so Lite can follow upstream development.
+Lite began as a fork of [OpenIDEA v0.1.60](https://github.com/l0ng-ai/openidea/tree/v0.1.60). The OpenIDEA contributors built the editor and most of the tools in Lite. We keep the [changes to OpenIDEA](EDD.md) small so we can merge upstream fixes and features. Where an existing setting does the job, we use it.
 
-<img align="left" width="56" src="src-tauri/icons/source/openidea-mark.svg" alt="Blink, a face between two curly braces on a yellow tile">
+<img align="left" width="48" src="src-tauri/icons/source/openidea-mark.svg" alt="Blink, the yellow OpenIDEA Lite icon">
 
-**Meet Blink.** We kept OpenIDEA in the name to show where Lite comes from. We put a face between two braces on a bright yellow tile so you can spot Lite in the Dock. You can install both apps side by side, each with its own settings.
+You can install Lite alongside OpenIDEA on the same Mac. Lite has its own settings and a yellow icon called Blink so you can tell the two apps apart in the Dock.
 
 <br clear="left">
 
 <details>
-<summary>Upstream OpenIDEA README · downloads, benchmarks, and community</summary>
+<summary>OpenIDEA downloads, sponsors, and benchmarks</summary>
 
-The downloads, Homebrew command, and benchmarks below are for [upstream OpenIDEA](https://github.com/l0ng-ai/openidea#readme). For Lite, follow [Install on macOS](#install-on-macos).
+This excerpt from the [OpenIDEA README](https://github.com/l0ng-ai/openidea#readme) describes the upstream project. Its downloads, Homebrew command, and benchmarks apply to OpenIDEA. For Lite, see [Install on macOS](#install-on-macos).
 
 <p align="center">
   English · <a href="README.zh-CN.md">简体中文</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.ru.md">Русский</a> · <a href="README.ja.md">日本語</a>
@@ -180,11 +187,13 @@ IDEA analyses Python more deeply, so "ready" doesn't mean the same work on
 both sides. Both are measured from the outside, the same way: see
 [`perf/compare`](perf/compare) to run it on your machine and projects.
 
+</details>
+
 ## Plugins
 
 Plugins add actions, completion, quick fixes, tool windows, custom editors,
-themes, file icons and languages. They run as sandboxed WebAssembly components;
-themes, icon themes and languages need no code at all.
+themes, file icons and languages. They run as sandboxed WebAssembly components.
+Themes, icon themes and languages need no code.
 
 Install them from Settings › Plugins, or start your own with
 `openidea-plugin new` — see [Writing OpenIDEA plugins](https://openidea.sh/en/plugins).
@@ -192,16 +201,20 @@ The plugin API is still a preview.
 
 ## Community
 
-- [Discord](https://discord.gg/AsZqMgxZm) — questions, feedback and release news.
-- QQ group (ID `959996167`) — scan to join:
+The [Lite roadmap](docs/ROADMAP.md) tracks work on this fork. See the [contributor guide](CONTRIBUTING.md) and [OpenIDEA developer documentation](https://openidea.sh/en/contribute/setup) for build and test instructions.
+
+OpenIDEA contributors and users discuss the IDE on [Discord](https://discord.gg/AsZqMgxZm), QQ, and WeChat.
+
+<details>
+<summary>OpenIDEA community QR codes</summary>
+
+- QQ group (ID `959996167`)
 
   <img src=".github/assets/qq-group-qr.png" alt="OpenIDEA QQ group QR code" width="200">
 
-- WeChat group — scan to join:
+- WeChat group
 
   <img src=".github/assets/wechat-group-7.png" alt="WeChat group QR code" width="200">
-
-- Contributing: see [CONTRIBUTING.md](CONTRIBUTING.md) and the [contributor docs](https://openidea.sh/en/contribute/setup).
 
 </details>
 
