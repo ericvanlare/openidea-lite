@@ -4,9 +4,9 @@
 
 ## Decision
 
-Keep Lite's default **Off**. Add a global **On demand** mode alongside **Automatic**. Open a folder, restore tabs, type, search filenames and browse Git without launching a language server. Ask for a definition and Lite starts the server for that document. After 15 minutes without another explicit request, Lite can release the process even with tabs open.
+Keep Lite's default **Off**. Add a global **On demand** mode alongside **Automatic**. Open a folder, restore tabs, type, search filenames and browse Git without launching a language server. Ask for a definition or usages and Lite starts the providers attached to that document. After 15 minutes without another explicit request, Lite can release the process even with tabs open.
 
-This design targets local desktop projects. Seven things stay independent of this choice, including Power Save, the filename scan, symbol indexing, diagnostics, build discovery, dependency discovery and notifications. The guarantee concerns processes the language server manager starts. A separately enabled build tool, plugin or diagnostic process can still do work.
+This is a local desktop policy. Keep Power Save, filename search, symbol indexing, diagnostics, build discovery, dependency discovery and notifications independent. A separately enabled build, plugin or diagnostic process can still do work. A running server can index its own project.
 
 ### Why spend the diff
 
@@ -31,64 +31,87 @@ Keep the existing boolean and add one default-false modifier to [LiteSettings](.
 
 Older binaries can interpret both true as Automatic. Set `languageServers = false` before downgrading for a quiet rollback. Keep the Settings UI out of the first patch. A future three-way control can write these two keys together.
 
-The first version covers the five everyday operations below on ordinary source files. An action that resolves locally without asking a server need not wake one. The unit of reuse is an existing server instance in a project, identified by `ServerId`. A file may have several attached providers. Reuse upstream routing, including its root selection, instead of deriving a process from the Git root.
+### Which actions should start a server?
 
-| User intent                                     | Where to mark it                                                                                                                      | Host operations                    |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| Go to Declaration, including a deliberate click | [Navigation gesture](../../src/editor/lsp/navigation.ts) through [requestNavigation](../../src/editor/lsp/configurationNavigation.ts) | `lsp_goto`                         |
-| Find Usages, Show Usages and explicit rerun     | [Usages search](../../src/features/code-insight/usages.ts)                                                                            | `lsp_references`                   |
-| Rename, including accepting the new name        | [Rename](../../src/editor/lsp/rename.ts)                                                                                              | `lsp_prepare_rename`, `lsp_rename` |
-| Basic Completion                                | [Explicit completion](../../src/editor/lsp/completion.ts)                                                                             | `lsp_completion`                   |
-| Parameter Info                                  | [Explicit signature help](../../src/editor/lsp/signature.ts)                                                                          | `lsp_signature_help`               |
+Start with **Go to Declaration** and **Find/Show Usages** on ordinary source files. These cover the slow or ambiguous lookups measured above. Allow **Restart** on a selected server in the existing status UI. A local answer that short-circuits before the server lookup can stay local.
 
-Hover, modifier-key previews, semantic colors, outlines, diagnostics, code lenses, auto-popup, typing and tab changes cannot start a cold server or extend its deadline. They may use a warm one. Power Save still controls popups. A cold server cannot provide automatic diagnostics. Use Automatic for continuous analysis. Other actions retain their existing fallbacks when cold. Notebook cells, injected languages, virtual files, diff revisions and multi-server language bridges need separate proof before we promise cold activation there. Never silently fall back to Automatic.
+| Explicit action                              | Where the request originates                                                             | What can wake                                  |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Go to Declaration by key or deliberate click | [Navigation gesture](../../src/editor/lsp/navigation.ts) → `lsp_goto`, definition target | Providers attached to this document            |
+| Find Usages, Show Usages or explicit rerun   | [Primary usages search](../../src/features/code-insight/usages.ts) → `lsp_references`    | Same, excluding inherited or secondary queries |
+| Restart a visible server                     | [Status UI](../../src/features/code-insight/servers.ts) → `lsp_restart`                  | Only the selected `ServerId`                   |
 
-## Implementation boundaries
+Typing, automatic completion, hover, modifier previews, code lenses, semantic colors, outlines, diagnostics, passive restarts and tab changes never create or renew demand. They may use a running server. A warm server can therefore serve **other documents sharing its ID**. Opening a different root with a different ID stays cold. Use Automatic for continuous analysis.
 
-### Carry intent with the operation
+Reserve three other actions for a second decision after measuring the diff. In the first slice they can use warm servers or existing fallbacks, may be unavailable cold, and **do not prevent eviction**. Notebook cells, injections, virtual files, diff revisions and language bridges also have no guaranteed cold activation. No implicit switch to Automatic.
 
-Use a trailing optional `userInitiated` argument on the six existing [trusted host commands](../../crates/ide-host/src/ops/lsp.rs). Absent means passive. Regenerate bindings and update typed callers, including passive calls. Keep direct callers compatible on the wire. Count all handwritten plumbing against the budget.
+## Design
 
-Mark only explicit paths in the table. A [Python semantic pass](../../src/editor/lsp/semantic/python/members.ts) also asks for definitions. Neither the method name nor the global [foreground counter](../../src/editor/lsp/foreground.ts) identifies the caller. An explicit gesture must bypass a cached passive miss or pending passive lookup. Preserve automatic mode caching. Test two concurrent callers with different intent.
+### Carry intent through the existing command
 
-At the host boundary acquire a scoped Rust guard for the resolved document's attached servers before waiting for readiness or choosing the cold fallback. Use upstream document resolution and cancellation. Hold it until the command returns or its future is dropped. Both rename phases acquire independently. A user can leave the dialog open past the deadline. Revalidate the document version before applying an edit. No frontend release message or persistent list of paths.
+Use the existing [trusted commands](../../crates/ide-host/src/ops/lsp.rs). Give `lsp_goto` and `lsp_restart` a trailing nullable `demandRequest: RequestId`, allocated only by the explicit actions above. References already stream under a request ID, so append `userInitiated: Option<bool>` there. Missing, null or false means passive. Pass null at all other typed call sites, including MCP. Regenerate bindings with `pnpm gen:bindings`. The host enforces mode, ownership and trust independently of intent.
 
-### Own the policy in one place
+- **Declaration.** Keep [edit synchronization](../../src/editor/lsp/lsp.ts), word-offset normalization, the pending hint and `startGesture` checks. In On demand only, send this lookup outside the [shared navigation cache](../../src/editor/lsp/configurationNavigation.ts). A hover may have cached or be awaiting a miss. The server's own `starting` event also invalidates the cache revision, which would cancel the jump even with a fresh key. Preserve Automatic caching. Neither `exact`, a global foreground counter nor the method name establishes intent. [Python analysis](../../src/editor/lsp/semantic/python/members.ts) requests exact definitions too.
+- **Usages.** Mark only the primary request from the popup or tool window. Keep plugin and syntax fallbacks and partial results. The inherited lookup can open another root. Keep it passive. Check the search ID, source identity, text and project after sync, on partial and final results and before a single-result jump. On cancellation clear pending UI and discard obsolete results.
+- **Restart.** [CMake refresh](../../src/features/run/clangdDatabase.ts), [environment reload](../../src/features/remote-dev/environment.ts), tool installation and internal Rust callers share restart machinery. Only the selected UI action supplies demand. An explicit restart uses the existing restart sequence once, without first doing a normal start. Keep the existing UI. A newly attached cold ID may not be visible there yet.
 
-Add an optional `on_demand.rs` module to [ide-lsp](../../crates/ide-lsp/src/lib.rs). Install the policy on the project manager in [project setup](../../crates/ide-host/src/project.rs) before any attach, preparation or trust transition. Leave it absent on other clients and in existing modes. Keep [execution permission](../../crates/ide-host/src/trust.rs) separate. Granting trust must never itself count as a user request.
+### Bound the request lifetime
 
-1. Keep recording documents and unsaved text through the usual attach/change paths. Gate the manager's common `ensure_started` path before startup preparation and at the final `begin_start` claim. The cold state denies implicit starts, including reconfiguration, watcher and crash-retry paths. Audit language-specific preparation that runs outside this gate.
-2. For an authorized operation take the manager's existing reconfiguration lock, recheck trust, shutdown and live document identity, resolve the current attached IDs and record demand. Ask the existing manager to start those servers. Release the lock before awaiting any response. Concurrent requests share [the existing start generation](../../crates/ide-lsp/src/server.rs). Normal readiness waits, missing-tool behavior, cancellation, errors and syntax fallbacks still apply. Opening a second package or another project must not inherit demand.
-3. The manager already replays attached documents when a generation becomes ready. Reuse it so a restart sees current unsaved text. The original command should complete on the first gesture for a healthy server within the upstream timeout. Preserve pending feedback, superseded-request handling and the existing timeout. A missing server must leave the editor usable. Never auto-install.
-4. Explicit Restart from the server UI authorizes only its selected ID. A bulk restart after tool installation must not wake cold servers. Manual Stop clears permission. On trust loss and shutdown invalidate demand and pending work before reusing upstream teardown. Remove entries on server removal. Guard releases for retired entries must never renew a successor.
+Capture the originating window, project instance, permission generation and source identity/version (for a document) before the first host await. Preserve early local and revision paths. For the native operation, register the ID once via [`begin_project_request`](../../crates/ide-host/src/lib.rs), then pair it with `end_request` on every exit. Adapt the existing position helper for explicit references rather than registering twice. Keep Android's early local lookup separate.
 
-### Idle eviction
+Race acquisition of the reconfiguration lock and the ordinary readiness/query wait against cancellation, project closure and permission invalidation. Check the original window still owns that project, trust, generation and document again under the lock and before returning results. Never apply a stale jump. UI supersession also discards a completed response. It does not imply that a shared startup was killed. Finish any teardown already claimed, even on cancellation.
 
-One small table per manager stores active explicit command count and a monotonic deadline per authorized ID. Absence means cold. Use an entry identity so a late release cannot modify a replacement. Entering increments the count. Releasing the last guard sets the deadline to now plus 15 minutes, including errors and cancellation. Passive traffic never writes this timestamp. Startup failures retain upstream retry limits. A stopped or removed instance cannot be relaunched by stale work.
+### Keep activation and eviction in the manager
 
-Use one weakly owned timer per manager while entries exist. Check due IDs at most every 30 seconds. With the reconfiguration lock held, recheck entry identity, deadline, active count and server generation. Skip starts and user work still in progress. Remove authorization before calling the existing internal `stop_instance(server, true)`. Calling public `stop` under its own lock would deadlock. Never hold the policy table or document mutex across an await. No polling of processes or periodic project walks.
+Install an optional `on_demand.rs` policy on [`LspManager`](../../crates/ide-lsp/src/lib.rs) at [project setup](../../crates/ide-host/src/project.rs), before any attachments. Require `Host.local_desktop` and both global keys. A settings file alone can contain Lite keys on a remote host. Limit the frontend path to the same local desktop context. Shared windows use the project's one manager. Desktop background clients remain passive. Standalone hosts and the lightweight editor keep their existing behavior.
 
-An action that wins the lock first prevents eviction. An action arriving during shutdown waits for that instance to retire, then starts once. Passive work can be cancelled by eviction. Server progress alone cannot keep a process alive forever. Use upstream graceful shutdown, escalation and external-connection rules. No process killing by name. Losing trust or closing the project takes precedence over waiting requests.
+Keep recording attachments and unsaved changes while cold. Use current routing by `ServerId` within one manager. Never infer a server from a file extension or Git root. Reuse [the server state machine](../../crates/ide-lsp/src/server.rs) and its replay of attached documents on readiness.
 
-## Integration and review gates
+| Event                          | Transition in On demand                                                                                                                                                                                           |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| First explicit lookup          | Under `reconfigure_lock`, validate the request, snapshot current attached IDs, take a scoped guard on each eligible ID and call `ensure_started`. Release the lock before awaiting readiness.                     |
+| Concurrent lookup              | Share the start generation. Count both guards. Each guard holds the entry's identity until the native request finishes or drops.                                                                                  |
+| Last guard released            | Set a monotonic deadline 15 minutes from release, including cancellation and errors. An old guard cannot renew a replacement entry. A tab left open has no effect.                                                |
+| Deadline reached               | Recheck the same entry, deadline, zero active guards and current instance under `reconfigure_lock`. Retire permission before teardown. A waiting action can then start once.                                      |
+| Selected Restart or Stop       | Restart claims its guard inside the same lock. Stop retires demand before teardown. Forgetting a server removes its entry.                                                                                        |
+| Trust lost or last view closed | Invalidate the permission generation, clear all entries and cancel starts immediately. Reuse upstream teardown. Regrant starts cold. Closing only one view cancels its requests and preserves the shared project. |
 
-Target **400 added or changed handwritten production lines** relative to the implementation base. Count new code and replacement lines once via additions in `git diff --numstat`. Report deletions, tests, documentation and generated bindings separately. Count settings, host glue and passive call-site changes. Keep the upstream lifecycle implementation intact.
+**Launch gate.** Deny cold `ensure_started` before preparation. Serialize its final permission check and `begin_start` with retirement under the short policy lock. Validate live membership, execution permission, shutdown and the current entry. Implicit work can only use an existing authorization. It cannot insert entries. Keep trust separate from demand. Invalidate at the [trust transition](../../crates/ide-host/src/trust.rs) and [last detach](../../crates/ide-host/src/lib.rs), before asynchronous cleanup. Even a rapid regrant cannot restore a cancelled request or skip teardown of the old generation.
 
-| Area                                             | Planning allowance |
-| ------------------------------------------------ | -----------------: |
-| Global setting and project wiring                |                 30 |
-| Intent propagation, trusted commands and callers |                130 |
-| Launch policy, guards and timer                  |                170 |
-| Lifecycle hooks and failure handling             |                 70 |
+**Shutdown.** Use one weakly owned timer per manager with entries. Check due IDs every 30 seconds, with no project walks. Take `reconfigure_lock` before the short policy lock. Release the latter before any await or event publication. Never hold the document mutex across an await. A request admitted first prevents eviction. Otherwise it waits for retirement and revalidates. Only an explicit guard pins work. Passive traffic and progress can be interrupted. Use internal `stop_instance(server, true)` for a live or still-starting instance. Public `stop` would reacquire the lock. Retain graceful shutdown, escalation and disconnect-only behavior for external peers. Verify actual descendant exit separately.
 
-First trace one cold definition request and audit all launch paths. Re-estimate after that slice. If the safe design exceeds the soft budget, pause and compare narrowing the initial actions with accepting a larger diff. Never save lines by dropping trust, concurrency or cancellation checks. No alternate LSP client, persistent daemon or language-specific fork.
+### Cold paths and failures
+
+- Skip Java prewarming on project open and trust grant. Skip cold tool-running `configured` hooks during reconfiguration and [Go module checks](../../crates/ide-lsp/src/go_mod.rs) on open/save. Keep routing and removal of disabled providers intact. Suppress [automatic JDK provisioning](../../crates/ide-host/src/java_runtime.rs) in On demand. Use existing missing-tool feedback. Lite adds no installer or download on a gesture.
+- A passive restart of a cold ID returns before planned stop or readiness waits. An authorized restart preserves the deadline. If permission disappears mid-restart, finish in `Phase::Down`. No waiter should be stranded in `Starting`. Keep upstream crash limits and backoff. An expired or retired entry cannot authorize a retry.
+- Keep the ordinary readiness budget (currently 10 seconds). Return the existing fallback or error on timeout. A healthy attached provider ready within that wait should answer the first gesture. Initialization can continue after timeout. Do not loop, extend the timeout or navigate later without a new action.
+- A missing primary can attach a [fallback](../../languages/typescript.toml) after the request snapshots its targets. That request may use syntax fallback. The **next** explicit request can start the newly attached provider. Never grant demand to arbitrary future attachments. For a terminal `Missing` or `Failed` entry, expire permission alone to preserve the failure message. After installation, allow an affected failed ID to reset for the next request without launching cold. Selected Restart also permits an explicit retry after a configuration fix. Never reset the crash count on ordinary demand.
+
+## Scope and budget
+
+Target **400 handwritten production lines** relative to the implementation base. Use additions from `git diff --numstat` so replacement lines count once. Count settings, host glue and passive caller changes. Report deletions, tests, docs and generated bindings separately. These are planning allowances. The design has no measured implementation diff yet.
+
+| Area                                              | Lines |
+| ------------------------------------------------- | ----: |
+| Settings, project setup and cold preparation      |    40 |
+| Two lookups, selected Restart and typed callers   |   115 |
+| Manager guards, start gate and timer              |   155 |
+| Trust, cancellation, restart and failure handling |    90 |
+
+**First checkpoint.** Trace one real cold declaration through startup, delayed events, cancellation and eviction. Audit every launch and preparation path. Measure the diff and re-estimate the remaining work before extending the slice. If safe implementation runs over budget, report the actual cost and remaining risks for a scope decision. Keep trust, cancellation and lifecycle correctness even if that means a larger estimate. No alternate client, daemon or per-project policy.
+
+**Further actions.** The original five lookups plus Restart touch 28 handwritten frontend call sites and five direct Rust MCP calls. These three need more than a command argument. Only extend the slice with explicit budget headroom and first-gesture tests.
+
+- [Basic Completion](../../src/editor/lsp/completion.ts) needs a one-shot marker tied to the invoking view, document and position. Clear it on change or dismissal. Exclude templates, continuations, Smart Type and typing. `ctx.explicit` alone is ambiguous. Bypass an incomplete passive host completion session.
+- [Parameter Info](../../src/editor/lsp/signature.ts) needs an explicit action marker and a stale-result check for edit, dismissal and project switch.
+- [Rename](../../src/editor/lsp/rename.ts) needs independent demand on prepare and submit. Revalidate the prepared document and position before submit, then verify versions before applying edits. The dialog can outlive eviction.
 
 ## Evidence required before shipping
 
-- **Settings and trust.** Test an unchanged old profile, fresh defaults, all combinations above, attempted project overrides, restricted opening, grant, revoke, project switch and non-Lite clients. Off and Automatic must retain existing behavior.
-- **No surprise launches.** Use a recording fake server and a fake clock. Exercise tab restore, edits, Git, search, hover, automatic completion with Power Save off, outline, diagnostics, configuration refresh and tool installation. Expect zero cold starts and no extension of an existing deadline.
-- **First gesture.** In a trusted TypeScript fixture with a duplicate name, start each action cold via the actual editor. Check the correct target, five relevant rename edits across three files, accurate usages, both completion members and the active argument. Test a missing command, slow startup, cancellation, project change and edit during startup. No stale navigation or edits.
-- **Races.** Overlap two actions, stop during startup, race expiry against a new action and against crash backoff. Hold a request past 15 minutes, release it, advance 14:59 then cross the deadline and next tick. Assert one shutdown, no immediate restart, and no eviction in an independently active root. Verify the next action sees an unsaved edit made while cold. Confirm timer cleanup and descendant exit.
-- **Desktop comparison.** Run the same fixture and executable in all three modes. Record first edit, early filename search, cold and warm action latency, server launches, CPU and process-tree footprint before demand, after a second root and after eviction with tabs open. Run the affected Rust and frontend tests, regenerate bindings and record TypeScript language smoke results here. Include a second language with different startup behavior before considering broader support.
+1. **Settings and IPC.** Exercise old and fresh profiles, each combination above, attempted project overrides and a non-desktop host with both keys true. Isolate the startup freeze per process. Verify omitted, null, passive and explicit arguments through desktop IPC, including streaming. Check Off and Automatic for regressions.
+2. **No surprise launches.** Extend the [mock server suite](../../crates/ide-lsp/tests/integration/mock_server.rs) with a controlled clock and recording tools. Restore tabs, edit, search, browse Git, hover, auto-complete, refresh CMake, reload settings, save `go.mod`, grant trust and install a tool. Assert zero cold starts, no cold helper invocations or JDK download and no deadline extension. Test a selected Restart separately.
+3. **First gesture.** Use the real desktop with a duplicate-name TypeScript fixture. One keypress or click must reach the correct declaration despite a pending passive lookup, a delayed `starting → ready` and a second root starting. Find and Show Usages must exclude the unrelated symbol. Test missing primary with installed fallback, both missing, install then retry, slow startup, cancellation, edits and stale partial results. No retries in the harness.
+4. **Races.** Hold two actions past 15 minutes. Release both, advance 14:59, then cross the deadline and next tick. Verify one shutdown, isolation of a second active root and fresh unsaved text on reactivation. Race expiry with demand, crash recovery, manual Stop and restart. Revoke and regrant trust or detach a shared window during lock wait and startup. Check timer cleanup, external connection survival and child exit.
+5. **Desktop comparison.** Run the same executable and fixture in all three modes. Record first edit, early search, cold and warm latency, launches, CPU and process-tree memory before demand, after a second root and after eviction with tabs open. Run affected Rust and frontend suites, regenerate bindings and run TypeScript language smoke. Exercise a second language before claiming broader coverage.
 
 Only the design is under review. Implementation and runtime verification remain pending.
