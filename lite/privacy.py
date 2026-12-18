@@ -28,8 +28,20 @@ def remap(env, root):
         env[key] = (env.get(key, "") + " " + native).strip()
 
 
-PATHS = re.compile(rb"/Users/|/var/folders/|/private/tmp/|/home/runner/|/opt/hostedtoolcache/|"
-                   rb"/\.cargo/(?:registry/src|git/checkouts)/|\\Users\\|file:///[^/\s]+/")
+PATH_MARKERS = (
+    (b"/Users/", "macOS home"),
+    (b"\\Users\\", "Windows home"),
+    (b"/home/runner/", "Linux runner"),
+    (b"/var/folders/", "macOS temporary directory"),
+    (b"/private/tmp/", "macOS private temp"),
+    (b"/opt/hostedtoolcache/", "hosted tool cache"),
+    (b"/.cargo/registry/src/", "Cargo registry"),
+    (b"/.cargo/git/checkouts/", "Cargo Git checkout"),
+    (b"/Users/runner/work/", "runner workspace"),
+    (b"/Users/runner/work/_temp/", "runner temp"),
+    (b"/Users/runner/.rustup/", "Rust toolchain"),
+)
+FILE_URL = re.compile(rb"file:///[^/\s]+/")
 KEY_LABELS = [b"untrusted comment: " + tool + b" encrypted secret key" for tool in (b"minisign", b"rsign")]
 SECRET = re.compile(rb"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----\s+[A-Za-z0-9+/=\r\n]{64}|"
                     rb"gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82}|" +
@@ -38,12 +50,27 @@ PRIVATE = re.compile(r"(^|/)(?:\.git|\.ssh|\.npmrc|\.env(?:\.[^/]*)?|\.DS_Store|
                      r"[^/]+\.(?:dSYM|p8|p12|key|map))(/|$)|(^|/)\._", re.I)
 
 
+def path_labels(data, text, metadata):
+    # Only fixed labels may reach the public log. A block can contain several distinct causes.
+    for marker, label in PATH_MARKERS:
+        if marker in text:
+            yield label if marker in data else label + " (normalized)"
+    if b"/tmp/" in data and re.search(rb"/tmp/[\w.-]+/", data):
+        yield "temporary directory"
+    if b"/home/" in data and re.search(rb"(?<![\w/])/home/[\w.-]+/", data):
+        yield "Linux home"
+    if FILE_URL.search(text):
+        yield "file URL" if FILE_URL.search(data) else "file URL (normalized)"
+    elif metadata and b"file:/" in text.lower():
+        yield "file URL" if b"file:/" in data.lower() else "file URL (normalized)"
+
+
 def check(data, metadata=False):
     # Also catch UTF-16 paths and escaped JSON separators. The IDE embeds URI and PEM parsers.
     text = data.replace(b"\0", b"").replace(b"\\/", b"/")
-    local = re.search(rb"/tmp/[\w.-]+/", data) or (b"/home/" in data and re.search(rb"(?<![\w/])/home/[\w.-]+/", data))
-    if local or PATHS.search(text) or (metadata and b"file:/" in text.lower()):
-        raise SystemExit("Release privacy check failed (local path or URL)")
+    labels = ", ".join(path_labels(data, text, metadata))
+    if labels:
+        raise SystemExit(f"Release privacy check failed (local path or URL) [{labels}]")
     if SECRET.search(text):
         raise SystemExit("Release privacy check failed (possible credential)")
 
