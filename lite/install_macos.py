@@ -48,6 +48,11 @@ def check_destination(app):
 
 
 def build():
+    if __package__:
+        from .privacy import remap
+    else:
+        from privacy import remap
+
     tools = tomllib.loads((ROOT / "mise.toml").read_text())["tools"]
     env = dict(os.environ, CARGO_TARGET_DIR=str(ROOT / "target"), RUSTUP_TOOLCHAIN=tools["rust"]["version"])
     # Keep local rebuilds responsive without changing upstream's distribution profile.
@@ -70,6 +75,7 @@ def build():
     env["OPENIDEA_LITE_LOCAL_BUILD"] = subprocess.check_output(
         ["git", "describe", "--always", "--dirty", "--exclude", "*"], cwd=ROOT, text=True
     ).strip()
+    remap(env, ROOT)
     run("pnpm", "exec", "tauri", "build", "--bundles", "app", "--ci", "--", "--locked")
 
 

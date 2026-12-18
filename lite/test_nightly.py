@@ -1,15 +1,20 @@
 """Offline release checks. No network calls, signing identity or installed app needed."""
 
 import base64
+import io
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 
 import nightly as n
+import privacy
 
 
 def fake_key(byte):
@@ -88,6 +93,46 @@ class Nightly(unittest.TestCase):
             with patch.object(n, "run"), self.assertRaisesRegex(SystemExit, "signed version"):
                 n.verify_signature(self.tmp / "app", sig, fake_key(1), "1.0.2")
 
+    def test_portable_build_flags(self):
+        root = self.tmp / "checkout with spaces"
+        env = {"RUSTFLAGS": "-C debuginfo=0", "CFLAGS": "-O2", "CARGO_HOME": str(self.tmp / "cache")}
+        privacy.remap(env, root)
+        rust = env["CARGO_ENCODED_RUSTFLAGS"].split("\x1f")
+        self.assertEqual(rust[:2], ["-C", "debuginfo=0"])
+        self.assertEqual(shlex.split(env["CFLAGS"])[0], "-O2")
+        for path, dest in [(root, "source"), (Path(env["CARGO_HOME"]), "cargo"), (Path.home(), "host")]:
+            mapping = f"{path.resolve()}=/build/{dest}"
+            self.assertIn("--remap-path-prefix=" + mapping, rust)
+            for key in ("CFLAGS", "CXXFLAGS"):
+                self.assertIn("-ffile-prefix-map=" + mapping, shlex.split(env[key]))
+
+    def test_privacy_rejects_sensitive_bytes_without_printing_them(self):
+        privacy.check(b"file://\0-----BEGIN PRIVATE KEY-----\0/build/cargo/library/src/lib.rs")
+        for data in (b"/Users/fixture/.cargo", b"/var/folders/fixture", b"/home/runner/work/fixture",
+                     "/Users/fixture".encode("utf-16le"), rb"\/Users\/fixture", b"file:///fixture",
+                     b"ghp_" + b"x" * 36, b"-----BEGIN PRIVATE KEY-----\n" + b"x" * 64,
+                     base64.b64encode(b"untrusted comment: rsign encrypted secret key\nfixture")):
+            with self.assertRaisesRegex(SystemExit, "privacy") as failure:
+                privacy.check(data, metadata=True)
+            self.assertNotIn("fixture", str(failure.exception))
+        with self.assertRaisesRegex(SystemExit, "privacy"):
+            privacy.member("binary", io.BytesIO(b"x" * (4 * 1024 * 1024 - 2) + b"/Users/fixture"))
+
+    def test_privacy_checks_compressed_entries(self):
+        path = self.tmp / n.ZIP
+        for name, data in [("app/.env", b""), ("app/._info", b""), ("app/binary", b"/Users/fixture")]:
+            with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+                z.writestr(name, data)
+            with self.assertRaisesRegex(SystemExit, "privacy"):
+                privacy.scan(path)
+        with tarfile.open(self.tmp / n.ARCHIVE, "w:gz") as tar:
+            data = b"file:///fixture"
+            item = tarfile.TarInfo("app/info.json")
+            item.size = len(data)
+            tar.addfile(item, io.BytesIO(data))
+        with self.assertRaisesRegex(SystemExit, "privacy"):
+            privacy.scan(self.tmp / n.ARCHIVE)
+
     @patch.dict(os.environ, PUBLISH="true", GITHUB_SHA="abcdef", GITHUB_RUN_NUMBER="2", TREE="456")
     @patch.object(n, "verify_signature")
     def test_publish_only_after_draft_verified_and_head_rechecked(self, verify):
@@ -95,8 +140,16 @@ class Nightly(unittest.TestCase):
         n.KEY.parent.mkdir()
         n.KEY.write_text(fake_key(1))
         n.OUT.mkdir(parents=True)
-        for name in (n.ARCHIVE, n.ARCHIVE + ".sig", n.ZIP):
-            (n.OUT / name).write_text("test")
+        (n.OUT / (n.ARCHIVE + ".sig")).write_text("test")
+        with tarfile.open(n.OUT / n.ARCHIVE, "w:gz") as tar:
+            tar.addfile(tarfile.TarInfo("app"))
+        with zipfile.ZipFile(n.OUT / n.ZIP, "w") as z:
+            z.writestr("app", b"/Users/fixture")
+        with patch.object(n, "run") as network, self.assertRaisesRegex(SystemExit, "privacy"):
+            n.publish()
+        network.assert_not_called()
+        with zipfile.ZipFile(n.OUT / n.ZIP, "w") as z:
+            z.writestr("app", b"clean")
         for failure in ("upload", "digest", "branch", None):
             calls = []
 

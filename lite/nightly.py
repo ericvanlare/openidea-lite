@@ -110,6 +110,15 @@ def prepare():
     Path("target/lite.json").write_text(json.dumps(config))
 
 
+def build():
+    from privacy import remap
+
+    env = os.environ.copy()
+    remap(env, Path.cwd())
+    subprocess.run(["pnpm", "exec", "tauri", "build", "--ci", "--no-bundle", "--target", "aarch64-apple-darwin",
+                    "--config", str(Path("target/lite.json").resolve()), "--", "--locked"], env=env, check=True)
+
+
 def verify_signature(archive, signature, key, expected):
     sig = base64.b64decode(signature, validate=True)
     path = archive.with_suffix(".minisig")
@@ -128,6 +137,8 @@ def manifest(ver, signature):
 
 
 def publish():
+    from privacy import scan
+
     check(os.environ["PUBLISH"] == "true", "Publishing is disabled")
     record = source(os.environ["TREE"])
     tag = PREFIX + version()
@@ -140,6 +151,8 @@ def publish():
     sums = OUT / "SHA256SUMS"
     sums.write_text("".join(f"{digest}  {name}\n" for name, digest in hashes.items()))
     hashes[sums.name] = sha(sums.read_bytes())
+    for asset in [*assets, sums]:
+        scan(asset)
     check_head()
     should_build(record, previous(), force=True)
     check(not run("git", "ls-remote", f"https://github.com/{REPO}.git", f"refs/tags/{tag}"), "Tag already exists")
@@ -162,6 +175,6 @@ def publish():
 if __name__ == "__main__":
     check(os.environ.get("GITHUB_REPOSITORY") == REPO and os.environ.get("GITHUB_REF") == "refs/heads/lite",
           "Only run the nightly workflow on the fork's lite branch")
-    result = {"plan": plan, "prepare": prepare, "publish": publish}[sys.argv[1]]()
+    result = {"plan": plan, "prepare": prepare, "build": build, "publish": publish}[sys.argv[1]]()
     if result:
         print(result)

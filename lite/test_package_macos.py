@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from lite import package_macos as mac
+from lite.privacy import scan
 
 
 @unittest.skipUnless(sys.platform == "darwin", "requires macOS disk images")
@@ -50,6 +51,9 @@ class PackagingTests(unittest.TestCase):
         subprocess.run(["shasum", "-a", "256", "-c", "SHA256SUMS"], cwd=self.output, check=True)
         cask = (self.output / "openidea-lite.rb").read_text()
         dmg = self.output / mac.DMG
+        scan(dmg)
+        with self.assertRaisesRegex(SystemExit, "local path"):
+            scan(self.output / "openidea-lite.rb")
         subprocess.run(["hdiutil", "verify", "-quiet", dmg], check=True)
         self.assertIn(f'url "{dmg.resolve().as_uri()}"', cask)
         self.assertIn(f'sha256 "{hashlib.sha256(dmg.read_bytes()).hexdigest()}"', cask)

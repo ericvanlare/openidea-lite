@@ -18,7 +18,15 @@ A disposable signed fixture and an ad hoc signed arm64 build of Lite 0.1.60 pass
 
 Homebrew parsed the local cask after staging cleanup. Its URL resolved to the final DMG in a directory containing spaces and a `#`. Its checksum and arm64 restriction matched. The tests also cover invalid bundles, output collisions, verification failure and a simulated failure to detach the disk image.
 
-Keep the output private. The preview cask includes a local file URL. No installation, signing for distribution, notarization or publication took place. Next, exercise [protected signing](../../lite/RELEASES.md#provision-once) and verify first launch and Homebrew installation on a clean Mac.
+Keep the output private. The preview cask includes a local file URL.
+
+## Private notarization
+
+Apple accepted a private Developer ID signed 0.1.61 disk image and its app. The stapled DMG and the app restored from the ZIP passed Gatekeeper. Homebrew parsed the local cask. This rehearsal exposed compiler source paths in both binaries. Keep those packages private.
+
+The [packager](../../lite/package_macos.py) now omits macOS resource forks and extended attributes, scans the ZIP members and checks the mounted app. A small arm64 fixture with generated Rust and C sources exposed two build paths before remapping and zero after. The [privacy check](LITE-002-nightlies.md#release-privacy) rejected the earlier preview. Removing ZIP sidecars in a temporary copy preserved signature and ticket validation.
+
+Repeat signing and notarization on a clean hosted build. Run `python3 -B -m lite.privacy` with the final DMG, ZIP, checksums and public cask as arguments. The private preview cask intentionally fails because it points to a local file. Verify browser and Homebrew installs on a clean Mac before publishing.
 
 ## Done when
 
