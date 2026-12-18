@@ -26,7 +26,18 @@ Apple accepted a private Developer ID signed 0.1.61 disk image and its app. The 
 
 The [packager](../../lite/package_macos.py) now omits macOS resource forks and extended attributes, scans the ZIP members and checks the mounted app. A small arm64 fixture with generated Rust and C sources exposed two build paths before remapping and zero after. The [privacy check](LITE-002-nightlies.md#release-privacy) rejected the earlier preview. Removing ZIP sidecars in a temporary copy preserved signature and ticket validation.
 
-Repeat signing and notarization on a clean hosted build. Run `python3 -B -m lite.privacy` with the final DMG, ZIP, checksums and public cask as arguments. The private preview cask intentionally fails because it points to a local file. Verify browser and Homebrew installs on a clean Mac before publishing.
+## Local signing
+
+Use a clean, trusted checkout of the reviewed `lite` commit on a Mac with Python 3.11+, GitHub CLI, Homebrew OpenSSL 3 (`brew install openssl@3`) and Xcode command line tools. Review the release scripts before running them. Keep the Developer ID Application identity and `notarytool` profile in the login Keychain.
+
+1. Set `SHA` to the full reviewed commit at the tip of `lite`. Run `python3 -I -B lite/candidate.py request "$SHA"`. This creates a local transfer key for that revision and sends only its public certificate to the [manual candidate workflow](LITE-002-nightlies.md#manual-candidates).
+2. Review the successful build and set `RUN_ID` to the numeric ID from its Actions URL. Export `LITE_SIGN_IDENTITY` (40-digit certificate fingerprint), `LITE_TEAM_ID` and `LITE_NOTARY_PROFILE` (profile name) locally. Keep passwords and private keys out of environment variables, Actions and the checkout. If the native uploader fails on Apple Silicon, `LITE_NOTARY_ROSETTA=1` selects the Intel tool under Rosetta.
+3. Run `python3 -I -B lite/candidate.py sign "$SHA" "$RUN_ID"`. It verifies the download, assembles the app from the reviewed Git objects, signs the app and DMG, submits the DMG to Apple and waits up to one hour. It never launches Lite.
+4. If interrupted after saving `submission.json`, run `python3 -I -B lite/candidate.py finish "$SHA" "$RUN_ID"` to resume. If the receipt is missing, check Apple's submission history before retrying. Existing staged submissions and packages are protected against overwrite.
+
+After Apple acceptance, ticket matching, stapling, Gatekeeper and privacy checks, find the DMG, ZIP, draft cask, source record and checksums under `~/Library/Application Support/OpenIDEA Lite Release.noindex/candidates/<SHA>/<RUN_ID>/packages/`. Keep the enclosing directory private. The draft cask points to a prospective release URL. These commands do not publish, install or enable updates.
+
+The headless rehearsal uses a disposable arm64 fixture, ad hoc signatures and simulated Apple responses. It checks rejection and mismatched receipts, mounts the DMG and verifies the restored ZIP and checksums. The first real hosted candidate still needs local notarization and clean Mac installation tests.
 
 ## Done when
 

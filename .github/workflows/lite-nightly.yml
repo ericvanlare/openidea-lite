@@ -16,9 +16,13 @@ on:
         type: boolean
         default: false
       verify_only:
-        description: Stop after compilation even if publishing is enabled
+        description: Prevent publishing, including on candidate runs
         type: boolean
         default: true
+      candidate_recipient:
+        description: Optional public encryption certificate from lite/candidate.py request (never a secret)
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -26,7 +30,7 @@ concurrency:
   group: lite-nightly
   cancel-in-progress: false
 env:
-  PUBLISH: ${{ vars.LITE_PUBLISH == 'true' && inputs.verify_only != true }}
+  PUBLISH: ${{ vars.LITE_PUBLISH == 'true' && inputs.verify_only != true && !inputs.candidate_recipient }}
   CARGO_INCREMENTAL: 0
 
 jobs:
@@ -144,6 +148,9 @@ jobs:
       - *node
       - *pnpm
       - *rust
+      - name: Prepare candidate encryption
+        if: &candidate-only ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_recipient != '' }}
+        run: test -x "$(brew --prefix openssl@3)/bin/openssl" || brew install openssl@3
       - *prepare
       - name: Compile without release credentials
         run: |
@@ -152,8 +159,24 @@ jobs:
           test "$(lipo -archs target/aarch64-apple-darwin/release/openidea)" = arm64
       - name: Check release privacy before artifact upload
         run: python3 -B -m lite.privacy target/aarch64-apple-darwin/release/openidea
+      - name: Encrypt manual candidate for the local signer
+        if: *candidate-only
+        env:
+          RECIPIENT: ${{ inputs.candidate_recipient }}
+        run: python3 -I -B lite/candidate.py seal
+      - name: Retain encrypted candidate
+        if: *candidate-only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: lite-candidate-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/candidate/openidea.cms
+            ${{ runner.temp }}/candidate/source.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
       - id: upload
-        if: env.PUBLISH == 'true'
+        if: env.PUBLISH == 'true' && !inputs.candidate_recipient
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: lite-binary-${{ github.run_attempt }}
@@ -163,7 +186,7 @@ jobs:
 
   release:
     needs: [plan, build]
-    if: needs.build.outputs.binary != '' && vars.LITE_PUBLISH == 'true' && inputs.verify_only != true
+    if: needs.build.outputs.binary != '' && vars.LITE_PUBLISH == 'true' && inputs.verify_only != true && !inputs.candidate_recipient
     runs-on: macos-latest
     timeout-minutes: 90
     environment: lite-release

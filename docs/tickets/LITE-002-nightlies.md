@@ -1,6 +1,6 @@
 # LITE-002 · Ship Apple Silicon nightlies
 
-**Status** Verification active on `lite` · [Roadmap](../ROADMAP.md) · [Engineering design](../../lite/RELEASES.md)
+**Status** Verification active · Manual candidate rehearsal pending · [Roadmap](../ROADMAP.md) · [Engineering design](../../lite/RELEASES.md)
 
 Build and verify an Apple Silicon candidate from the pinned Lite revision. A failed build or signing attempt must leave the last working download available.
 
@@ -14,7 +14,7 @@ The [current design](../../lite/RELEASES.md#update-and-trust-boundaries) uses on
 
 - A daily or manual hosted run records the exact Lite commit and tree and skips already shipped inputs. It can proceed while an [upstream conflict](LITE-008-upstream-sync.md) awaits review.
 - The pinned commit passes Lite's quiet-start and search checks and compiles for Apple Silicon without release credentials. This works before provisioning.
-- Only an explicitly enabled, protected release job can sign, notarize and publish. Check the shipped archive, updater signature, version, checksums and source record before promotion.
+- Sign private candidates locally. Only an explicitly enabled, protected release job can publish. Check the shipped archive, updater signature, version, checksums and source record before promotion.
 - A fresh install and an in-app upgrade between two signed builds work on a clean Mac. A failed run leaves the previous release available. Local builds keep updates disabled.
 - Document first setup, conflicts, recovery and verification. Keep the branch, installed apps and upstream release matrix independent of each run.
 
@@ -24,14 +24,23 @@ The [current design](../../lite/RELEASES.md#update-and-trust-boundaries) uses on
 
 Checks reject known home and runner paths, local file URLs in metadata, private file names and recognizable key or token material. Failures report a category without printing the matching bytes. These patterns cannot detect every secret or encoded payload. Inspect any failure privately, fix the build input and rebuild before signing.
 
+## Manual candidates
+
+Use the [local signing instructions](LITE-004-distribution.md#local-signing) to request a manual build. Scheduled and ordinary verification runs retain no executable. A candidate uses the same tests, arm64 compile and privacy scan. Its public encryption certificate forces publishing off even if someone clears `verify_only`. Leave `LITE_PUBLISH` unset.
+
+[Signed-in readers can download Actions artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts). For three days GitHub retains the encrypted executable and public `source.json` with the revision, tree, run ID, attempt, version and binary SHA-256. The Mac holds the separate decryption key. Apple credentials and updater keys stay out of this workflow.
+
+The [signer](../../lite/candidate.py) checks the successful run against the fork, workflow, `lite` branch and reviewed commit. It checks GitHub's archive digest, decrypts the executable and checks its source record, architecture and privacy again. These checks still rely on the hosted builder and dependencies. Review the source, workflow and run before signing. Discard a suspect build.
+
 ## Next steps
 
 - Track Linux verification, Mac allocation attempts and completed builds separately for seven nights. Confirm the [retry workflow](../../.github/workflows/lite-retry.yml) retries only allocation failures and preserves the tested source tree.
-- Verify the hosted privacy check, then follow the [provisioning plan](../../lite/RELEASES.md#provision-once) for protected credentials and a dedicated updater key. Keep publishing off during verification.
+- Verify the first encrypted hosted candidate and its local signing run. Defer [publisher provisioning](../../lite/RELEASES.md#provision-once) and updater enrollment.
 - Rehearse a clean install, a signed upgrade and recovery from a failed release before unattended promotion.
 
 ## Rollout evidence
 
+- [Offline tests](../../lite/test_candidate.py) use disposable keys and simulated GitHub responses. They cover successful decryption, wrong runs, changed digests and ciphertext, extra archive entries and private paths.
 - [Design review](https://github.com/ericvanlare/openidea-lite/commit/4d3fa5bbeed985b3a9beb1f87a0f01a54e7c1ffa) accepted after adding key continuity, mandatory signed versions and per-run routing and packaging checks.
 - [Workflow](../../.github/workflows/lite-nightly.yml) and [operating instructions](../../lite/RELEASES.md#operating-the-channel) cover verification, provisioning, installation and rollback.
 - Local checks passed for [the implementation](https://github.com/ericvanlare/openidea-lite/commit/8a8192f54d915e8f0a53d4bab60a15db8b6c5a82). Actionlint, ShellCheck, Cargo formatting, 11 Python tests, 10 frontend tests, 13 desktop window tests and 5 Lite Rust tests passed. The two Rust groups share the routing test. The real planner stopped on six upstream conflicts and selected a build on a temporary integration tree.

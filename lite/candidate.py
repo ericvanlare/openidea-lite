@@ -1,0 +1,273 @@
+"""Manual Lite candidates. Run python3 -I -B lite/candidate.py from a reviewed checkout."""
+
+import argparse
+import base64
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import shutil
+import ssl
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+if __name__ == "__main__":
+    sys.path.insert(0, str(ROOT))
+
+from lite import nightly, privacy
+from lite.nightly import REPO, check, run
+from lite.package_macos import APP, inspect_app, make_image, make_zip, mounted, preview_cask, sha256, verify_layout
+
+WORKFLOW = ".github/workflows/lite-nightly.yml"
+STORE = Path.home() / "Library/Application Support/OpenIDEA Lite Release.noindex/candidates"
+LIMIT = 768 * 1024 * 1024
+DMG = "OpenIDEA-Lite.dmg"
+ZIP = "OpenIDEA-Lite.zip"
+
+
+def openssl(*args):
+    tool = Path(run("brew", "--prefix", "openssl@3")) / "bin/openssl" if sys.platform == "darwin" else "openssl"
+    return subprocess.check_output([tool, *args], stderr=subprocess.PIPE if args[0] == "req" else None)
+
+
+def api(path):
+    return json.loads(run("gh", "api", "--hostname", "github.com", f"repos/{REPO}/{path}"))
+
+
+def request(home, sha):
+    check(api("commits/lite")["sha"] == sha, "Review the current lite commit before dispatch")
+    key, cert = home / "transfer.key", home / "recipient.pem"
+    if not key.exists():
+        openssl("req", "-x509", "-newkey", "rsa:3072", "-noenc", "-keyout", key, "-out", cert,
+                "-subj", "/CN=Lite candidate", "-days", "7")
+    public = openssl("x509", "-in", cert, "-outform", "DER")
+    subprocess.run(["gh", "workflow", "run", Path(WORKFLOW).name, "-R", "github.com/" + REPO, "--ref", "lite",
+                    "-f", "verify_only=true", "-f", "force=true",
+                    "-f", "candidate_recipient=" + base64.b64encode(public).decode()], check=True)
+
+
+def record(sha, tree, number, attempt, run_id, binary):
+    return dict(lite=sha, tree=tree, version=f"1.0.{number}", attempt=attempt, run_id=run_id,
+                binary_sha256=sha256(binary))
+
+
+def seal(binary, output):
+    env = os.environ
+    check(env["PUBLISH"] == "false" and env["GITHUB_EVENT_NAME"] == "workflow_dispatch"
+          and env["GITHUB_REPOSITORY"] == REPO and env["GITHUB_REF"] == "refs/heads/lite", "Wrong candidate mode")
+    output.mkdir()
+    cert = output / "recipient.pem"
+    cert.write_text(ssl.DER_cert_to_PEM_cert(base64.b64decode(env["RECIPIENT"], validate=True)))
+    openssl("cms", "-encrypt", "-binary", "-aes-256-gcm", "-in", binary, "-outform", "DER",
+            "-out", output / "openidea.cms", "-recip", cert, "-keyopt", "rsa_padding_mode:oaep",
+            "-keyopt", "rsa_oaep_md:sha256")
+    source = record(env["GITHUB_SHA"], env["OPENIDEA_BUILD"], int(env["GITHUB_RUN_NUMBER"]),
+                    int(env["GITHUB_RUN_ATTEMPT"]), int(env["GITHUB_RUN_ID"]), binary)
+    (output / "source.json").write_text(json.dumps(source) + "\n")
+
+
+def download(home, work, sha, run_id):
+    endpoint = f"actions/runs/{run_id}"
+    job = api(endpoint)
+    check(job["id"] == run_id and job["status"] == "completed"
+          and job["repository"]["full_name"] == job["head_repository"]["full_name"] == REPO
+          and job["path"] == WORKFLOW and job["event"] == "workflow_dispatch" and job["conclusion"] == "success"
+          and job["head_branch"] == "lite" and job["head_sha"] == sha, "Unexpected candidate run")
+    attempt = job["run_attempt"]
+    matches = [a for a in api(endpoint + "/artifacts?per_page=100")["artifacts"]
+               if a["name"] == f"lite-candidate-{attempt}"]
+    check(len(matches) == 1 and not matches[0]["expired"] and matches[0]["size_in_bytes"] <= LIMIT,
+          "Expected one unexpired candidate from the current attempt")
+    artifact = matches[0]
+    archive = work / "candidate.zip"
+    with archive.open("xb") as f:
+        subprocess.run(["gh", "api", "--hostname", "github.com",
+                        f"repos/{REPO}/actions/artifacts/{int(artifact['id'])}/zip"], stdout=f, check=True)
+    check(artifact["digest"] == "sha256:" + sha256(archive), "GitHub artifact digest mismatch")
+    # Never extract a supplied path, app, script, plist or signing policy.
+    with zipfile.ZipFile(archive) as z:
+        check(sorted(z.namelist()) == ["openidea.cms", "source.json"]
+              and z.getinfo("source.json").file_size < 2048 and z.getinfo("openidea.cms").file_size <= LIMIT,
+              "Unexpected candidate contents")
+        source = json.loads(z.read("source.json"))
+        with z.open("openidea.cms") as src, (work / "sealed").open("xb") as dst:
+            shutil.copyfileobj(src, dst)
+    binary = work / "openidea"
+    openssl("cms", "-decrypt", "-binary", "-inform", "DER", "-in", work / "sealed",
+            "-recip", home / "recipient.pem", "-inkey", home / "transfer.key", "-out", binary)
+    expected = record(sha, run("git", "rev-parse", sha + "^{tree}"), job["run_number"], attempt, run_id, binary)
+    check(source == expected, "Candidate revision, tree, version or binary digest mismatch")
+    # Little-endian 64-bit Mach-O, ARM64 CPU, MH_EXECUTE.
+    with binary.open("rb") as f:
+        header = f.read(16)
+    check(header[:8] == bytes.fromhex("cffaedfe0c000001") and header[12:] == bytes.fromhex("02000000"),
+          "Expected thin Apple Silicon executable")
+    privacy.scan(binary)
+    return expected
+
+
+def asset(sha, name):
+    return subprocess.check_output(["git", "cat-file", "blob", f"{sha}:src-tauri/{name}"])
+
+
+def assemble(binary, app, version, sha):
+    # Only the executable comes from Actions. No dependency install, bundle hooks or app launch.
+    contents = app / "Contents"
+    resources = contents / "Resources"
+    (resources / "bin").mkdir(parents=True)
+    (contents / "MacOS").mkdir()
+    binary.rename(contents / "MacOS/openidea")
+    (contents / "MacOS/openidea").chmod(0o755)
+    (resources / "icon.icns").write_bytes(asset(sha, "icons/icon.icns"))
+    (resources / "bin/openidea").write_bytes(asset(sha, "cli/openidea"))
+    (resources / "bin/openidea").chmod(0o755)
+    config = json.loads(asset(sha, "tauri.conf.json"))
+    types = json.loads(asset(sha, "tauri.macos.conf.json"))["bundle"]["fileAssociations"]
+    docs = [dict(CFBundleTypeName=t["name"], CFBundleTypeRole=t["role"], LSHandlerRank=t["rank"],
+                 **({"LSItemContentTypes": t["contentTypes"]} if "contentTypes" in t else
+                    {"CFBundleTypeExtensions": t["ext"]})) for t in types]
+    info = plistlib.loads(asset(sha, "Info.plist"))
+    info.update(CFBundleName=APP[:-4], CFBundleDisplayName=APP[:-4], CFBundleIdentifier="local.openidea.lite",
+                CFBundleExecutable="openidea", CFBundleIconFile="icon.icns", CFBundlePackageType="APPL",
+                CFBundleShortVersionString=version, CFBundleVersion=version, CFBundleDocumentTypes=docs,
+                CFBundleDevelopmentRegion="English", CFBundleInfoDictionaryVersion="6.0",
+                NSHighResolutionCapable=True, LSRequiresCarbon=True, CSResourcesFileMapped=True,
+                LSApplicationCategoryType="public.app-category.developer-tools",
+                NSHumanReadableCopyright=config["bundle"]["copyright"],
+                LSMinimumSystemVersion=config["bundle"]["macOS"]["minimumSystemVersion"])
+    (contents / "Info.plist").write_bytes(plistlib.dumps(info))
+
+
+def signed(path):
+    run("/usr/bin/codesign", "--verify", "--deep", "--strict", path)
+    details = subprocess.check_output(["/usr/bin/codesign", "-dv", "--verbose=4", path],
+                                      stderr=subprocess.STDOUT, text=True).splitlines()
+    check("TeamIdentifier=" + os.environ["LITE_TEAM_ID"] in details
+          and any(line.startswith("Authority=Developer ID Application:") for line in details)
+          and any(line.startswith("Timestamp=") for line in details), "Wrong signing identity or missing timestamp")
+    return next(line.split("=")[1] for line in details if line.startswith("CDHash="))
+
+
+def notary(*args):
+    tool = run("/usr/bin/xcrun", "--find", "notarytool")
+    prefix = ["/usr/bin/arch", "-x86_64"] if os.environ.get("LITE_NOTARY_ROSETTA") == "1" else []
+    return json.loads(run(*prefix, tool, *args, "--keychain-profile", os.environ["LITE_NOTARY_PROFILE"],
+                          "--keychain", Path.home() / "Library/Keychains/login.keychain-db", "-f", "json"))
+
+
+def submit(home, stage, sha, run_id):
+    identity = os.environ["LITE_SIGN_IDENTITY"]
+    check(re.fullmatch("[0-9A-Fa-f]{40}", identity), "Expected Developer ID certificate fingerprint")
+    check(not stage.exists(), "Submission already staged. Inspect it before retrying or use finish")
+    sign = ["/usr/bin/codesign", "--force", "--sign", identity, "--timestamp"]
+    with tempfile.TemporaryDirectory(dir=home, suffix=".noindex") as tmp:
+        work = Path(tmp)
+        source = download(home, work, sha, run_id)
+        ready = work / "ready"
+        ready.mkdir()
+        app, dmg = ready / APP, ready / DMG
+        # Normal bundle permissions inside private staging directories.
+        os.umask(0o022)
+        assemble(work / "openidea", app, source["version"], sha)
+        entitlements = work / "Entitlements.plist"
+        entitlements.write_bytes(asset(sha, "Entitlements.plist"))
+        run(*sign, "--options", "runtime", "--entitlements", entitlements, app)
+        signed(app)
+        expected = inspect_app(app)
+        make_image(app, work / "image", dmg)
+        run(*sign, "--identifier", "local.openidea.lite.dmg", dmg)
+        signed(dmg)
+        with mounted(dmg) as volume:
+            verify_layout(volume, expected, disk=True)
+        os.umask(0o077)
+        (ready / "source.json").write_text(json.dumps(source) + "\n")
+        ready.rename(stage)
+    result = notary("submit", stage / DMG, "--no-wait", "--no-progress")
+    (stage / "submission.json").write_text(json.dumps(result))
+    print("Submitted to Apple. Use finish with the same commit and run to resume.", flush=True)
+
+
+def finish(stage, sha, run_id):
+    app, original = stage / APP, stage / DMG
+    source = json.loads((stage / "source.json").read_text())
+    check(source["lite"] == sha and source["run_id"] == run_id, "Wrong saved candidate")
+    submission = json.loads((stage / "submission.json").read_text())["id"]
+    status = notary("wait", submission, "--timeout", "1h", "--no-progress")
+    check(status["status"] == "Accepted", "Apple has not accepted this submission")
+    log = notary("log", submission)
+    check(log["jobId"].lower() == submission.lower() and log["status"] == "Accepted"
+          and log["sha256"].lower() == sha256(original)
+          and {signed(app), signed(original)} <= {t["cdhash"].lower() for t in log["ticketContents"]},
+          "Apple ticket mismatch")
+    expected = inspect_app(app)
+    check(expected[0] == source["version"], "Candidate version mismatch")
+    with tempfile.TemporaryDirectory(dir=stage, suffix=".noindex") as tmp:
+        work = Path(tmp)
+        result = work / "packages"
+        result.mkdir()
+        dmg, archive = result / DMG, result / ZIP
+        run("/usr/bin/ditto", original, dmg)
+        run("/usr/bin/ditto", app, work / APP)
+        for item in (dmg, work / APP):
+            run("/usr/bin/xcrun", "stapler", "staple", item)
+            run("/usr/bin/xcrun", "stapler", "validate", item)
+            signed(item)
+        run("/usr/bin/hdiutil", "verify", "-quiet", dmg)
+        run("/usr/sbin/spctl", "--assess", "--type", "open", "--context", "context:primary-signature", dmg)
+        with mounted(dmg) as volume:
+            verify_layout(volume, expected, disk=True)
+            run("/usr/sbin/spctl", "--assess", "--type", "execute", volume / APP)
+        make_zip(work / APP, archive, work / "zip", inspect_app(work / APP))
+        run("/usr/bin/xcrun", "stapler", "validate", work / "zip" / APP)
+        run("/usr/sbin/spctl", "--assess", "--type", "execute", work / "zip" / APP)
+        url = f"{nightly.RELEASES}/download/lite-{expected[0]}/{DMG}"
+        cask = result / "openidea-lite.rb"
+        cask.write_text(preview_cask(expected[0], url, sha256(dmg)))
+        record_file = result / "source.json"
+        record_file.write_text(json.dumps(source) + "\n")
+        sums = result / "SHA256SUMS"
+        sums.write_text("".join(f"{sha256(p)}  {p.name}\n" for p in (dmg, archive, cask, record_file)))
+        for file in (cask, record_file, sums):
+            privacy.scan(file)
+        result.rename(stage / "packages")
+    print("Verified private packages in", stage / "packages")
+
+
+def main():
+    os.umask(0o077)
+    os.chdir(ROOT)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=["seal", "request", "sign", "finish"])
+    parser.add_argument("sha", nargs="?")
+    parser.add_argument("run_id", nargs="?", type=int)
+    args = parser.parse_args()
+    if args.mode == "seal":
+        return seal(Path("target/aarch64-apple-darwin/release/openidea"), Path(os.environ["RUNNER_TEMP"]) / "candidate")
+    check(sys.platform == "darwin" and not os.environ.get("CI") and not os.environ.get("GITHUB_ACTIONS"), "Local Mac only")
+    os.environ["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
+    os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"
+    check(args.sha == run("git", "rev-parse", "HEAD") and not run("git", "status", "--porcelain"),
+          "Use a clean checkout of the full reviewed SHA")
+    home = STORE / args.sha
+    home.mkdir(parents=True, mode=0o700, exist_ok=True)
+    for path in (home, home / "transfer.key", home / "recipient.pem"):
+        check(not path.is_symlink() and (not path.exists() or
+              (path.stat().st_uid == os.getuid() and not path.stat().st_mode & 0o077)), "Unsafe candidate storage")
+    if args.mode == "request":
+        return request(home, args.sha)
+    check(args.run_id and args.run_id > 0, "Expected a GitHub run ID")
+    check(re.fullmatch("[A-Z0-9]{10}", os.environ["LITE_TEAM_ID"]) and os.environ["LITE_NOTARY_PROFILE"],
+          "Configure the local signing team and Keychain profile")
+    stage = home / str(args.run_id)
+    check(not (stage / "packages").exists(), "Already packaged")
+    if args.mode == "sign":
+        submit(home, stage, args.sha, args.run_id)
+    finish(stage, args.sha, args.run_id)
+
+
+if __name__ == "__main__":
+    main()
