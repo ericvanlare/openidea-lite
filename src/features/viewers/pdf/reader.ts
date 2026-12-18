@@ -68,9 +68,9 @@ export async function openReader(container: HTMLDivElement, bytes: Uint8Array, s
   signal.addEventListener(
     "abort",
     () => {
-      // After the first paint PDF.js requests the other page sizes in a batch.
-      // Let outstanding replies settle before detaching their views. Never wait
-      // indefinitely for a broken file or worker.
+      // A restored page can be requested even before the first paint.
+      // Let outstanding measurements settle before detaching their views.
+      // Bound the wait for slow or broken documents.
       if (sizingPages) {
         void Promise.race([sizingPages, new Promise((resolve) => setTimeout(resolve, 250))]).then(destroy, destroy);
       } else destroy();
@@ -207,9 +207,7 @@ export async function openReader(container: HTMLDivElement, bytes: Uint8Array, s
   };
   viewer.setDocument(doc);
   const pages: Promise<void> = viewer.pagesPromise;
-  void viewer.onePageRendered.then(() => {
-    sizingPages = pages;
-  });
+  sizingPages = pages;
   void pages.then(() => {
     sizingPages = undefined;
   }, events.failed);

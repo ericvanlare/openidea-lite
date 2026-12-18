@@ -297,16 +297,31 @@ test("closing a tab while reading cancels the remaining ranges", async ({ workbe
   expect(await reads()).toBe(4);
 });
 
-test("closing between document load and first paint releases the PDF worker", async ({ workbench: page }) => {
+test("closing a restored PDF before its first paint releases the worker cleanly", async ({ workbench: page }) => {
+  await openPdf(page);
+  const area = page.getByRole("region", { name: "Field notes.pdf" });
+  await expect(area.locator(".textLayer").first()).toContainText("Coastal survey");
+  await area.evaluate((el) => el.scrollTo(0, el.querySelectorAll<HTMLElement>(".page")[2]!.offsetTop + 100));
+  await expect(page.getByRole("toolbar", { name: "PDF viewer" })).toContainText("Page 3 of 3");
+  const host = await area.evaluateHandle((el) => {
+    const copy = el.cloneNode(false) as HTMLDivElement;
+    copy.append(el.lastElementChild!.cloneNode(false));
+    return copy;
+  });
+  await closePdf(page);
+  await expect(area).toHaveCount(0);
+  const errors: string[] = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error" && /Transport destroyed|pdfPage is not loaded/.test(msg.text())) errors.push(msg.text());
+  });
   const stopped = page
     .waitForEvent("worker", (w) => w.url().includes("/pdf/worker.ts"))
     .then((w) => w.waitForEvent("close"));
-  await page.evaluate(async (data) => {
+  await host.evaluate(async (container, data) => {
     // Abort on the exact handoff to the viewer, before any frame can paint.
     const module = "/src/features/viewers/pdf/reader.ts";
     const { openReader } = await import(module);
-    const container = document.createElement("div");
-    container.append(document.createElement("div"));
+    document.body.append(container);
     const controller = new AbortController();
     await openReader(container, new TextEncoder().encode(data), controller.signal, {
       view() {},
@@ -316,6 +331,8 @@ test("closing between document load and first paint releases the PDF worker", as
       },
     });
     controller.abort();
+    container.remove();
   }, sample());
   await stopped;
+  expect(errors).toEqual([]);
 });
