@@ -41,13 +41,34 @@ PATH_MARKERS = (
     (b"/Users/runner/work/_temp/", "runner temp"),
     (b"/Users/runner/.rustup/", "Rust toolchain"),
 )
-FILE_URL = re.compile(rb"file:///[^/\s]+/")
+FILE_URL = re.compile(r"file:///[^/\x00-\x20\x7f-\x9f\udc80-\udcff]+/", re.ASCII | re.I)
 KEY_LABELS = [b"untrusted comment: " + tool + b" encrypted secret key" for tool in (b"minisign", b"rsign")]
 SECRET = re.compile(rb"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----\s+[A-Za-z0-9+/=\r\n]{64}|"
                     rb"gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82}|" +
                     b"|".join(KEY_LABELS + [base64.b64encode(k[:len(k) // 3 * 3]) for k in KEY_LABELS]))
 PRIVATE = re.compile(r"(^|/)(?:\.git|\.ssh|\.npmrc|\.env(?:\.[^/]*)?|\.DS_Store|__MACOSX|"
                      r"[^/]+\.(?:dSYM|p8|p12|key|map))(/|$)|(^|/)\._", re.I)
+
+
+def file_url_label(data, text, metadata):
+    # Removing NULs can join a URI prefix to an unrelated constant. Decode actual
+    # strings instead. Wide strings can start at any byte alignment in a binary.
+    if b"file:/" not in text.lower():
+        return None
+    lower = data.lower()
+    if metadata:
+        return "file URL" if b"file:/" in lower and b"\0" not in data else "file URL (normalized)"
+    raw = data.decode("utf-8", errors="surrogateescape")
+    if FILE_URL.search(raw):
+        return "file URL"
+    if FILE_URL.search(raw.replace("\\/", "/")):
+        return "file URL (normalized)"
+    for encoding in ("utf-16le", "utf-16be", "utf-32le", "utf-32be"):
+        if "file:".encode(encoding) in lower:
+            for offset in range(len("f".encode(encoding))):
+                decoded = data[offset:].decode(encoding, errors="replace")
+                if FILE_URL.search(decoded.replace("\\/", "/")):
+                    return "file URL (normalized)"
 
 
 def path_labels(data, text, metadata):
@@ -59,10 +80,8 @@ def path_labels(data, text, metadata):
         yield "temporary directory"
     if b"/home/" in data and re.search(rb"(?<![\w/])/home/[\w.-]+/", data):
         yield "Linux home"
-    if FILE_URL.search(text):
-        yield "file URL" if FILE_URL.search(data) else "file URL (normalized)"
-    elif metadata and b"file:/" in text.lower():
-        yield "file URL" if b"file:/" in data.lower() else "file URL (normalized)"
+    if label := file_url_label(data, text, metadata):
+        yield label
 
 
 def check(data, metadata=False):

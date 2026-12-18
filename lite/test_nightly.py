@@ -119,6 +119,21 @@ class Nightly(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "macOS home"):
             privacy.member("binary", io.BytesIO(b"x" * (4 * 1024 * 1024 - 2) + b"/Users/fixture"))
 
+    def test_binary_file_url_boundaries(self):
+        for boundary in (b"\0", b"\x01", b"\x7f", b"\xff"):
+            privacy.check(b"file:///" + boundary + b"text/plain")
+            privacy.check(b"file:///fixture" + boundary + b"/next")
+        for encoding in ("utf-8", "utf-16le", "utf-16be", "utf-32le", "utf-32be"):
+            privacy.check("file:///\0text/plain".encode(encoding))
+            for url in ("file:///fixture/readme", "FILE:///文档/readme", r"file:\/\/\/fixture\/readme"):
+                for offset in range(4):
+                    with self.assertRaisesRegex(SystemExit, "file URL"):
+                        privacy.check(b"x" * offset + url.encode(encoding))
+        with self.assertRaisesRegex(SystemExit, "macOS home"):
+            privacy.check(b"file:///\0text/plain\0/Users/fixture/project")
+        with self.assertRaisesRegex(SystemExit, "file URL"):
+            privacy.member("binary", io.BytesIO(b"x" * (4 * 1024 * 1024 - 4) + b"file:///fixture/leaf"))
+
     def test_path_diagnostics_use_only_fixed_labels(self):
         for data, labels in [
             (b"/Users/runner/work/fixture/repo", "macOS home, runner workspace"),
