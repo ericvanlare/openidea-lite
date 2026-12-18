@@ -14,13 +14,13 @@ Packaging and update tests can start while nightlies run. Use the same signed, n
 
 ## Performance and maintenance
 
-| Ticket                                                                          | Status    | Next step                                                                                                                     |
-| ------------------------------------------------------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| [LITE-011 · Window close crash](tickets/LITE-011-window-close-crash.md)         | Open      | Reproduce the macOS WebKit crash when closing one of two project windows.                                                     |
-| [LITE-007 · Reproducible benchmarks](tickets/LITE-007-benchmarks.md)            | Verifying | [Idle memory results](tickets/LITE-007-benchmarks.md#ten-minute-idle-memory). Check the first two compatible nightly reports. |
-| [LITE-008 · Upstream synchronization](tickets/LITE-008-upstream-sync.md)        | Verifying | [Reviewed upstream PRs](tickets/LITE-008-upstream-sync.md). Verify the first unattended merge.                                |
-| [LITE-009 · Test isolation](tickets/LITE-009-test-isolation.md)                 | Planned   | Keep desktop prompts and relaunch tests in a dedicated macOS session.                                                         |
-| [LITE-010 · Upstream contributions](tickets/LITE-010-upstream-contributions.md) | Planned   | Evaluate duplicate Git reads and refreshes for an upstream fix.                                                               |
+| Ticket                                                                          | Status            | Next step                                                                                                                     |
+| ------------------------------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| [LITE-011 · Window close crash](tickets/LITE-011-window-close-crash.md)         | Waiting for repro | If it recurs, [compare the crash and close logs](tickets/LITE-011-window-close-crash.md#if-it-happens-again).                 |
+| [LITE-007 · Reproducible benchmarks](tickets/LITE-007-benchmarks.md)            | Verifying         | [Idle memory results](tickets/LITE-007-benchmarks.md#ten-minute-idle-memory). Check the first two compatible nightly reports. |
+| [LITE-008 · Upstream synchronization](tickets/LITE-008-upstream-sync.md)        | Verifying         | [Reviewed upstream PRs](tickets/LITE-008-upstream-sync.md). Verify the first unattended merge.                                |
+| [LITE-009 · Test isolation](tickets/LITE-009-test-isolation.md)                 | Planned           | Keep desktop prompts and relaunch tests in a dedicated macOS session.                                                         |
+| [LITE-010 · Upstream contributions](tickets/LITE-010-upstream-contributions.md) | Planned           | Evaluate duplicate Git reads and refreshes for an upstream fix.                                                               |
 
 ## Parked
 

@@ -1,8 +1,12 @@
 # LITE-011 · Closing one of two project windows crashes Lite on macOS
 
-**Status** Open · [Roadmap](../ROADMAP.md) · [Test isolation](LITE-009-test-isolation.md)
+**Status** Waiting for repro · [Roadmap](../ROADMAP.md) · [Test isolation](LITE-009-test-isolation.md)
 
-Closing the second project window took down the whole app, putting unsaved work in the first window at risk. The logs confirm one occurrence. We don't yet know how often it happens.
+Closing the second project window took down the whole app, putting unsaved work in the first window at risk. The logs confirm one occurrence. The reporter could not reproduce it on retry. Leave the close behavior unchanged until we have another incident or a repeatable trigger.
+
+## If it happens again
+
+Note the approximate time and time zone, how the window was closed, and what was happening just beforehand. Compare the macOS crash report, Lite log and macOS unified log for the same process against the [original timeline](#evidence). Check the Lite and WebKit versions, the faulting frame and address, and the order of page removal and the crash. Keep raw logs and personal paths private.
 
 ## Steps from the report
 
@@ -28,7 +32,24 @@ The Lite log, macOS unified log and crash report give this timeline for the same
 | 47–48 ms | WebKit logged `WebPageProxy::close` and `WebProcessProxy::removeWebPage` for that page.                                                       |
 |    83 ms | The crash report captured thread 0 in `WebKit::RemoteLayerTreeDrawingAreaProxy::commitLayerTree` (+1388), called through `didReceiveMessage`. |
 
-Lite logged no close request for `main` and no exit request before the crash. [Upstream #5513](https://github.com/l0ng-ai/openidea/issues/5513) has the same top frame and fault address.
+Lite logged no close request for `main` and no exit request before the crash.
+
+## Upstream findings
+
+[OpenIDEA #5513](https://github.com/l0ng-ai/openidea/issues/5513) has the same top frame and fault address. Upstream closed it as a duplicate of [#1455](https://github.com/l0ng-ai/openidea/issues/1455), which remains open and reports a different scrolling crash. The affected Lite build already includes [#8036](https://github.com/l0ng-ai/openidea/pull/8036), which rolls back failed macOS tab joins. We found no verified OpenIDEA fix to backport.
+
+[WebKit added a null check](https://github.com/WebKit/WebKit/commit/c54cf7676b526d0761eef4d41ce49cc1b86b1e99) for the scrolling coordinator during a layer-tree update. The [source matching the reported WebKit build](https://github.com/WebKit/WebKit/blob/WebKit-7624.5.1.11.3/Source/WebKit/UIProcess/RemoteLayerTree/RemoteLayerTreeDrawingAreaProxy.mm#L455) lacks that check. This is a possible explanation. The crash report alone cannot confirm it.
+
+## Headless close tests
+
+On the affected Mac, a standalone test used two offscreen Wry 0.58.2 views with system WebKit. It compared the usual hide-and-close sequence with waiting for the next WebKit presentation update after hiding. Each sequence covered 240 closes during scrolling and overlapping requests, 120 with a busy main thread and 40 with animation paused.
+
+| Sequence                         | Crashes | Surviving view accepted an edit | Mean time from hide to close |
+| -------------------------------- | ------: | ------------------------------: | ---------------------------: |
+| Baseline                         |   0/400 |                         400/400 |                     22.54 ms |
+| Wait for one presentation update |   0/400 |                         400/400 |                     45.61 ms |
+
+The wait added about 23 ms in this test. Neither sequence reproduced the crash, so we could not verify a benefit. The test simulated visibility and omitted the full Lite workbench, Tauri event loop and native focus transitions. No workaround shipped.
 
 ## Investigation and acceptance
 
