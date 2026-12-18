@@ -27,6 +27,11 @@ def change(**files):
 
 
 ICON = "src-tauri/icons/icon.png"
+OPS = "crates/ide-host/src/ops/build.rs"
+SNAP = "src-tauri/tests/commands.snap"
+HOST_TEST = "crates/ide-host/tests/lite.rs"
+TS = "src/features/editor.ts"
+TS_TEST = "src/features/lite.test.ts"
 BASE = '{\n  "version": "0.1.0", "product": "stock"}'
 LOCAL = BASE.replace("stock", "lite")
 BUMP = BASE.replace("0.1.0", "0.1.1")
@@ -44,7 +49,8 @@ class Sync(unittest.TestCase):
         git("config", "user.name", "Fixture")
         git("config", "user.email", "test@example.invalid")
         git("config", "commit.gpgSign", "false")
-        change(**{CONFIG: BASE, ICON: "old", "editor": "old"})
+        change(**{CONFIG: BASE, ICON: "old", "editor": "old", OPS: "old", SNAP: "hint always  async",
+                  HOST_TEST: "// suite", TS: "old", TS_TEST: "// suite"})
         git("branch", "main")
         self.lite = change(**{CONFIG: LOCAL, ICON: "blink", "editor": "lite"})
         git("switch", "-q", "main")
@@ -108,6 +114,55 @@ class Sync(unittest.TestCase):
         git("commit", "--amend", "--no-edit", "-q")
         with self.assertRaisesRegex(SystemExit, "Maintainer review"):
             sync.check_auto(git("merge-base", self.lite, self.upstream), self.upstream, self.lite, "HEAD")
+
+    def merged(self, **files):
+        change(**files)
+        self.detach()
+        sync.sync(True)
+        return change()
+
+    def test_corrected_host_module_reuses_review_branch(self):
+        merge = self.merged(**{OPS: "lookup"})
+        with self.assertRaisesRegex(SystemExit, "Maintainer review"):
+            sync.sync(verify=merge, auto=True)
+        fix = change(**{OPS: "guarded lookup", SNAP: "hint trusted async",
+                        HOST_TEST: "// suite\n#[test]\nfn lite_guard() { assert!(restricted()); }"})
+        sync.sync(verify=fix, auto=True)
+        sync.sync(True)
+        self.assertIn("Already prepared", self.output.getvalue())
+        with self.assertRaisesRegex(SystemExit, "parents"):
+            sync.sync(verify=change(**{OPS: "one more"}), auto=True)
+
+    def test_correction_cannot_downgrade_trust_or_skip_test_registration(self):
+        merge = self.merged(**{OPS: "lookup", SNAP: "hint trusted async"})
+        with self.assertRaisesRegex(SystemExit, "Only tighten"):
+            fix = change(**{OPS: "edit", SNAP: "hint always  async", HOST_TEST: "// suite\n#[test]\nfn lite_x() {}"})
+            sync.sync(verify=fix, auto=True)
+        git("reset", "--hard", merge)
+        with self.assertRaisesRegex(SystemExit, "Append"):
+            sync.sync(verify=change(**{OPS: "edit", HOST_TEST: "// suite\nfn lite_x() {}"}), auto=True)
+
+    def test_correction_requires_bounded_source_and_new_hosted_test(self):
+        merge = self.merged(**{TS: "upstream"})
+        fix = {TS: "fixed", TS_TEST: '// suite\nit("covers the fix", () => expect(ok()).toBe(true))'}
+        sync.sync(verify=change(**fix), auto=True)
+        for extra in ({TS_TEST: "// suite"}, {TS_TEST: "replace suite"}, {TS_TEST: "// suite\n// comment"},
+                      {TS: "upstream"}, {TS: "x\n" * 120}, {TS: "binary\0"}, {"src/unrelated.ts": "new"},
+                      {"lite/sync.py": "policy"}, {SNAP: "hint trusted async"}):
+            with self.subTest(extra=extra), self.assertRaises(SystemExit):
+                git("reset", "--hard", merge)
+                sync.sync(verify=change(**(fix | extra)), auto=True)
+
+    def test_correction_cannot_hide_sensitive_input_or_rewrite_merge(self):
+        self.merged(**{TS: "upstream", "crates/other/build.rs": "script"})
+        fix = {TS: "fixed", TS_TEST: '// suite\nit("fix", test)'}
+        with self.assertRaisesRegex(SystemExit, "Maintainer review"):
+            sync.sync(verify=change(**fix), auto=True)
+        git("reset", "--hard", "HEAD^")
+        Path(TS).write_text("extra edit")
+        git("commit", "--amend", "--no-edit", "-qa")
+        with self.assertRaisesRegex(SystemExit, "differs from the clean"):
+            sync.sync(verify=change(**fix), auto=True)
 
     def test_auto_blocks_packaging_drift_and_renames(self):
         git("mv", ICON, "moved")

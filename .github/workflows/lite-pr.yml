@@ -27,7 +27,11 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           test "$GITHUB_HEAD_REF" = "sync/$HEAD_SHA"
-          test "$(git rev-parse "$HEAD_SHA^1")" = "$BASE_SHA"
+          merge="$HEAD_SHA"
+          if ! git rev-parse --verify --quiet "$HEAD_SHA^2" >/dev/null; then
+            merge=$(git rev-parse "$HEAD_SHA^1")
+          fi
+          test "$(git rev-parse "$merge^1")" = "$BASE_SHA"
           test "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse "$HEAD_SHA^{tree}")"
           git archive "$BASE_SHA" lite/sync.py lite/nightly.py | tar -x -C "$RUNNER_TEMP"
           python3 -E -s -B "$RUNNER_TEMP/lite/sync.py" --check-auto "$HEAD_SHA"
