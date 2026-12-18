@@ -1941,14 +1941,7 @@ impl Default for FileSettings {
             local_history_max_mb: 512,
             file_types: BTreeMap::new(),
             file_type_overrides: BTreeMap::new(),
-            associated_applications: vec![
-                "*.xlsx".into(),
-                "*.xls".into(),
-                "*.docx".into(),
-                "*.doc".into(),
-                "*.pptx".into(),
-                "*.ppt".into(),
-            ],
+            associated_applications: vec!["*.docx".into(), "*.doc".into(), "*.pptx".into(), "*.ppt".into()],
             compose_file_overrides: BTreeMap::new(),
         }
     }

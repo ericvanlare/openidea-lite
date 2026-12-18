@@ -10,3 +10,4 @@ patchedDependencies:
   "@lezer/lr": patches/@lezer__lr.patch
   "@replit/codemirror-vim-core@0.1.0": patches/@replit__codemirror-vim-core@0.1.0.patch
   "@replit/codemirror-vim@6.4.0": patches/@replit__codemirror-vim@6.4.0.patch
+  "xlsx@0.20.3": patches/xlsx@0.20.3.patch

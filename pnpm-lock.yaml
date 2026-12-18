@@ -14,6 +14,7 @@ patchedDependencies:
   '@lezer/lr': 1561ac9e9bbbc302f48ea274ae33602e598a7833edaadd7031559c893c7853b8
   '@replit/codemirror-vim-core@0.1.0': bd430b73ae83fcd7f5c768c66be5331dc1aabc7be90e178f8c56d75353da087f
   '@replit/codemirror-vim@6.4.0': ef993754427e9dbcda7cfa743196602d686ede20ce1a2557f1379942485fda6a
+  xlsx@0.20.3: 4393e3ac4c04944b3a3622bfff6cf015425bc3433d3b77e14290d90a4d9b0344
 
 importers:
 
@@ -211,6 +212,9 @@ importers:
       unbash:
         specifier: 6.0.1
         version: 6.0.1
+      xlsx:
+        specifier: https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
+        version: https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz(patch_hash=4393e3ac4c04944b3a3622bfff6cf015425bc3433d3b77e14290d90a4d9b0344)
       zustand:
         specifier: ^5.0.15
         version: 5.0.15(@types/react@19.3.0)(immer@11.1.21)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
@@ -3218,6 +3222,12 @@ packages:
 
   wicked-good-xpath@1.3.0:
     resolution: {integrity: sha512-Gd9+TUn5nXdwj/hFsPVx5cuHHiF5Bwuc30jZ4+ronF1qHK5O7HD0sgmXWSEgwKquT3ClLoKPVbO6qGwVwLzvAw==}
+
+  xlsx@https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz:
+    resolution: {integrity: sha512-oLDq3jw7AcLqKWH2AhCpVTZl8mf6X2YReP+Neh0SJUzV/BdZYjth94tG5toiMB1PPrYtxOCfaoUCkvtuH+3AJA==, tarball: https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz}
+    version: 0.20.3
+    engines: {node: '>=0.8'}
+    hasBin: true
 
   xml-name-validator@5.0.0:
     resolution: {integrity: sha512-EvGK8EJ3DhaHfbRlETOWAS5pO9MZITeauHKJyb8wyajUfQUenkIg2MvLDTZ4T/TgIcm3HU0TFBgWWboAZ30UHg==}
@@ -6487,6 +6497,8 @@ snapshots:
   why-is-node-running@3.2.1: {}
 
   wicked-good-xpath@1.3.0: {}
+
+  xlsx@https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz(patch_hash=4393e3ac4c04944b3a3622bfff6cf015425bc3433d3b77e14290d90a4d9b0344): {}
 
   xml-name-validator@5.0.0: {}
 

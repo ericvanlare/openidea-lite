@@ -35,3 +35,19 @@ it("still reports other probe failures", async () => {
     off();
   }
 });
+
+it("routes supported workbooks before the binary fallback and leaves text tables alone", async () => {
+  call.mockClear().mockResolvedValue({ size: 12, binary: false, tooLarge: false });
+  const off = activate();
+  try {
+    const books = ["xlsx", "xls", "xlsm", "xlsb", "ods", "NuMbErS"].map((ext) => "/p/view." + ext);
+    const resolved = await Promise.all(books.map((path) => resolveFileEditor(path)));
+    expect(resolved.map((r) => r?.input.path)).toEqual(books);
+    expect(resolved.every((r) => r?.input.kind === "spreadsheet")).toBe(true);
+    expect(call).not.toHaveBeenCalled();
+    expect(await resolveFileEditor("/p/a.tsv")).toBeNull();
+    expect(await resolveFileEditor("/p/a.csv")).toBeNull();
+  } finally {
+    off();
+  }
+});

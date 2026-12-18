@@ -1867,16 +1867,22 @@ export function registerEditorActions(): () => void {
       title: "Find Next Occurrence",
       category: "Find",
       icon: "arrow-down",
-      when: SOURCE_SEARCH_WHEN,
-      run: () => findAgain(useTabs.getState().activePane, true),
+      when: `(${SOURCE_SEARCH_WHEN}) || (editorFindNextAction && (editorFocus || !toolWindowFocus) && !embeddedEditorFocus)`,
+      run: ({ ctx }) => {
+        if (typeof ctx.editorFindNextAction === "string") void executeAction(ctx.editorFindNextAction);
+        else findAgain(useTabs.getState().activePane, true);
+      },
     },
     {
       id: "find.previous",
       title: "Find Previous Occurrence",
       category: "Find",
       icon: "arrow-up",
-      when: SOURCE_SEARCH_WHEN,
-      run: () => findAgain(useTabs.getState().activePane, false),
+      when: `(${SOURCE_SEARCH_WHEN}) || (editorFindPreviousAction && (editorFocus || !toolWindowFocus) && !embeddedEditorFocus)`,
+      run: ({ ctx }) => {
+        if (typeof ctx.editorFindPreviousAction === "string") void executeAction(ctx.editorFindPreviousAction);
+        else findAgain(useTabs.getState().activePane, false);
+      },
     },
     {
       id: "find.wordAtCaret",

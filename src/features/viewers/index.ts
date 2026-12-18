@@ -218,6 +218,20 @@ export function activate(): () => void {
       open: openWithSystemApp,
     }),
     registerEditorKind({
+      kind: "spreadsheet",
+      component: lazyComponent(() => import("./spreadsheet/SpreadsheetViewer").then((m) => m.SpreadsheetViewer)),
+      title: titleOf,
+      icon: iconOf,
+      restorable: true,
+    }),
+    // A default custom editor (40) takes precedence. Binary fallback is 50.
+    registerFileEditorProvider({
+      id: "viewers.spreadsheet",
+      order: 44,
+      matches: (path) => /[^/]\.(xlsx|xls|xlsm|xlsb|numbers|ods)$/i.test(path),
+      resolve: (path) => ({ kind: "spreadsheet", key: `spreadsheet:${path}`, path }),
+    }),
+    registerEditorKind({
       kind: IMAGE_KIND,
       component: ImageViewer,
       title: titleOf,

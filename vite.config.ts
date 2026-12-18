@@ -116,7 +116,24 @@ export default defineConfig(() => ({
         : "width=device-width, initial-scale=1.0",
     ),
   },
-  plugins: [react(), mdxGuestBundlePlugin(), pdfNotices()],
+  plugins: [
+    react(),
+    mdxGuestBundlePlugin(),
+    pdfNotices(),
+    {
+      name: "openidea:sheetjs-notice",
+      apply: "build",
+      generateBundle() {
+        this.emitFile({
+          type: "asset",
+          fileName: "sheetjs-license.txt",
+          source:
+            "SheetJS Community Edition 0.20.3, modified by OpenIDEA Lite for reader limits and missing formula results.\n" +
+            readFileSync(path.resolve(import.meta.dirname, "node_modules/xlsx/LICENSE"), "utf8"),
+        });
+      },
+    },
+  ],
   resolve: {
     alias: [
       { find: "@", replacement: fileURLToPath(new URL("./src", import.meta.url)) },
@@ -158,9 +175,9 @@ export default defineConfig(() => ({
   // separate projects with their own dependencies, never part of this bundle.
   optimizeDeps: {
     entries: ["index.html"],
-    // The PDF.js modules ship prebuilt. Discovering the worker on first open
+    // PDF.js and SheetJS ship prebuilt. Discovering the workers on first open
     // would otherwise invalidate Vite's dependency cache and reload the workbench.
-    exclude: ["pdfjs-dist"],
+    exclude: ["pdfjs-dist", "xlsx"],
     include: [
       "@tiptap/react",
       "@tiptap/starter-kit",

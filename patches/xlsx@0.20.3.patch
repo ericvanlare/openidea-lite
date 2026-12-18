@@ -1,0 +1,170 @@
+diff --git a/xlsx.js b/xlsx.js
+--- a/xlsx.js
++++ b/xlsx.js
+@@ -2744 +2744,2 @@
+-	for(i = 0; i < fcnt; ++i) {
++	var liteExpanded = 0;
++	for(i = 0; i < fcnt; ++i) {
+@@ -2764 +2765,3 @@
+-		parse_local_file(blob, csz, usz, o, EF);
++		// Lite: limit declared ZIP expansion before allocating output buffers.
++		if(usz < 0 || (liteExpanded += usz) > 67108864) throw new Error("Workbook limit");
++		parse_local_file(blob, csz, usz, o, EF);
+@@ -2806 +2809,3 @@
+-	var data = blob.slice(blob.l, blob.l + _csz);
++	if(flags & 8) { _usz = usz; _csz = csz; }
++	if(_usz !== usz || _csz !== csz || (meth === 0 && _csz !== _usz)) throw new Error("ZIP length mismatch");
++	var data = blob.slice(blob.l, blob.l + _csz);
+@@ -15831,2 +15836 @@
+-	var hlink = data2.match(hlinkregex);
+-	if(hlink) parse_ws_xml_hlinks(s, hlink, rels);
++	// Lite: ignore hyperlink metadata to avoid expanding ranges into empty cells.
+@@ -15969 +15973,2 @@
+-		while(colm <= colM) columns[colm++] = dup(coll);
++		if(colm < 0 || colM >= 16384) throw new Error("Workbook limit");
++		while(colm <= colM) columns[colm++] = dup(coll);
+@@ -16147 +16152,3 @@
+-			cref = x.match(rregex); idx = ri; i=0; cc=0;
++			// Lite: bound XML records across sheets before creating cell objects.
++			if((opts.liteRecords = (opts.liteRecords || 0) + 1) > 300000) throw new Error("Workbook limit");
++			cref = x.match(rregex); idx = ri; i=0; cc=0;
+@@ -16200 +16207,3 @@
+-			if(tag.t == null && p.v === undefined) {
++			// Lite: a saved empty string is distinct from an absent formula cache.
++			if(tag.t === "str" && p.v === undefined && /<(?:\w+:)?v\s*\/?>/.test(d)) p.v = "";
++			if((tag.t == null || p.f || p.F) && p.v === undefined) {
+@@ -16202 +16211 @@
+-					p.v = 0; p.t = "n";
++					p.t = "z"; // Lite: no saved result. Do not invent a zero.
+@@ -23014 +23023 @@
+-		var rowinfo = [], rowpeat = 1, colpeat = 1;
++		var rowinfo = [], rowpeat = 1, colpeat = 1, liteCells = 0;
+@@ -23179 +23188,4 @@
+-							for(var rpt = 0; rpt < rowpeat; ++rpt) {
++							// Lite: guard repeated nonempty ODS cells before expansion.
++							liteCells += rowpeat * parseInt(ctag['number-columns-repeated']||"1", 10);
++							if(!(liteCells >= 0 && liteCells <= 300000)) throw new Error("Workbook limit");
++							for(var rpt = 0; rpt < rowpeat; ++rpt) {
+@@ -24392 +24404 @@
+-function parse_snappy_chunk(type, buf) {
++function parse_snappy_chunk(type, buf, budget) {
+@@ -24396 +24408,3 @@
+-  var usz = parse_varint49(buf, ptr);
++  var usz = parse_varint49(buf, ptr), produced = 0;
++  // Lite: IWA chunks expand separately inside a Numbers archive.
++  if (budget && !(usz >= 0 && (budget.remaining -= usz) >= 0)) throw new Error("Workbook limit");
+@@ -24418 +24432,2 @@
+-      chunks.push(buf[subarray](l, l + len));
++      if ((produced += len) > usz || l + len > buf.length) throw new Error("Invalid IWA length");
++      chunks.push(buf[subarray](l, l + len));
+@@ -24439 +24454,2 @@
+-      var j = chunks.length - 1, off = offset;
++      if ((produced += length) > usz) throw new Error("Invalid IWA length");
++      var j = chunks.length - 1, off = offset;
+@@ -24477 +24493 @@
+-function decompress_iwa_file(buf) {
++function decompress_iwa_file(buf, budget) {
+@@ -24486 +24502 @@
+-    out.push.apply(out, parse_snappy_chunk(t, buf[subarray](l, l + len)));
++    out.push.apply(out, parse_snappy_chunk(t, buf[subarray](l, l + len), budget));
+@@ -25363 +25379,2 @@
+-  var _a, _b, _c, _d, _e, _f, _g;
++  var budget = { remaining: 67108864 };
++  var _a, _b, _c, _d, _e, _f, _g;
+@@ -25376 +25393 @@
+-      o = decompress_iwa_file(s.content);
++      o = decompress_iwa_file(s.content, budget);
+@@ -25378 +25395 @@
+-      return console.log("?? " + s.content.length + " " + (e.message || e));
++      throw e; // Lite: do not silently drop part of a table.
+@@ -25384 +25401 @@
+-      return console.log("## " + (e.message || e));
++      throw e;
+@@ -26481 +26498 @@
+-	} catch(e) { if(opts.WTF) throw e; }
++	} catch(e) { if(opts.WTF || (e && e.message === "Workbook limit")) throw e; }
+diff --git a/xlsx.mjs b/xlsx.mjs
+--- a/xlsx.mjs
++++ b/xlsx.mjs
+@@ -2811 +2811,2 @@
+-	for(i = 0; i < fcnt; ++i) {
++	var liteExpanded = 0;
++	for(i = 0; i < fcnt; ++i) {
+@@ -2831 +2832,3 @@
+-		parse_local_file(blob, csz, usz, o, EF);
++		// Lite: limit declared ZIP expansion before allocating output buffers.
++		if(usz < 0 || (liteExpanded += usz) > 67108864) throw new Error("Workbook limit");
++		parse_local_file(blob, csz, usz, o, EF);
+@@ -2873 +2876,3 @@
+-	var data = blob.slice(blob.l, blob.l + _csz);
++	if(flags & 8) { _usz = usz; _csz = csz; }
++	if(_usz !== usz || _csz !== csz || (meth === 0 && _csz !== _usz)) throw new Error("ZIP length mismatch");
++	var data = blob.slice(blob.l, blob.l + _csz);
+@@ -15920,2 +15925 @@
+-	var hlink = data2.match(hlinkregex);
+-	if(hlink) parse_ws_xml_hlinks(s, hlink, rels);
++	// Lite: ignore hyperlink metadata to avoid expanding ranges into empty cells.
+@@ -16058 +16062,2 @@
+-		while(colm <= colM) columns[colm++] = dup(coll);
++		if(colm < 0 || colM >= 16384) throw new Error("Workbook limit");
++		while(colm <= colM) columns[colm++] = dup(coll);
+@@ -16236 +16241,3 @@
+-			cref = x.match(rregex); idx = ri; i=0; cc=0;
++			// Lite: bound XML records across sheets before creating cell objects.
++			if((opts.liteRecords = (opts.liteRecords || 0) + 1) > 300000) throw new Error("Workbook limit");
++			cref = x.match(rregex); idx = ri; i=0; cc=0;
+@@ -16289 +16296,3 @@
+-			if(tag.t == null && p.v === undefined) {
++			// Lite: a saved empty string is distinct from an absent formula cache.
++			if(tag.t === "str" && p.v === undefined && /<(?:\w+:)?v\s*\/?>/.test(d)) p.v = "";
++			if((tag.t == null || p.f || p.F) && p.v === undefined) {
+@@ -16291 +16300 @@
+-					p.v = 0; p.t = "n";
++					p.t = "z"; // Lite: no saved result. Do not invent a zero.
+@@ -23119 +23128 @@
+-		var rowinfo/*:Array<RowInfo>*/ = [], rowpeat = 1, colpeat = 1;
++		var rowinfo/*:Array<RowInfo>*/ = [], rowpeat = 1, colpeat = 1, liteCells = 0;
+@@ -23284 +23293,4 @@
+-							for(var rpt = 0; rpt < rowpeat; ++rpt) {
++							// Lite: guard repeated nonempty ODS cells before expansion.
++							liteCells += rowpeat * parseInt(ctag['number-columns-repeated']||"1", 10);
++							if(!(liteCells >= 0 && liteCells <= 300000)) throw new Error("Workbook limit");
++							for(var rpt = 0; rpt < rowpeat; ++rpt) {
+@@ -24497 +24509 @@
+-function parse_snappy_chunk(type, buf) {
++function parse_snappy_chunk(type, buf, budget) {
+@@ -24501 +24513,3 @@
+-  var usz = parse_varint49(buf, ptr);
++  var usz = parse_varint49(buf, ptr), produced = 0;
++  // Lite: IWA chunks expand separately inside a Numbers archive.
++  if (budget && !(usz >= 0 && (budget.remaining -= usz) >= 0)) throw new Error("Workbook limit");
+@@ -24523 +24537,2 @@
+-      chunks.push(buf[subarray](l, l + len));
++      if ((produced += len) > usz || l + len > buf.length) throw new Error("Invalid IWA length");
++      chunks.push(buf[subarray](l, l + len));
+@@ -24544 +24559,2 @@
+-      var j = chunks.length - 1, off = offset;
++      if ((produced += length) > usz) throw new Error("Invalid IWA length");
++      var j = chunks.length - 1, off = offset;
+@@ -24582 +24598 @@
+-function decompress_iwa_file(buf) {
++function decompress_iwa_file(buf, budget) {
+@@ -24591 +24607 @@
+-    out.push.apply(out, parse_snappy_chunk(t, buf[subarray](l, l + len)));
++    out.push.apply(out, parse_snappy_chunk(t, buf[subarray](l, l + len), budget));
+@@ -25468 +25484,2 @@
+-  var _a, _b, _c, _d, _e, _f, _g;
++  var budget = { remaining: 67108864 };
++  var _a, _b, _c, _d, _e, _f, _g;
+@@ -25481 +25498 @@
+-      o = decompress_iwa_file(s.content);
++      o = decompress_iwa_file(s.content, budget);
+@@ -25483 +25500 @@
+-      return console.log("?? " + s.content.length + " " + (e.message || e));
++      throw e; // Lite: do not silently drop part of a table.
+@@ -25489 +25506 @@
+-      return console.log("## " + (e.message || e));
++      throw e;
+@@ -26586 +26603 @@
+-	} catch(e) { if(opts.WTF) throw e; }
++	} catch(e) { if(opts.WTF || (e && e.message === "Workbook limit")) throw e; }
