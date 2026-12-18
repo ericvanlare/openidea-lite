@@ -31,6 +31,7 @@ export default defineConfig({
         "backgroundImage.spec.ts",
         "paneHighlightDrag.spec.ts",
         "customEditorTabSplit.spec.ts",
+        "pdfViewer.spec.ts",
         "markdownPreviewSelection.spec.ts",
         "selectionDomDuringDrag.spec.ts",
         "agentSelectionDrag.spec.ts",

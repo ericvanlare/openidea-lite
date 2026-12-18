@@ -1132,6 +1132,7 @@ export class EditorController implements SlotHost {
     );
     setContext("editorSplit", paneIds(s).length > 1);
     setContext("editorTextFocus", cell ? cell.hasFocus : !!slot?.view?.hasFocus);
+    setContext("editorTabId", s.panes[s.activePane]?.active ?? null);
     setContext("textEditorActive", !!slot || !!cell);
   }
 

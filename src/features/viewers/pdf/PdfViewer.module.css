@@ -1,0 +1,196 @@
+.root,
+.stage {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  min-height: 36px;
+  flex: none;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-secondary);
+  border-bottom: 1px solid var(--border-editor-tabs, var(--border));
+}
+.group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-0-5);
+}
+.controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-inline-end: var(--space-1);
+  font-variant-numeric: tabular-nums;
+}
+.controls button {
+  color: var(--fg-muted);
+}
+.pageForm {
+  display: grid;
+  grid-template-columns: fit-content(60%) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-4) 0;
+  font-size: var(--fs-ui);
+  overflow-wrap: anywhere;
+}
+.failure {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  text-align: center;
+}
+.search {
+  min-width: 8ch;
+  flex: 1;
+  background-color: var(--bg-editor);
+  color: var(--fg);
+  font: inherit;
+  height: var(--h-control);
+  border-radius: var(--radius-toolbar-button);
+  padding-inline: var(--space-2);
+  border: 1px solid var(--border-strong);
+}
+.search:focus {
+  outline: 1px solid var(--focus-ring);
+}
+.stage {
+  position: relative;
+  background: var(--bg-app);
+}
+.scroll,
+.message {
+  position: absolute;
+  inset: 0;
+}
+.scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  outline: none;
+  overflow-anchor: none;
+}
+.scroll:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--focus-ring);
+}
+.warning,
+.message {
+  padding: var(--space-3);
+  font-size: var(--fs-ui);
+  color: var(--fg-secondary);
+}
+.message {
+  display: grid;
+  place-items: center;
+  background: var(--bg-app);
+  text-align: center;
+}
+
+/* Page geometry and transparent text adapted from PDF.js. Copyright 2014 Mozilla Foundation (Apache-2.0).
+   Keep these rules local so the viewer cannot restyle other workbench surfaces. */
+.pagesHost {
+  color-scheme: light;
+  padding-block: var(--space-3);
+  --scale-factor: 1;
+  direction: ltr;
+}
+.pagesHost :global(.page) {
+  --user-unit: 1;
+  --total-scale-factor: calc(var(--scale-factor) * var(--user-unit));
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  position: relative;
+  margin: 0 auto var(--space-3);
+  background: Canvas;
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+.pagesHost :global(.canvasWrapper),
+.pagesHost canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: hidden;
+}
+.pagesHost [data-main-rotation="90"] {
+  transform: rotate(90deg) translateY(-100%);
+}
+.pagesHost [data-main-rotation="180"] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.pagesHost [data-main-rotation="270"] {
+  transform: rotate(270deg) translateX(-100%);
+}
+.pagesHost :global(.textLayer) {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  text-align: initial;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  -webkit-text-size-adjust: none;
+  forced-color-adjust: none;
+  mix-blend-mode: multiply;
+  transform-origin: 0 0;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.pagesHost :global(.textLayer) :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.pagesHost :global(.textLayer) > :not(:global(.markedContent)),
+.pagesHost :global(.markedContent) span:not(:global(.markedContent)) {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.pagesHost :global(.markedContent) {
+  display: contents;
+}
+.pagesHost :global(.endOfContent) {
+  position: absolute;
+  inset: 100% 0 0;
+  user-select: none;
+}
+.pagesHost :global(.textLayer.selecting .endOfContent) {
+  top: 0;
+  z-index: -1;
+}
+.pagesHost :global(.textLayer .highlight) {
+  background: var(--bg-search-match);
+  opacity: 0.45;
+  border-radius: 2px;
+}
+.pagesHost :global(.textLayer .highlight.appended) {
+  position: static;
+}
+.pagesHost :global(.textLayer .highlight.selected) {
+  background: var(--bg-search-match-current);
+  outline: 1px solid var(--focus-ring);
+  opacity: 0.7;
+  scroll-margin-top: min(20vh, 140px);
+}
+.pagesHost :global(.textLayer) ::selection {
+  background: var(--bg-editor-selection);
+  background: color-mix(in srgb, var(--focus-ring) 35%, transparent);
+  color: transparent;
+}

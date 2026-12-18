@@ -68,11 +68,9 @@ export function isMediaPath(path: string): boolean {
 
 function decodeBase64Into(b64: string, target: Uint8Array, offset: number): number {
   const bin = atob(b64);
-  const end = Math.min(bin.length, target.length - offset);
-  for (let i = 0; i < end; i++) {
-    target[offset + i] = bin.charCodeAt(i);
-  }
-  return end;
+  if (bin.length > target.length - offset) throw new Error("File changed while reading");
+  for (let i = 0; i < bin.length; i++) target[offset + i] = bin.charCodeAt(i);
+  return bin.length;
 }
 
 function decodeDataUrlMedia(raw: string, fallbackMime: string): LoadedMedia | null {
@@ -115,9 +113,13 @@ export async function loadMediaUncached(absPath: string): Promise<LoadedMedia> {
   if (probe.size > MAX_MEDIA_SIZE) {
     throw new Error(`Media file is too large to preview (${Math.round(probe.size / (1024 * 1024))} MiB)`);
   }
-  const total = probe.size;
+  return { bytes: await readPreviewBytes(absPath, probe.size), mime };
+}
+
+/** Range reads keep the base64 expansion confined to a few IPC messages at a time. */
+export async function readPreviewBytes(absPath: string, total: number, signal?: AbortSignal) {
   const bytes = new Uint8Array(total);
-  if (total === 0) return { bytes, mime };
+  if (total === 0) return bytes;
 
   const offsets: number[] = [];
   for (let off = 0; off < total; off += RANGE_CHUNK_SIZE) {
@@ -127,16 +129,19 @@ export async function loadMediaUncached(absPath: string): Promise<LoadedMedia> {
   let cursor = 0;
   const workers = Array.from({ length: Math.min(RANGE_CONCURRENCY, offsets.length) }, async () => {
     while (cursor < offsets.length) {
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
       const off = offsets[cursor++]!;
       const len = Math.min(RANGE_CHUNK_SIZE, total - off);
       // oxlint-disable-next-line no-await-in-loop -- bounded worker pool reading range slices
       const chunk = await call(commands.fsReadRange(absPath, off, len));
-      decodeBase64Into(chunk.data, bytes, chunk.offset);
+      if (chunk.offset !== off || chunk.total !== total || decodeBase64Into(chunk.data, bytes, off) !== len) {
+        throw new Error("File changed while reading");
+      }
     }
   });
   await Promise.all(workers);
 
-  return { bytes, mime };
+  return bytes;
 }
 
 export function readMediaBytes(absPath: string): Promise<LoadedMedia> {

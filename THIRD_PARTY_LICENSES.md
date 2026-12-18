@@ -1,5 +1,12 @@
 # Third-party licenses
 
+## PDF reader
+
+The reader uses [PDF.js](https://github.com/mozilla/pdf.js) under Apache-2.0.
+Its page and text-layer styles adapt the viewer stylesheet, copyright 2014 Mozilla Foundation.
+The build includes the package, Adobe CMap, Foxit and Liberation font, and image decoder
+notices in `pdfjs-notices.txt`.
+
 ## Project type icons
 
 `src/ui/brands/*.svg` use the unmodified logo paths from

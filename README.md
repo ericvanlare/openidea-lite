@@ -66,6 +66,12 @@ Choose **File › Open** and pick a familiar project. Press Shift twice and type
 | Review local changes         | ⌘0           |
 | Browse Git history           | ⌘9           |
 
+### Read PDFs beside your notes
+
+Open a PDF from the Project tree or a local Markdown link. Use **Split Right** to keep the PDF beside your notes. Press ⌘F to search the document and Enter or ⇧Enter to move between matches. Lite remembers your position and zoom.
+
+The reader supports PDFs up to 128 MiB. Choose **Open in Preview** for larger files, password prompts or markup. If PDFs still open externally, check **Settings › Editor › File Types › Files opened in associated applications** and remove `*.pdf` from any saved patterns.
+
 ### Code navigation and completion
 
 Syntax highlighting works out of the box for Java, Kotlin, TypeScript, Python, Go, Rust, C++, and [other languages](https://openidea.sh/en/languages).

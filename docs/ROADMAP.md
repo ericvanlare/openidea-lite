@@ -12,6 +12,10 @@
 
 Packaging and update tests can start while nightlies run. Use the same signed, notarized app for direct downloads and Homebrew. The planned default is Stable, with Nightly available by opt-in. Each Stable release needs a separate promotion decision.
 
+## Reading and editing
+
+[LITE-012 · Read PDFs in Lite](tickets/LITE-012-pdf-reader.md) is in verification. Check the handoff to Preview on macOS.
+
 ## Performance and maintenance
 
 | Ticket                                                                          | Status            | Next step                                                                                                                     |

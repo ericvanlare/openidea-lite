@@ -1142,6 +1142,8 @@ export const commands = {
 	fsEntryKind: (path: string) => typedError<EntryKind, IdeError>(__TAURI_INVOKE("fs_entry_kind", { path })),
 	/**  Whether this host, where the window's file commands run, has a Trash for [`fs_delete`]. */
 	fsHasTrash: () => __TAURI_INVOKE<boolean>("fs_has_trash"),
+	/**  Explicit handoff from the reader, independent of the default PDF application. */
+	fsOpenInPreview: (path: string) => typedError<null, IdeError>(__TAURI_INVOKE("fs_open_in_preview", { path })),
 	/**
 	 *  Opens a project file with its default application (Office, PDF readers). The checks run here,
 	 *  in the backend, instead of widening the webview's opener permissions: the window must be a

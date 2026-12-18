@@ -168,3 +168,36 @@ async fn lite_maven_settings_require_project_trust() {
     }
     host.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lite_pdf_opening_preserves_explicit_associations_and_checks_the_external_target() {
+    let defaults = ide_core::settings::FileSettings::default();
+    assert!(!defaults.associated_applications.iter().any(|p| p == "*.pdf"));
+    assert!(defaults.associated_applications.iter().any(|p| p == "*.xlsx"));
+    let saved: ide_core::settings::FileSettings =
+        serde_json::from_str(r#"{"associatedApplications":["*.pdf","*.foo"]}"#).unwrap();
+    assert_eq!(saved.associated_applications, ["*.pdf", "*.foo"]);
+
+    let tmp = tempfile::tempdir().unwrap();
+    let base = dunce::canonicalize(tmp.path()).unwrap();
+    let root = base.join("project");
+    fs::create_dir_all(&root).unwrap();
+    let inside = root.join("Field notes.PDF");
+    let outside = base.join("other.pdf");
+    fs::write(&inside, b"%PDF-1.7\n").unwrap();
+    fs::write(&outside, b"%PDF-1.7\n").unwrap();
+    let host = Arc::new(Host::new(common::host_config(&base)));
+    ops::project::open(&host, "main", &root).await.unwrap();
+    host.set_project_trust(&root, false, false).await.unwrap();
+    assert!(ops::fs::system_open_target(&host, "main", inside.clone()).is_err());
+    host.set_project_trust(&root, true, false).await.unwrap();
+    assert_eq!(ops::fs::system_open_target(&host, "main", inside.clone()).unwrap(), inside);
+    assert!(ops::fs::system_open_target(&host, "main", outside.clone()).is_err());
+    #[cfg(unix)]
+    {
+        let link = root.join("linked.pdf");
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        assert!(ops::fs::system_open_target(&host, "main", link).is_err());
+    }
+    host.shutdown().await;
+}

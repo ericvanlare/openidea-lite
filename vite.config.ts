@@ -1,6 +1,7 @@
 /// <reference types="vitest/config" />
 import { build as viteBuild, defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import process from "node:process";
@@ -75,6 +76,35 @@ function mdxGuestBundlePlugin(): Plugin {
   };
 }
 
+// Include the notices for the PDF worker, fonts, maps and image decoders in desktop builds.
+function pdfNotices(): Plugin {
+  return {
+    name: "openidea:pdf-notices",
+    apply: "build",
+    generateBundle() {
+      const licenses = [
+        "LICENSE",
+        "cmaps/LICENSE",
+        "standard_fonts/LICENSE_FOXIT",
+        "standard_fonts/LICENSE_LIBERATION",
+        "wasm/LICENSE_JBIG2",
+        "wasm/LICENSE_OPENJPEG",
+        "wasm/LICENSE_QCMS",
+        "wasm/LICENSE_PDFJS_JBIG2",
+        "wasm/LICENSE_PDFJS_OPENJPEG",
+        "wasm/LICENSE_PDFJS_QCMS",
+      ];
+      const source = licenses
+        .map(
+          (name) =>
+            `pdfjs-dist/${name}\n\n${readFileSync(path.resolve(import.meta.dirname, "node_modules/pdfjs-dist", name), "utf8")}`,
+        )
+        .join("\n\n");
+      this.emitFile({ type: "asset", fileName: "pdfjs-notices.txt", source });
+    },
+  };
+}
+
 export default defineConfig(() => ({
   // Relative asset URLs keep both desktop bundles and reverse-proxied web deployments subpath-agnostic.
   base: "./",
@@ -86,7 +116,7 @@ export default defineConfig(() => ({
         : "width=device-width, initial-scale=1.0",
     ),
   },
-  plugins: [react(), mdxGuestBundlePlugin()],
+  plugins: [react(), mdxGuestBundlePlugin(), pdfNotices()],
   resolve: {
     alias: [
       { find: "@", replacement: fileURLToPath(new URL("./src", import.meta.url)) },
@@ -128,6 +158,9 @@ export default defineConfig(() => ({
   // separate projects with their own dependencies, never part of this bundle.
   optimizeDeps: {
     entries: ["index.html"],
+    // The PDF.js modules ship prebuilt. Discovering the worker on first open
+    // would otherwise invalidate Vite's dependency cache and reload the workbench.
+    exclude: ["pdfjs-dist"],
     include: [
       "@tiptap/react",
       "@tiptap/starter-kit",
