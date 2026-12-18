@@ -22,6 +22,11 @@ REVIEW = re.compile(
     r"pnpm-workspace|vite\.|mise\.toml)|(^|/)(AGENTS\.md|CLAUDE\.md|package\.json|Cargo\.toml|build\.rs)$|"
     r"trust|sandbox|capabilit|permission|install|update|signing|publish|release[-_./]|auth|credential", re.I
 )
+# Only a reviewed correction can exempt this host application module.
+HOST_BUILD = "crates/ide-host/src/ops/build.rs"
+COMMANDS = "src-tauri/tests/commands.snap"
+HOST_TESTS = {"crates/ide-host/tests/lite.rs", "crates/ide-workspace/tests/lite.rs"}
+UI_TESTS = {"src/features/lite.test.ts", "src/features/todo/store.test.ts"}
 
 
 def heads():
@@ -53,13 +58,59 @@ def version_only(start, end, path):
     return pattern.subn(b"", before, 1) == pattern.subn(b"", after, 1) and before != after
 
 
-def check_auto(base, upstream, lite, merge):
+def merge_of(candidate, pair):
+    parents = run("git", "show", "-s", "--format=%P", candidate).split()
+    if len(parents) == 1:
+        candidate = parents[0]
+        parents = run("git", "show", "-s", "--format=%P", candidate).split()
+    check(parents == list(pair), "Stale or unexpected merge parents. Replan before landing.")
+    return candidate
+
+
+def check_correction(merge, candidate, incoming):
+    paths = changes(merge, candidate)
+    tests = paths & (HOST_TESTS | UI_TESTS)
+    sources = paths - tests - {COMMANDS}
+    check(len(tests) == 1 and 1 <= len(sources) <= 2 and sources <= incoming,
+          "Correct one or two incoming sources and add a hosted regression test")
+    test = tests.pop()
+    rust = test in HOST_TESTS
+    source = r"(?:crates/[\w-]+/src|src-tauri/src)/[\w/-]+\.rs" if rust else r"src/[\w/-]+\.tsx?"
+    check(all(re.fullmatch(source, p) for p in sources), "Unexpected correction source or test suite")
+    for rev in (merge, candidate):
+        entries = run("git", "ls-tree", rev, "--", *paths).splitlines()
+        check(len(entries) == len(paths) and all(e.startswith("100644 blob ") for e in entries),
+              "Corrections can only edit existing regular files")
+    stats = run("git", "diff", "--numstat", "--no-renames", merge, candidate)
+    counts = [n for row in stats.splitlines() for n in row.split("\t")[:2]]
+    check(all(n.isdecimal() for n in counts) and sum(map(int, counts)) <= 120,
+          "Binary or oversized correction")
+
+    def contents(path):
+        return [subprocess.check_output(["git", "show", f"{rev}:{path}"]) for rev in (merge, candidate)]
+
+    before, after = contents(test)
+    pattern = rb"^#\[(?:tokio::)?test(?:\(.*\))?\]\n(?:async )?fn lite_\w+\(" if rust else rb"^it\("
+    check(after.startswith(before) and re.search(pattern, after[len(before):], re.M),
+          "Append a new regression test selected by Lite checks")
+    if COMMANDS in paths:
+        old, new = [data.splitlines() for data in contents(COMMANDS)]
+        check(rust and len(old) == len(new), "Unexpected command snapshot change")
+        for a, b in zip(old, new):
+            if a != b:
+                fields = a.split()
+                check(len(fields) >= 3 and fields[1] in (b"always", b"outside_restricted")
+                      and b.split() == [fields[0], b"trusted", *fields[2:]], "Only tighten command trust")
+    return sources
+
+
+def check_auto(base, upstream, lite, merge, corrected=()):
     # Inspect both sides. A conflict resolution must not conceal a sensitive upstream edit.
     landed = changes(lite, merge)
     kept = changes(base, upstream, "--diff-filter=M") - landed
     for start, end, paths in ((base, upstream, changes(base, upstream)), (lite, merge, landed)):
         for path in sorted(paths):
-            if BRAND.fullmatch(path) and path in kept:
+            if (BRAND.fullmatch(path) and path in kept) or (path == HOST_BUILD and path in corrected):
                 continue
             if BRAND.fullmatch(path) or REVIEW.search(path):
                 check(version_only(start, end, path), f"Maintainer review required for {path!r}")
@@ -99,8 +150,9 @@ def resolve_known(lite, upstream):
 def prepare(pair, branch, expected):
     lite, upstream = pair
     if run("git", "branch", "--list", branch):
-        check(run("git", "show", "-s", "--format=%P", f"refs/heads/{branch}").split() == list(pair),
-              f"Unfinished or unexpected branch. Inspect {branch} in its original worktree.")
+        check(run("git", "rev-parse", f"refs/heads/{branch}") != lite,
+              f"Unfinished branch. Inspect {branch} in its original worktree.")
+        merge_of(f"refs/heads/{branch}", pair)
         print("Already prepared. Inspect the existing branch", branch)
         return
     check(run("git", "branch", "--show-current") == "" and run("git", "rev-parse", "HEAD") == lite
@@ -130,8 +182,7 @@ def sync(prepare_merge=False, verify=None, auto=False, report=False):
         run("git", "fetch", "--quiet", "--no-recurse-submodules", "--no-tags", "--no-write-fetch-head", url, rev)
     if verify:
         verify = run("git", "rev-parse", "--verify", "--end-of-options", verify + "^{commit}")
-        parents = run("git", "show", "-s", "--format=%P", verify)
-        check(parents.split() == list(pair), "Stale or unexpected merge parents. Replan before landing.")
+        merge = merge_of(verify, pair)
     base = run("git", "merge-base", lite, upstream)
     if base == upstream:
         check(not auto, "Nothing to sync")
@@ -162,20 +213,25 @@ def sync(prepare_merge=False, verify=None, auto=False, report=False):
     if prepare_merge:
         prepare(pair, branch, None if conflicts else tree)
     if verify:
-        actual = run("git", "rev-parse", "--verify", "--end-of-options", verify + "^{tree}")
+        actual = run("git", "rev-parse", merge + "^{tree}")
         check(conflicts or actual == tree, "Merge differs from the clean merge tree.")
+        corrected = set()
+        if merge != verify:
+            corrected = check_correction(merge, verify, paths & changes(lite, merge))
+            print("Review correction", merge, "to", verify)
         if auto:
             check(changes(tree, actual) <= set(conflicts), "Edits outside conflicted paths")
-            check_auto(base, upstream, lite, verify)
-        print("Verified parents. Review the resolution and test evidence for tree", actual)
+            check_auto(base, upstream, lite, merge, corrected)
+        print("Verified parents. Review the resolution and test evidence for tree",
+              run("git", "rev-parse", verify + "^{tree}"))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--prepare", action="store_true", help="stage a merge in this detached checkout")
-    modes.add_argument("--verify", metavar="MERGE", help="check the merge against both current remote tips")
-    modes.add_argument("--check-auto", metavar="MERGE", help="also reject sensitive or unrelated edits")
+    modes.add_argument("--verify", metavar="HEAD", help="check the merge and optional correction against both tips")
+    modes.add_argument("--check-auto", metavar="HEAD", help="also reject sensitive or unrelated edits")
     modes.add_argument("--report", action="store_true", help="report expected conflicts without failing CI")
     args = parser.parse_args()
     sync(args.prepare, args.verify or args.check_auto, args.check_auto is not None, args.report)
