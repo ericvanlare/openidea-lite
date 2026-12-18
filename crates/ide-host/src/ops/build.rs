@@ -474,14 +474,16 @@ fn apply_source_encodings(project: &Project, model: &BuildModel) {
 /// the `<localRepository>` of the user settings file (the configured one, else
 /// `~/.m2/settings.xml`), then of the Maven home's global `conf/settings.xml`, then
 /// `~/.m2/repository`. Reads files only; `home` may name `bin` or the `mvn` executable.
-#[command(trust = always)]
+#[command(trust = trusted)]
 pub async fn maven_local_repository(
     host: &Host,
     window: &str,
     home: Option<String>,
     user_settings: Option<String>,
 ) -> IdeResult<Option<String>> {
-    let root = host.project(window)?.root.clone();
+    let project = host.project(window)?;
+    project.require_trust()?;
+    let root = project.root.clone();
     let settings =
         ide_core::settings::MavenSettings { user_settings: user_settings.unwrap_or_default(), ..Default::default() };
     blocking(move || {
@@ -504,9 +506,10 @@ pub async fn maven_local_repository(
 /// Open settings.xml: the user `settings.xml` this project's Maven runs read — Settings › Maven ›
 /// User settings file, else the one `-s` in `.mvn/maven.config` names, else `~/.m2/settings.xml`.
 /// The file may not exist yet.
-#[command(trust = always)]
+#[command(trust = trusted)]
 pub async fn maven_user_settings_file(host: &Host, window: &str) -> IdeResult<Option<String>> {
     let project = host.project(window)?;
+    project.require_trust()?;
     let root = project.root.clone();
     let settings = project.settings.effective();
     blocking(move || {

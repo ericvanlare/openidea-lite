@@ -134,3 +134,37 @@ async fn lite_mixed_project_warms_names_without_symbol_indexing() {
     host.close_project("second");
     host.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lite_maven_settings_require_project_trust() {
+    use ide_host::{catalogue::TrustClass, ops::build, rpc::Dispatcher};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let base = dunce::canonicalize(tmp.path()).unwrap();
+    let root = base.join("project");
+    fs::create_dir_all(root.join(".mvn")).unwrap();
+    fs::write(root.join(".mvn/maven.config"), "-s\nteam.xml\n").unwrap();
+    let file = root.join("team.xml");
+    fs::write(&file, "<settings><localRepository>team-repo</localRepository></settings>").unwrap();
+    let host = Arc::new(Host::new(common::host_config(&base)));
+    let project = ops::project::open(&host, "main", &root).await.unwrap();
+    let commands = Dispatcher::standard();
+    for name in ["maven_user_settings_file", "maven_local_repository"] {
+        assert_eq!(commands.trust(name), Some(TrustClass::Trusted), "{name}");
+    }
+    for trusted in [false, true, false] {
+        host.set_project_trust(&root, trusted, false).await.unwrap();
+        assert_eq!(project.is_trusted(), trusted);
+        let settings = build::maven_user_settings_file(&host, "main").await;
+        let repo = build::maven_local_repository(&host, "main", None, None).await;
+        if trusted {
+            assert_eq!(settings.unwrap(), Some(ide_core::ipc_path::to_ipc(&file)));
+            assert_eq!(repo.unwrap().as_deref(), Some("team-repo"));
+        } else {
+            for result in [settings, repo] {
+                assert_eq!(result.unwrap_err().kind, ide_core::error::ErrorKind::Unavailable);
+            }
+        }
+    }
+    host.shutdown().await;
+}
