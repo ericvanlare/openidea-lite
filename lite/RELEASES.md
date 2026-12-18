@@ -39,6 +39,8 @@ The Actions summary and failed run are the operator signal. Keep outputs to publ
 
 [Retry Lite Mac allocation](../.github/workflows/lite-retry.yml) checks at 12:23, 2:23 and 4:23 AM Pacific. It can rerun the Mac build only when the most recent nightly is a scheduled run on the same Lite commit, GitHub explicitly reports no runner was acquired and no step ran. Scheduled attempts use `macos-15-intel`, `macos-latest`, `macos-15-intel`, then `macos-15`. Rerunning the job preserves the original plan, Linux results and version. The helper has Actions write access and checks read access. It checks out no code. Manual runs, test failures, compilation failures and signing failures require operator attention.
 
+For a private [manual candidate](../docs/tickets/LITE-002-nightlies.md#manual-candidates), use the [local signer](../docs/tickets/LITE-004-distribution.md#local-signing) before provisioning any publishing credentials.
+
 For an upstream conflict, use the [sync runbook](../docs/tickets/LITE-008-upstream-sync.md). The next nightly picks up the reviewed change once it lands. Never promote an old draft by hand.
 
 ### Provision once

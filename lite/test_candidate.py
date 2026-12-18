@@ -1,0 +1,144 @@
+"""Offline candidate round trip. No production keys, network, or application launch."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+from lite import candidate as c
+
+
+class Candidate(unittest.TestCase):
+    def setUp(self):
+        tmp = self.enterContext(tempfile.TemporaryDirectory(prefix="Lite test ", suffix=".noindex"))
+        self.addCleanup(os.umask, os.umask(0o077))
+        self.home = Path(tmp)
+        self.sha = c.run("git", "rev-parse", "HEAD")
+        self.job = dict(id=42, path=c.WORKFLOW, event="workflow_dispatch", head_sha=self.sha, head_branch="lite",
+                        status="completed", conclusion="success", run_number=9, run_attempt=2, repository={"full_name": c.REPO},
+                        head_repository={"full_name": c.REPO})
+        self.artifact = dict(id=12, name="lite-candidate-2", expired=False, size_in_bytes=100)
+        self.enterContext(patch.object(c, "api", side_effect=self.api))
+        self.enterContext(patch.dict(os.environ, PUBLISH="false", GITHUB_EVENT_NAME="workflow_dispatch",
+                                    GITHUB_REPOSITORY=c.REPO, GITHUB_REF="refs/heads/lite", GITHUB_SHA=self.sha,
+                                    GITHUB_RUN_NUMBER="9", GITHUB_RUN_ATTEMPT="2", GITHUB_RUN_ID="42",
+                                    OPENIDEA_BUILD=c.run("git", "rev-parse", "HEAD^{tree}")))
+        self.z = self.home / "artifact.zip"
+        self.binary = self.home / "fixture"
+        self.binary.write_bytes(bytes.fromhex("cffaedfe0c0000010000000002000000") + b"fixture")
+
+    def api(self, path):
+        return {"commits/lite": {"sha": self.sha}, "actions/runs/42": self.job,
+                "actions/runs/42/artifacts?per_page=100": {"artifacts": [self.artifact]}}[path]
+
+    def prepare(self, extra=False):
+        real = subprocess.run
+
+        def simulate(cmd, **kwargs):
+            if cmd[0] != "gh":
+                return real(cmd, **kwargs)
+            if cmd[1] == "workflow":
+                self.assertIn("verify_only=true", cmd)
+                self.assertIn("github.com/" + c.REPO, cmd)
+                os.environ["RECIPIENT"] = cmd[-1].split("=", 1)[1]
+            else:
+                self.assertEqual(cmd[-1], f"repos/{c.REPO}/actions/artifacts/12/zip")
+                kwargs["stdout"].write(self.z.read_bytes())
+
+        self.enterContext(patch.object(subprocess, "run", simulate))
+        c.request(self.home, self.sha)
+        self.assertFalse((self.home / "transfer.key").stat().st_mode & 0o077)
+        output = self.home / "sealed"
+        c.seal(self.binary, output)
+        with zipfile.ZipFile(self.z, "w") as z:
+            for name in ("source.json", "openidea.cms"):
+                z.write(output / name, name)
+            if extra:
+                z.writestr("../untrusted", "bad")
+        self.artifact["digest"] = "sha256:" + c.sha256(self.z)
+        self.assertNotIn(self.binary.read_bytes(), self.z.read_bytes())
+
+    def test_modes_are_exclusive(self):
+        for field, value in (("PUBLISH", "true"), ("GITHUB_EVENT_NAME", "schedule"), ("GITHUB_REF", "refs/heads/topic")):
+            with patch.dict(os.environ, {field: value}), self.assertRaisesRegex(SystemExit, "candidate mode"):
+                c.seal(self.binary, self.home / "sealed")
+        with patch.dict(os.environ, GITHUB_ACTIONS="true"), patch.object(sys, "argv", ["candidate.py", "sign"]), \
+                self.assertRaisesRegex(SystemExit, "Local Mac only"):
+            c.main()
+
+    def test_transport_and_provenance(self):
+        self.prepare()
+        for field, value in (("status", "in_progress"), ("conclusion", "failure"), ("event", "pull_request"), ("head_branch", "other"),
+                             ("path", "other.yml"), ("head_sha", "0" * 40), ("head_repository", {"full_name": "fork"}),
+                             ("run_attempt", 3), ("run_number", 12)):
+            with patch.dict(self.job, {field: value}), tempfile.TemporaryDirectory() as tmp, self.assertRaises(SystemExit):
+                c.download(self.home, Path(tmp), self.sha, 42)
+        with patch.dict(self.artifact, digest="sha256:wrong"), tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(
+                SystemExit, "artifact digest"):
+            c.download(self.home, Path(tmp), self.sha, 42)
+        with tempfile.TemporaryDirectory() as tmp:
+            source = c.download(self.home, Path(tmp), self.sha, 42)
+            self.assertEqual(source["version"], "1.0.9")
+            self.assertEqual((Path(tmp) / "openidea").read_bytes(), self.binary.read_bytes())
+        sealed = bytearray((self.home / "sealed/openidea.cms").read_bytes())
+        sealed[-1] ^= 1
+        with zipfile.ZipFile(self.z, "w") as z:
+            z.writestr("openidea.cms", sealed)
+            z.write(self.home / "sealed/source.json", "source.json")
+        self.artifact["digest"] = "sha256:" + c.sha256(self.z)
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(subprocess.CalledProcessError):
+            c.download(self.home, Path(tmp), self.sha, 42)
+
+    def test_private_payload_refused(self):
+        self.binary.write_bytes(self.binary.read_bytes() + b"/home/runner/work/code")
+        self.prepare()
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(SystemExit, "privacy"):
+            c.download(self.home, Path(tmp), self.sha, 42)
+
+    def test_extra_entry_refused(self):
+        self.prepare(extra=True)
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(SystemExit, "contents"):
+            c.download(self.home, Path(tmp), self.sha, 42)
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS packaging tools required")
+    def test_local_packages(self):
+        subprocess.run(["xcrun", "clang", "-arch", "arm64", "-x", "c", "-", "-o", self.binary],
+                       input=b"int main(void) {return 1;}", check=True)
+        self.prepare()
+        stage = self.home / "42"
+        real = c.run
+
+        def local(*cmd):
+            if cmd[0] == "/usr/bin/codesign":
+                return real(cmd[0], "--force", "--sign", "-", cmd[-1])
+            if cmd[0] in ("/usr/bin/xcrun", "/usr/sbin/spctl"):
+                return ""
+            return real(*cmd)
+
+        def notary(mode, *args):
+            if mode == "submit":
+                return {"id": "test"}
+            return dict(status="Accepted", jobId="test", sha256=c.sha256(stage / c.DMG),
+                        ticketContents=[dict(cdhash="fixture")])
+
+        self.enterContext(patch.dict(os.environ, LITE_SIGN_IDENTITY="0" * 40))
+        self.enterContext(patch.object(c, "run", local))
+        self.enterContext(patch.object(c, "signed", return_value="fixture"))
+        self.enterContext(patch.object(c, "notary", side_effect=notary))
+        c.submit(self.home, stage, self.sha, 42)
+        with patch.object(c, "notary", return_value={"status": "Invalid"}), self.assertRaises(SystemExit):
+            c.finish(stage, self.sha, 42)
+        wrong = dict(notary("log"), sha256="0" * 64)
+        with patch.object(c, "notary", return_value=wrong), self.assertRaisesRegex(SystemExit, "ticket mismatch"):
+            c.finish(stage, self.sha, 42)
+        self.assertFalse((stage / "packages").exists())
+        c.finish(stage, self.sha, 42)
+        result = stage / "packages"
+        self.assertEqual(json.loads((result / "source.json").read_bytes())["lite"], self.sha)
+        self.assertIn(c.sha256(result / c.DMG), (result / "openidea-lite.rb").read_text())
+        subprocess.run(["shasum", "-a", "256", "-c", "SHA256SUMS"], cwd=result, check=True)

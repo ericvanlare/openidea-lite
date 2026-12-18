@@ -101,6 +101,21 @@ end
 '''
 
 
+def make_image(app, folder, dmg):
+    folder.mkdir()
+    subprocess.run(["ditto", "--norsrc", app, folder / APP], check=True)
+    (folder / "Applications").symlink_to("/Applications")
+    subprocess.run(["hdiutil", "create", "-quiet", "-format", "UDZO", "-fs", "HFS+",
+                    "-volname", "OpenIDEA Lite", "-srcfolder", folder, dmg], check=True)
+
+
+def make_zip(app, archive, extracted, expected):
+    subprocess.run(["ditto", "-c", "-k", "--norsrc", "--keepParent", app, archive], check=True)
+    scan(archive)
+    subprocess.run(["ditto", "-x", "-k", archive, extracted], check=True)
+    verify_layout(extracted, expected, disk=False)
+
+
 def package(app, output):
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
@@ -109,21 +124,11 @@ def package(app, output):
     expected = inspect_app(app)
     with tempfile.TemporaryDirectory(dir=output.parent, suffix=".noindex") as tmp:
         work = Path(tmp)
-        folder = work / "image"
-        folder.mkdir()
         result = work / "packages"
         result.mkdir(mode=0o700)
         dmg, archive = result / DMG, result / ZIP
-        subprocess.run(["ditto", "--norsrc", app, folder / APP], check=True)
-        (folder / "Applications").symlink_to("/Applications")
-        subprocess.run(["ditto", "-c", "-k", "--norsrc", "--keepParent", folder / APP, archive], check=True)
-        scan(archive)
-        subprocess.run(["hdiutil", "create", "-quiet", "-format", "UDZO", "-fs", "HFS+",
-                        "-volname", "OpenIDEA Lite", "-srcfolder", folder, dmg], check=True)
-
-        extracted = work / "zip"
-        subprocess.run(["ditto", "-x", "-k", archive, extracted], check=True)
-        verify_layout(extracted, expected, disk=False)
+        make_image(app, work / "image", dmg)
+        make_zip(app, archive, work / "zip", expected)
         with mounted(dmg) as volume:
             verify_layout(volume, expected, disk=True)
 
