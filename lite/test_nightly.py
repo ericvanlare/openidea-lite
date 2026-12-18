@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shlex
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -115,8 +116,40 @@ class Nightly(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "privacy") as failure:
                 privacy.check(data, metadata=True)
             self.assertNotIn("fixture", str(failure.exception))
-        with self.assertRaisesRegex(SystemExit, "privacy"):
+        with self.assertRaisesRegex(SystemExit, "macOS home"):
             privacy.member("binary", io.BytesIO(b"x" * (4 * 1024 * 1024 - 2) + b"/Users/fixture"))
+
+    def test_path_diagnostics_use_only_fixed_labels(self):
+        for data, labels in [
+            (b"/Users/runner/work/fixture/repo", "macOS home, runner workspace"),
+            (b"/Users/runner/work/_temp/fixture", "macOS home, runner workspace, runner temp"),
+            (b"/Users/runner/.rustup/toolchains/fixture", "macOS home, Rust toolchain"),
+            (b"/.cargo/git/checkouts/fixture", "Cargo Git checkout"),
+            (b"/opt/hostedtoolcache/fixture", "hosted tool cache"),
+            (b"/var/folders/fixture", "macOS temporary directory"),
+            (b"/private/tmp/fixture", "macOS private temp"),
+            (b"/tmp/fixture/data", "temporary directory"),
+            (b"/home/fixture/data", "Linux home"),
+            (b"/home/runner/fixture", "Linux runner, Linux home"),
+            (rb"C:\Users\fixture", "Windows home"),
+            (rb"\/Users\/fixture", "macOS home (normalized)"),
+            ("/Users/fixture".encode("utf-16le"), "macOS home (normalized)"),
+            (b"file://\0/fixture/data", "file URL (normalized)"),
+            (b"FILE:/fixture", "file URL"),
+        ]:
+            with self.assertRaises(SystemExit) as failure:
+                privacy.check(data, metadata=True)
+            self.assertEqual(str(failure.exception), f"Release privacy check failed (local path or URL) [{labels}]")
+
+    def test_public_scan_output(self):
+        path = self.tmp / "private-filename"
+        path.write_bytes(b"prefix/Users/fixture/.cargo/registry/src/private-crate\n::warning::secret\n"
+                         b"/Users/fixture/src\0file:///fixture/private")
+        result = subprocess.run([sys.executable, "-B", "-m", "lite.privacy", path], capture_output=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, b"")
+        self.assertEqual(result.stderr, b"Release privacy check failed (local path or URL) "
+                                        b"[macOS home, Cargo registry, file URL]\n")
 
     def test_privacy_checks_compressed_entries(self):
         path = self.tmp / n.ZIP

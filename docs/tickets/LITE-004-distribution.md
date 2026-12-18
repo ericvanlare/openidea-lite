@@ -1,6 +1,6 @@
 # LITE-004 · Install Lite on macOS
 
-**Status** Private rehearsal passed · [Design](../../lite/DISTRIBUTION.md) · [Roadmap](../ROADMAP.md) · [Release pipeline](LITE-002-nightlies.md) · [Updates](LITE-005-updates.md)
+**Status** Private rehearsal passed · Waiting for a clean hosted scan · [Design](../../lite/DISTRIBUTION.md) · [Roadmap](../ROADMAP.md) · [Release pipeline](LITE-002-nightlies.md) · [Updates](LITE-005-updates.md)
 
 Someone with a clean Apple Silicon Mac should be able to open Lite from a Finder download or a Homebrew install without cloning the repository, installing developer tools or signing in to GitHub.
 
@@ -27,6 +27,8 @@ Apple accepted a private Developer ID signed 0.1.61 disk image and its app. The 
 The [packager](../../lite/package_macos.py) now omits macOS resource forks and extended attributes, scans the ZIP members and checks the mounted app. A small arm64 fixture with generated Rust and C sources exposed two build paths before remapping and zero after. The [privacy check](LITE-002-nightlies.md#release-privacy) rejected the earlier preview. Removing ZIP sidecars in a temporary copy preserved signature and ticket validation.
 
 ## Local signing
+
+[Run 9 failed the privacy check](LITE-002-nightlies.md#release-privacy) before upload. On the earlier private preview, the updated scanner reported only `macOS home`, `Cargo registry` and `Cargo Git checkout`. Wait for a clean hosted scan before requesting a candidate. The candidate must pass its own scan on GitHub and again locally before signing.
 
 Use a clean, trusted checkout of the reviewed `lite` commit on a Mac with Python 3.11+, GitHub CLI, Homebrew OpenSSL 3 (`brew install openssl@3`) and Xcode command line tools. Review the release scripts before running them. Keep the Developer ID Application identity and `notarytool` profile in the login Keychain.
 
