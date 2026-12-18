@@ -18,10 +18,16 @@ The [current design](../../lite/RELEASES.md#update-and-trust-boundaries) uses on
 - A fresh install and an in-app upgrade between two signed builds work on a clean Mac. A failed run leaves the previous release available. Local builds keep updates disabled.
 - Document first setup, conflicts, recovery and verification. Keep the branch, installed apps and upstream release matrix independent of each run.
 
+## Release privacy
+
+[Lite builds](../../lite/privacy.py) replace local source, dependency and build directories with portable paths in Rust and C/C++ diagnostics. The nightly scans the arm64 executable even in verification-only mode, before any artifact upload. The protected job repeats the check before signing. Before creating a draft, the publisher reads the ZIP and updater archive members and checks the signature file, manifests and checksums.
+
+Checks reject known home and runner paths, local file URLs in metadata, private file names and recognizable key or token material. Failures report a category without printing the matching bytes. These patterns cannot detect every secret or encoded payload. Inspect any failure privately, fix the build input and rebuild before signing.
+
 ## Next steps
 
 - Track Linux verification, Mac allocation attempts and completed builds separately for seven nights. Confirm the [retry workflow](../../.github/workflows/lite-retry.yml) retries only allocation failures and preserves the tested source tree.
-- In parallel, follow the [provisioning plan](../../lite/RELEASES.md#provision-once) for Developer ID signing, notarization, an independent updater key and the protected release environment. Keep publishing off during verification.
+- Verify the hosted privacy check, then follow the [provisioning plan](../../lite/RELEASES.md#provision-once) for protected credentials and a dedicated updater key. Keep publishing off during verification.
 - Rehearse a clean install, a signed upgrade and recovery from a failed release before unattended promotion.
 
 ## Rollout evidence

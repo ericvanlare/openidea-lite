@@ -148,8 +148,10 @@ jobs:
       - name: Compile without release credentials
         run: |
           rustup target add aarch64-apple-darwin
-          pnpm exec tauri build --ci --no-bundle --target aarch64-apple-darwin --config "$PWD/target/lite.json" -- --locked
+          python3 lite/nightly.py build
           test "$(lipo -archs target/aarch64-apple-darwin/release/openidea)" = arm64
+      - name: Check release privacy before artifact upload
+        run: python3 -B -m lite.privacy target/aarch64-apple-darwin/release/openidea
       - id: upload
         if: env.PUBLISH == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -191,6 +193,7 @@ jobs:
           binary="$RUNNER_TEMP/input/openidea"
           test -f "$binary" && test ! -L "$binary" || exit 1
           test "$(lipo -archs "$binary")" = arm64
+          python3 -B -m lite.privacy "$binary"
           LC_ALL=C grep -aFq "$(cat lite/updater.pub)" "$binary"
           mkdir -p target/release
           install -m 755 "$binary" target/release/openidea

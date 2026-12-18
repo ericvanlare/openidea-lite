@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from lite.install_macos import APP, check_bundle
+from lite.privacy import member, scan
 
 DMG = "OpenIDEA-Lite-Preview.dmg"
 ZIP = "OpenIDEA-Lite-Preview.zip"
@@ -67,14 +68,19 @@ def mounted(dmg):
             point.rmdir()
 
 
-def verify_layout(root, expected, *, disk):
-    entries = {p.name for p in root.iterdir() if not p.name.startswith(".")}
+def verify_layout(root, expected=None, *, disk):
+    entries = {p.name for p in root.iterdir()}
     if entries != ({APP, "Applications"} if disk else {APP}):
         raise ValueError("Unexpected package layout")
     if disk and (root / "Applications").readlink() != Path("/Applications"):
         raise ValueError("Invalid Applications shortcut")
-    if inspect_app(root / APP) != expected:
+    actual = inspect_app(root / APP)
+    if expected is not None and actual != expected:
         raise ValueError("Packaged app differs from input")
+    if disk:
+        for name in actual[1]:
+            with (root / APP / name).open("rb") as stream:
+                member(name.as_posix(), stream)
 
 
 def preview_cask(version, url, digest):
@@ -108,9 +114,10 @@ def package(app, output):
         result = work / "packages"
         result.mkdir(mode=0o700)
         dmg, archive = result / DMG, result / ZIP
-        subprocess.run(["ditto", app, folder / APP], check=True)
+        subprocess.run(["ditto", "--norsrc", app, folder / APP], check=True)
         (folder / "Applications").symlink_to("/Applications")
-        subprocess.run(["ditto", "-c", "-k", "--keepParent", folder / APP, archive], check=True)
+        subprocess.run(["ditto", "-c", "-k", "--norsrc", "--keepParent", folder / APP, archive], check=True)
+        scan(archive)
         subprocess.run(["hdiutil", "create", "-quiet", "-format", "UDZO", "-fs", "HFS+",
                         "-volname", "OpenIDEA Lite", "-srcfolder", folder, dmg], check=True)
 
