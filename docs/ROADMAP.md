@@ -28,6 +28,8 @@ Packaging and update tests can start while nightlies run. Use the same signed, n
 
 ## Parked
 
+[LITE-014 · Read more file types beside Markdown](tickets/LITE-014-document-viewers.md) proposes exploring Word and Pages together after spreadsheets, then presentations. It also covers browsing ZIP files, using Quick Look for less common formats and copying selections into Markdown with a link back to the source.
+
 [LITE-006 · On-demand language servers and idle eviction](tickets/LITE-006-on-demand-language-servers.md) stays parked. [Off and Automatic](../README.md#settings) have shipped in source. The [ten-minute test](tickets/LITE-007-benchmarks.md#closing-the-last-document) recovered 547 MiB by stopping two servers after their last documents closed. The proposed first experiment would retire unused servers after a grace period.
 
 ## Landed on `lite`
