@@ -1,10 +1,10 @@
 # LITE-012 · Read PDFs in Lite
 
-Engineering design, ready for implementation · 18 December 2026
+Engineering design, implemented on `feature/pdf-reader` · 18 December 2026
 
 ## Decision
 
-Opening a PDF from the Project tree should keep the reader beside their notes. Today the default file association launches the system viewer, and removing that association leaves binary files to the hex editor. Add a built-in, read-only editor using the same tab and pane infrastructure as the image viewer. Keep a deliberate Open in Preview action for work outside Lite.
+Opening a PDF from the Project tree should keep the reader beside their notes. Before this change the default file association launched the system viewer, and removing that association left binary files to the hex editor. Add a built-in, read-only editor using the same tab and pane infrastructure as the image viewer. Keep a deliberate Open in Preview action for work outside Lite.
 
 ## First release
 
@@ -39,3 +39,14 @@ Store page, position in PDF coordinates and fit mode or numeric zoom in a small 
 ## Review 3 · Release checks
 
 Exercise the full flow with real PDF bytes and the desktop IPC test double in Chromium and WebKit. Include navigation across pages, leaving search, selecting text, split focus, reopening, explicitly external PDFs, default plugins and Preview dispatch. Check corrupted state, cancelled reads and the size boundary independently. Run the production WebKit compatibility check and verify the generated command catalogue. Browser tests can confirm the handoff request only. A macOS smoke test must confirm that the correct file reaches Preview. Rollback restores the former defaults and removes the provider and command. The bounded local history can be ignored.
+
+## Implementation and verification
+
+The reader ships as part of Lite. Opening the first PDF loads the PDF.js runtime, worker and viewer. Additional resources load on demand. A scan with more than 32 million pixels exposed a risk of silent image omission during review. The reader now asks PDF.js to downsample large images within a 64 MiB canvas budget. Page rendering is capped at eight megapixels per canvas. The file size ceiling stays at 128 MiB.
+
+The reader keeps up to 64 positions per browser profile. A modified document with a different fingerprint starts fresh. Changing external file associations remains an explicit user choice. Page-specific Markdown links are deferred until the basic reading workflow has been used with real notes.
+
+- On the base revision, double-clicking a PDF sent the file to the system opener. With the reader enabled, the same gesture opened a tab with no external request.
+- The viewer tests cover multi-page search, drag selection and the copy event, fit and manual zoom, reading position after closing and reopening, regular Markdown links, split focus, small panes, malformed PDFs and the Preview request and error state.
+- A headless check loaded the production assets under the desktop content security policy in WebKit and Chromium. It searched three pages, loaded a font, a character map and an image decoder locally, identified an encrypted file, and sampled pixels from a 36-megapixel scan. Neither engine requested an external resource.
+- The remaining desktop check is to open a PDF in a trusted local project and choose **Open in Preview**. Confirm that Preview shows that file and the original Lite tab remains open.

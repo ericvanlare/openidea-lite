@@ -1948,7 +1948,6 @@ impl Default for FileSettings {
                 "*.doc".into(),
                 "*.pptx".into(),
                 "*.ppt".into(),
-                "*.pdf".into(),
             ],
             compose_file_overrides: BTreeMap::new(),
         }

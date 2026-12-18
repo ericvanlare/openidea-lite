@@ -39,6 +39,7 @@ import {
   isSvgPath,
   wantsHexView,
 } from "./fileKinds";
+import { pdfActions } from "./pdf/actions";
 import { ImageViewer, toggleChessboard, useImageViewers } from "./ImageViewer";
 import { HexViewer } from "./HexViewer";
 import { MediaViewer } from "./MediaViewer";
@@ -223,6 +224,13 @@ export function activate(): () => void {
       icon: iconOf,
     }),
     registerEditorKind({
+      kind: "pdf",
+      component: lazyComponent(() => import("./pdf/PdfViewer").then((m) => m.PdfViewer)),
+      title: titleOf,
+      icon: iconOf,
+      restorable: true,
+    }),
+    registerEditorKind({
       kind: BINARY_KIND,
       component: HexViewer,
       title: titleOf,
@@ -249,6 +257,13 @@ export function activate(): () => void {
         const { size } = await probe(path);
         return size <= MAX_MEDIA_SIZE ? mediaInput(path, size) : null;
       },
+    }),
+    // An installed default custom editor (40) can still take over PDFs.
+    registerFileEditorProvider({
+      id: "viewers.pdf",
+      order: 45,
+      matches: (path) => /[^/]\.pdf$/i.test(path),
+      resolve: (path) => ({ kind: "pdf", key: `pdf:${path}`, path }),
     }),
     registerFileEditorProvider({
       id: "viewers.hex",
@@ -301,7 +316,7 @@ export function activate(): () => void {
       items: (_menu, { paths: [path] }) =>
         path === activeEditor()?.ctx.path && canExtractImages() ? [{ kind: "action", action: EXTRACT_IMAGES }] : [],
     }),
-    registerActions([...imageActions(), ...markdownActions(), ...markdownPreviewFontActions()]),
+    registerActions([...pdfActions(), ...imageActions(), ...markdownActions(), ...markdownPreviewFontActions()]),
   ];
   return () => disposers.reverse().forEach((d) => d());
 }

@@ -306,7 +306,7 @@ export const DEFAULT_SETTINGS: ValidSettings = {
     localHistoryMaxMb: 512,
     fileTypes: {},
     fileTypeOverrides: {},
-    associatedApplications: ["*.xlsx", "*.xls", "*.docx", "*.doc", "*.pptx", "*.ppt", "*.pdf"],
+    associatedApplications: ["*.xlsx", "*.xls", "*.docx", "*.doc", "*.pptx", "*.ppt"],
   },
   keymapOverrides: {},
   customKeymaps: {},
