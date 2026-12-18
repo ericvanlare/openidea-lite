@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Verify OpenIDEA changes headlessly by default. Native GUI tests require an explicit request and an isolated VM.
+description: Verify OpenIDEA changes headlessly and ask the user to test native behaviour only when necessary.
 ---
 
 # Verify OpenIDEA
@@ -10,48 +10,18 @@ logic and `pnpm e2e <spec>` for browser interactions and screenshots. Use an unu
 `OPENIDEA_E2E_PORT` to avoid reusing another worktree's server. Report browser results
 separately from native behaviour such as window focus or Quit.
 
-## Native GUI tests (opt-in only)
+## Manual native checks
 
-Only use a remote machine if the user explicitly requests that host for this task.
-For requested native checks, use a disposable VM with the host's resource safeguards.
-If the host is busy, the safeguards stop the run or the VM cannot test this revision,
-report what remains unverified. Never fall back to launching, focusing or driving an
-app on a personal desktop, even for PR screenshots.
+Never launch, focus or drive a desktop app for verification, even for PR screenshots.
+Use a remote machine only if the user explicitly requests that host for this task.
 
-### Launch in the VM
-
-- Run the app from the worktree that holds the change: `pnpm tauri dev` in the background, logging
-  into your task's scratch subdirectory. Use `pnpm dev:app` instead when your checks call
-  `window.__TAURI__` from `execute_js`. The wrapper gives each worktree its own app identity, data,
-  settings and Vite port. Only reuse a session you started for this test.
-- Once the app is up, `pnpm dev:status` lists this worktree's MCP bridges. Pass the reported
-  `appIdentifier` (the port) on every `mcp__tauri__*` call. The MCP server is shared between
-  sessions: never `driver_session stop` without an `appIdentifier`, and re-check `document.title` /
-  `location.href` before acting if anything looks off.
-- Make sure the binary contains the change: a session already running for this worktree may be an
-  older build. Restart it after Rust changes; frontend changes reload through Vite.
-- After the app restarts, `driver_session start` again for your port (a stale session says "Already connected").
-- If the `pnpm tauri dev` process exits while the app window stays open, Vite is gone and any webview
-  reload shows an empty `#root`. Stop that app and start the session again.
-- Stop everything you started when done and nothing else; never use process-name kills.
-
-### Driving in the VM
-
-- `manage_window focus` before screenshots / timing-sensitive steps: a background window throttles timers
-  (debounced LSP / VCS refreshes stall, `setTimeout` promises in `execute_js` time out) and native
-  screenshots come back black.
-- Settings is a separate native window `settings-main`; pass `windowId`, focus it before screenshotting.
-- CodeMirror / xterm ignore MCP `type`. Focus the element, then `document.execCommand('insertText', false, text)`.
-  For xterm Enter, dispatch a `keydown` (`key: 'Enter', keyCode: 13`) on `.xterm-helper-textarea`.
-- MCP clicks arrive with `event.detail === 0`; CodeMirror treats them as line-select clicks. Set the caret
-  through the view instead: `document.querySelector('.cm-content').cmTile.view`.
-- MCP `text` strategy can resolve to a hidden node; prefer coordinates (CSS px = image px × 0.9) or CSS selectors.
-- CSS-module edits often trigger a full page reload in dev: dialogs close, Run sessions and terminal
-  scrollback reset, and each reload spawns a fresh shell. Re-open what you were testing.
+If a relevant native interaction remains unverified after headless checks, ask the user
+to test just that interaction. Identify the build, give short steps and describe the
+expected result. Keep the check marked unverified until the user confirms the outcome.
 
 ## Evidence
 
-- For UI or interaction changes, capture `before.png` (on the PR base or with the fix reverted) and
+- For browser-visible changes, use headless Playwright to capture `before.png` (on the PR base) and
   `after.png` at the same state and window size, into your task's scratch subdirectory. Multi-step
   flows: a numbered series (`after-1.png`, `after-2.png`, ...). When colours, borders or icons
   change, take each in Islands Light and Islands Dark. The `pr` skill lists what evidence each

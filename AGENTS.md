@@ -74,9 +74,9 @@ Never push directly to `lite` or bypass branch protection. Only open a PR agains
   `src/platform/webkitCompatibility.test.ts` checks them.
 - **Test headlessly by default**, including UI changes and PR evidence. Never launch,
   focus or drive an app on a personal desktop for verification.
+- If a change depends on native behaviour that headless checks can't verify, ask the
+  user to test it manually. Give short steps and the expected result. See the `verify` skill.
 - Use a remote test machine only when the user explicitly requests that host for this task.
-  Run requested native GUI checks only in an isolated VM. If the host is busy or the VM
-  is unavailable, report the gap and keep testing headlessly. See the `verify` skill.
 
 ## UX changes
 
@@ -131,13 +131,13 @@ has the full checklist.
 
 Shared agent skills live in `.agents/skills/` (`.claude/skills/` links to them):
 `pr` prepares a pull request — checks to run, evidence for the kind of change, description;
-`verify` covers headless checks and opt-in native GUI testing.
+`verify` covers headless checks and when to ask the user for a manual test.
 
 ## Commands
 
 - Optional: `mise install` provisions the contributor toolchain; `mise tasks` lists the task aliases.
   See [Development setup](docs/en/contribute/setup.mdx). The direct commands below still work without mise.
-- `pnpm tauri dev` — launch the desktop app (VM only for tests). Use Node 22.22.2 or later on the 22.x line.
+- `pnpm tauri dev` — launch the desktop app for manual development. Use Node 22.22.2 or later on the 22.x line.
   `pnpm dev:app` also enables the global Tauri API. `pnpm dev:status` reports
   this worktree's running MCP bridges and actual ports.
 - `pnpm build` — typecheck + bundle frontend.
@@ -198,7 +198,7 @@ Several worktrees can be developed and run side by side.
 
 - Create one per task with `git worktree add --no-track -b <branch> <path> origin/lite`, then
   `pnpm install` in it.
-- For approved VM tests, use `pnpm tauri dev` / `pnpm dev:app` instead of raw `pnpm exec tauri dev`. The
+- For manual launches, use `pnpm tauri dev` / `pnpm dev:app` instead of raw `pnpm exec tauri dev`. The
   wrapper starts Vite on a worktree-derived port (advancing if occupied), passes its actual
   URL to Tauri, and reports an existing launcher instead of starting another for the same
   worktree. HMR uses the Vite port.
@@ -207,7 +207,7 @@ Several worktrees can be developed and run side by side.
   binary again focuses its existing instance and forwards its path argument. Different
   worktrees and the installed release can coexist. `--release` uses normal release identity
   and bypasses the development wrapper.
-- MCP bridge ports are dynamic (9223–9322). Use `pnpm dev:status`, connect to the reported
+- For manual debugging, MCP ports are dynamic (9223–9322). Use `pnpm dev:status`, connect to the reported
   port, verify identifier/cwd, and pass `appIdentifier: <port>` explicitly. Do not assume the
   default MCP session belongs to this worktree.
 - Keep each worktree's Cargo output directory separate; do not point `CARGO_TARGET_DIR` or
