@@ -67,20 +67,76 @@ diff --git a/xlsx.js b/xlsx.js
 @@ -24486 +24502 @@
 -    out.push.apply(out, parse_snappy_chunk(t, buf[subarray](l, l + len)));
 +    out.push.apply(out, parse_snappy_chunk(t, buf[subarray](l, l + len), budget));
-@@ -25363 +25379,2 @@
+@@ -24729 +24745,38 @@
+-function parse_new_storage(buf, lut, opts) {
++// Lite: resolve direct RGB fills once per table. Missing or unsupported
++// decorations should not make otherwise readable cells unavailable.
++function lite_numbers_fills(M, styleRef) {
++  var fills = Object.create(null);
++  if (!styleRef) return fills;
++  try {
++    var table = M[parse_TSP_Reference(styleRef.data)][0];
++    var list = parse_shallow(table.data);
++    if (varint_to_i32(list[1][0].data) !== 4) return fills;
++    (list[3] || []).forEach(function(entry) {
++      try {
++        var item = parse_shallow(entry.data);
++        if (!item[1] || !item[4]) return;
++        var style = M[parse_TSP_Reference(item[4][0].data)][0];
++        if (varint_to_i32(style.meta[1][0].data) !== 6004) return;
++        // CellStyleArchive.cell_properties -> cell_fill -> color
++        var color = parse_shallow(style.data);
++        for (var i = 0; i < 3; ++i) {
++          var field = color[i === 0 ? 11 : 1];
++          if (!field || field[0].type !== 2) return;
++          color = parse_shallow(field[0].data);
++        }
++        if (!color[1] || varint_to_i32(color[1][0].data) !== 1) return;
++        var rgb = [];
++        for (var c = 3; c <= 6; ++c) {
++          if (c === 6 && !color[c]) break;
++          if (!color[c] || color[c][0].type !== 5) return;
++          var n = u8_to_dataview(color[c][0].data).getFloat32(0, true);
++          if (!(n >= 0 && n <= 1) || (c === 6 && n !== 1)) return;
++          if (c < 6) rgb.push(Math.round(n * 255));
++        }
++        fills[varint_to_i32(item[1][0].data) >>> 0] = rgb2Hex(rgb);
++      } catch (e) { /* Ignore a broken optional style reference. */ }
++    });
++  } catch (e) { /* No usable style table. */ }
++  return fills;
++}
++function parse_new_storage(buf, lut, opts) {
+@@ -24755 +24808,2 @@
+-  doff += popcnt(fields & 480) * 4;
++  var fill = (fields & 32) && lut.fills && doff + 4 <= buf.length && lut.fills[dv.getUint32(doff, true)];
++  doff += popcnt(fields & 480) * 4;
+@@ -24812 +24866,2 @@
+-  if (fields & 516096) {
++  if (fill) ret.s = { patternType: "solid", fgColor: { rgb: fill } };
++  if (fields & 516096) {
+@@ -25224 +25279,2 @@
+-  var tile = parse_shallow(store[3][0].data);
++  if (opts.cellStyles && store[5]) lut.fills = lite_numbers_fills(M, store[5][0]);
++  var tile = parse_shallow(store[3][0].data);
+@@ -25264 +25320,2 @@
+-    ws["!merges"] = (_j = parse_shallow(ref.data)) == null ? void 0 : _j[1].map(function(pi) {
++    // Lite: Numbers can store a MergeRegionMapArchive with no ranges.
++    ws["!merges"] = (parse_shallow(ref.data)[1] || []).map(function(pi) {
+@@ -25363 +25420,2 @@
 -  var _a, _b, _c, _d, _e, _f, _g;
 +  var budget = { remaining: 67108864 };
 +  var _a, _b, _c, _d, _e, _f, _g;
-@@ -25376 +25393 @@
+@@ -25376 +25434 @@
 -      o = decompress_iwa_file(s.content);
 +      o = decompress_iwa_file(s.content, budget);
-@@ -25378 +25395 @@
+@@ -25378 +25436 @@
 -      return console.log("?? " + s.content.length + " " + (e.message || e));
 +      throw e; // Lite: do not silently drop part of a table.
-@@ -25384 +25401 @@
+@@ -25384 +25442 @@
 -      return console.log("## " + (e.message || e));
 +      throw e;
-@@ -26481 +26498 @@
+@@ -26481 +26539 @@
 -	} catch(e) { if(opts.WTF) throw e; }
 +	} catch(e) { if(opts.WTF || (e && e.message === "Workbook limit")) throw e; }
 diff --git a/xlsx.mjs b/xlsx.mjs
@@ -152,19 +208,75 @@ diff --git a/xlsx.mjs b/xlsx.mjs
 @@ -24591 +24607 @@
 -    out.push.apply(out, parse_snappy_chunk(t, buf[subarray](l, l + len)));
 +    out.push.apply(out, parse_snappy_chunk(t, buf[subarray](l, l + len), budget));
-@@ -25468 +25484,2 @@
+@@ -24834 +24850,38 @@
+-function parse_new_storage(buf, lut, opts) {
++// Lite: resolve direct RGB fills once per table. Missing or unsupported
++// decorations should not make otherwise readable cells unavailable.
++function lite_numbers_fills(M, styleRef) {
++  var fills = Object.create(null);
++  if (!styleRef) return fills;
++  try {
++    var table = M[parse_TSP_Reference(styleRef.data)][0];
++    var list = parse_shallow(table.data);
++    if (varint_to_i32(list[1][0].data) !== 4) return fills;
++    (list[3] || []).forEach(function(entry) {
++      try {
++        var item = parse_shallow(entry.data);
++        if (!item[1] || !item[4]) return;
++        var style = M[parse_TSP_Reference(item[4][0].data)][0];
++        if (varint_to_i32(style.meta[1][0].data) !== 6004) return;
++        // CellStyleArchive.cell_properties -> cell_fill -> color
++        var color = parse_shallow(style.data);
++        for (var i = 0; i < 3; ++i) {
++          var field = color[i === 0 ? 11 : 1];
++          if (!field || field[0].type !== 2) return;
++          color = parse_shallow(field[0].data);
++        }
++        if (!color[1] || varint_to_i32(color[1][0].data) !== 1) return;
++        var rgb = [];
++        for (var c = 3; c <= 6; ++c) {
++          if (c === 6 && !color[c]) break;
++          if (!color[c] || color[c][0].type !== 5) return;
++          var n = u8_to_dataview(color[c][0].data).getFloat32(0, true);
++          if (!(n >= 0 && n <= 1) || (c === 6 && n !== 1)) return;
++          if (c < 6) rgb.push(Math.round(n * 255));
++        }
++        fills[varint_to_i32(item[1][0].data) >>> 0] = rgb2Hex(rgb);
++      } catch (e) { /* Ignore a broken optional style reference. */ }
++    });
++  } catch (e) { /* No usable style table. */ }
++  return fills;
++}
++function parse_new_storage(buf, lut, opts) {
+@@ -24860 +24913,2 @@
+-  doff += popcnt(fields & 480) * 4;
++  var fill = (fields & 32) && lut.fills && doff + 4 <= buf.length && lut.fills[dv.getUint32(doff, true)];
++  doff += popcnt(fields & 480) * 4;
+@@ -24917 +24971,2 @@
+-  if (fields & 516096) {
++  if (fill) ret.s = { patternType: "solid", fgColor: { rgb: fill } };
++  if (fields & 516096) {
+@@ -25329 +25384,2 @@
+-  var tile = parse_shallow(store[3][0].data);
++  if (opts.cellStyles && store[5]) lut.fills = lite_numbers_fills(M, store[5][0]);
++  var tile = parse_shallow(store[3][0].data);
+@@ -25369 +25425,2 @@
+-    ws["!merges"] = (_j = parse_shallow(ref.data)) == null ? void 0 : _j[1].map(function(pi) {
++    // Lite: Numbers can store a MergeRegionMapArchive with no ranges.
++    ws["!merges"] = (parse_shallow(ref.data)[1] || []).map(function(pi) {
+@@ -25468 +25525,2 @@
 -  var _a, _b, _c, _d, _e, _f, _g;
 +  var budget = { remaining: 67108864 };
 +  var _a, _b, _c, _d, _e, _f, _g;
-@@ -25481 +25498 @@
+@@ -25481 +25539 @@
 -      o = decompress_iwa_file(s.content);
 +      o = decompress_iwa_file(s.content, budget);
-@@ -25483 +25500 @@
+@@ -25483 +25541 @@
 -      return console.log("?? " + s.content.length + " " + (e.message || e));
 +      throw e; // Lite: do not silently drop part of a table.
-@@ -25489 +25506 @@
+@@ -25489 +25547 @@
 -      return console.log("## " + (e.message || e));
 +      throw e;
-@@ -26586 +26603 @@
+@@ -26586 +26644 @@
 -	} catch(e) { if(opts.WTF) throw e; }
 +	} catch(e) { if(opts.WTF || (e && e.message === "Workbook limit")) throw e; }

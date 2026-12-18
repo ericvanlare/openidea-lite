@@ -128,7 +128,7 @@ export default defineConfig(() => ({
           type: "asset",
           fileName: "sheetjs-license.txt",
           source:
-            "SheetJS Community Edition 0.20.3, modified by OpenIDEA Lite for reader limits and missing formula results.\n" +
+            "SheetJS Community Edition 0.20.3, modified by OpenIDEA Lite for reader limits, missing formula results and Numbers compatibility.\n" +
             readFileSync(path.resolve(import.meta.dirname, "node_modules/xlsx/LICENSE"), "utf8"),
         });
       },

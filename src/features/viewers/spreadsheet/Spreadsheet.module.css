@@ -146,6 +146,15 @@
 .fill {
   background: color-mix(in srgb, var(--cell-color) 28%, var(--bg-editor));
 }
+/* Preserve pale fills on light surfaces. Keep their hues legible in dark mode. */
+@supports (background: light-dark(hsl(from currentColor h s max(l, 84)), currentColor)) {
+  .fill {
+    background: light-dark(
+      hsl(from var(--cell-color) h s max(l, 84)),
+      hsl(from var(--cell-color) h min(s, 45) min(l, 22))
+    );
+  }
+}
 .selected {
   background: var(--bg-selected);
 }
