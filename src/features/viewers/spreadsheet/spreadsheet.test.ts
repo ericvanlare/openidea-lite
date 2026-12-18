@@ -121,3 +121,46 @@ describe("read-only spreadsheet preview", () => {
     expect(failure(new Error("Unsupported password protection"))).toBe("locked");
   });
 });
+
+describe.each(["xlsx", "xlsm", "xlsb", "xls"] as const)("%s display values", (bookType) => {
+  it.each([false, true])("preserves dates, units, identifiers and errors (1904 system %s)", (date1904) => {
+    const sheet = utils.aoa_to_sheet([
+      [
+        { t: "n", v: date1904 ? 42735 : 44197, z: "yyyy-mm-dd" },
+        { t: "n", v: 0.25, z: "0%" },
+        { t: "n", v: 1234.5, z: '"£"#,##0.00' },
+        { t: "n", v: 0.5625, z: "hh:mm" },
+        { t: "n", v: 123, z: "00000" },
+        { t: "e", v: 7 },
+        false,
+        { t: "n", v: 0, f: "2-2" },
+        "001",
+        "hidden",
+        "end",
+      ],
+    ]);
+    sheet["!cols"] = Array.from({ length: 11 }, (_, i) => ({ hidden: i === 9 }));
+    const wb = utils.book_new();
+    utils.book_append_sheet(wb, sheet, "Visible");
+    utils.book_append_sheet(wb, utils.aoa_to_sheet([["hidden"]]), "Private");
+    utils.book_set_sheet_visibility(wb, 1, 1);
+    wb.Workbook!.WBProps = { date1904 };
+    const book = parse(new Uint8Array(write(wb, { type: "array", bookType, cellStyles: true })));
+    expect(book.sheets.map((s) => s.name)).toEqual(["Visible"]);
+    const shown = book.sheets[0]!;
+    expect(shown.cells.map((c) => c.text)).toEqual([
+      "2021-01-01",
+      "25%",
+      "£1,234.50",
+      "13:30",
+      "00123",
+      "#DIV/0!",
+      "FALSE",
+      "0",
+      "001",
+      "end",
+    ]);
+    expect(address(shown, shown.cells.at(-1)!)).toBe("K1");
+    expect(summary(shown, between(first, { r: 0, c: 9 }))).toEqual({ count: 10, sum: 1357.75, average: 339.4375 });
+  });
+});

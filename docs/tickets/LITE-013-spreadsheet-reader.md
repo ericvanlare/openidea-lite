@@ -24,7 +24,7 @@ Resolve xlsx, xls, xlsm, xlsb, ods and single-file numbers by extension before t
 
 ## Review 1 · Data fidelity
 
-The original plan assumed the parser's formatted value was sufficient. In the account fixture A2 arrived as 42490 with no display text. Formatting its date code produces 4/30/16. Use formatted text or format from the supplied code, keep text identifiers, and exclude dates and booleans from numeric summaries. Show saved results, which can be stale. SheetJS synthesizes zero for some XML formulas without a cache. Patch that specific conversion in both module entry points, and test a true zero beside an uncached formula. Label a missing result explicitly when detectable. Do not execute formulas, macros or links.
+In the Numbers account fixture, A2 must read `1 May 2020`. The original verification incorrectly accepted `4/30/16` by applying Excel's default date system to serial 42490. Read the original Numbers seconds relative to 1 January 2001 and apply the stored calendar and time fields without converting to the host time zone. Use the saved display pattern when supported and fall back to an ISO date with the time when present. Keep identifiers intact and exclude dates, durations and booleans from numeric summaries. Show saved results, which can be stale. SheetJS synthesizes zero for some XML formulas without a cache. Patch that specific conversion in both module entry points, and test a true zero beside an uncached formula. Label a missing result explicitly when detectable. Do not execute formulas, macros or links.
 
 Skip hidden sheets, hidden rows and columns when marked by the parser. Preserve the original cell coordinates. Present Numbers tables separately, with a note about simplified display. Support ordinary files. Numbers directory packages keep their existing tree behavior. Ignore non-grid sheets and report when no sheet can be shown.
 
@@ -45,6 +45,14 @@ Release checks cover real XLSX and Numbers inputs end to end, cached and missing
 The integration review used lite at `e2c163f2a`. Use the active editor tab to route Find, Next and Previous. Two views of one path can have independent queries. Let the IDE handle modified shortcuts such as Find Action. Reveal a result once per navigation so resizing a column after scrolling does not jump back to the last match.
 
 Copy one cell as plain text and ranges as tab-separated values with escaping where needed. Exclude values suppressed by number formats from selection statistics. Preserve a formula's saved empty string as blank. Show a missing result only when no cache is available. Ignore XML hyperlink metadata and bound XML cell records before materializing them. A reader limit must fail the workbook as a whole.
+
+## Format correctness review
+
+Check display values against an independent source before using them as expectations. The Numbers test builds a small IWA archive with explicit seconds, decimal coefficients and format references. Select the format that matches the stored value even when several references coexist. Keep dates, percentages, currency, elapsed time and base-formatted identifiers consistent across the grid, Find and Copy. Use English names and number conventions for the common built-in formats. Negative amounts keep a sign or parentheses when a color would otherwise carry the meaning. Some custom formats, error details and localized layouts remain approximate.
+
+Read ODS table visibility from named and automatic styles, including inherited styles. Track hidden or filtered rows, hidden columns and collapsed groups as runs. Resolve them before indexing displayed values. Read compact typed cells through the same bounded path as cells containing paragraphs. Keep the document's saved display text when provided.
+
+Run `pnpm vitest run src/features/viewers/spreadsheet` for the format regressions. The Excel cases use fixed serials in both date systems for XLSX, XLSM, XLSB and XLS. The ODS cases use inline XML and test original coordinates, Find, Copy and totals. The Numbers cases exercise formatting and date handling independently of the host time zone.
 
 ## Implementation notes
 

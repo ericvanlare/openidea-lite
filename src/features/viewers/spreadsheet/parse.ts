@@ -1,5 +1,6 @@
 // Imported only by the workbook worker. Never put raw cells, rich text or links in the DOM.
-import { read, SSF, utils, type CellObject, type WorkSheet } from "xlsx";
+import { read, SSF, utils, type WorkSheet } from "xlsx";
+import { formattedText, type WorkbookCell } from "./formats";
 import { FILE_LIMIT, keyOf, type Book, type Cell, type Failure, type Point, type Rect, type Sheet } from "./model";
 
 class TooLarge extends Error {}
@@ -14,25 +15,35 @@ function check(p: Point) {
     throw new TooLarge();
 }
 
-function axis(last: number, info?: { hidden?: boolean }[]) {
+// ODS stores visibility as runs, including large repeated blank tails.
+// Only materialize the portion addressable by this reader.
+function hidden(info: { hidden?: boolean }[] | undefined, runs: [number, number][] | undefined, limit: number) {
+  const mask = runs && new Uint8Array(Math.min(limit, runs.at(-1)?.[1] ?? 0));
+  if (mask && runs) for (const [start, end] of runs) mask.fill(1, start, end);
+  return (i: number) => info?.[i]?.hidden || mask?.[i] === 1;
+}
+
+function axis(last: number, isHidden: (index: number) => boolean) {
   const visible: number[] = [];
   const map = new Map<number, number>();
   for (let i = 0; i <= last; i++) {
-    if (info?.[i]?.hidden) continue;
+    if (isHidden(i)) continue;
     map.set(i, visible.length);
     visible.push(i);
   }
   return { visible, map };
 }
 
-function display(cell: CellObject, point: Point): Cell {
+function display(cell: WorkbookCell, point: Point): Cell {
   const value = cell.v;
-  const text = value == null && (cell.f || cell.F) ? null : (cell.w ?? utils.format_cell(cell));
+  const text =
+    value == null && (cell.f || cell.F || cell.liteMissing) ? null : (formattedText(cell) ?? utils.format_cell(cell));
   const result: Cell = { ...point, text };
   if (cell.f) result.formula = cell.f;
   if (typeof value === "number" && cell.t === "n" && Number.isFinite(value)) {
     result.alignRight = true;
-    if (typeof cell.z !== "string" || !SSF.is_date(cell.z)) result.numeric = value;
+    if (cell.liteSeconds === undefined && !cell.liteDuration && (typeof cell.z !== "string" || !SSF.is_date(cell.z)))
+      result.numeric = value;
   }
   const rgb = cell.s?.fgColor?.rgb;
   if (cell.s?.patternType === "solid" && typeof rgb === "string" && /^[0-9a-f]{6}$/i.test(rgb)) result.fill = "#" + rgb;
@@ -43,6 +54,8 @@ function normalize(name: string, ws: WorkSheet, budget: Budget): Sheet {
   let bottom = 0,
     right = 0;
   const cells: Cell[] = [];
+  const hiddenRow = hidden(ws["!rows"], ws["!liteRows"], 250000);
+  const hiddenColumn = hidden(ws["!cols"], ws["!liteCols"], 16384);
   const ranges = ws["!merges"] ?? [];
   const covered = new Set<number>();
   for (const range of ranges) {
@@ -63,11 +76,11 @@ function normalize(name: string, ws: WorkSheet, budget: Budget): Sheet {
   }
   for (const ref of Object.keys(ws)) {
     if (!/^[A-Z]+[1-9]\d*$/.test(ref)) continue;
-    const cell = ws[ref] as CellObject;
-    if (cell.v == null && !cell.f && !cell.F) continue;
+    const cell = ws[ref] as WorkbookCell;
+    if (cell.v == null && !cell.f && !cell.F && !cell.liteMissing) continue;
     const point = utils.decode_cell(ref);
     check(point);
-    if (covered.has(keyOf(point)) || ws["!rows"]?.[point.r]?.hidden || ws["!cols"]?.[point.c]?.hidden) continue;
+    if (covered.has(keyOf(point)) || hiddenRow(point.r) || hiddenColumn(point.c)) continue;
     bottom = Math.max(bottom, point.r);
     right = Math.max(right, point.c);
     const out = display(cell, point);
@@ -77,8 +90,8 @@ function normalize(name: string, ws: WorkSheet, budget: Budget): Sheet {
   }
   budget.axes -= bottom + right + 2;
   if (budget.axes < 0) throw new TooLarge();
-  const rows = axis(bottom, ws["!rows"]),
-    cols = axis(right, ws["!cols"]);
+  const rows = axis(bottom, hiddenRow),
+    cols = axis(right, hiddenColumn);
   // There may be no visible data, including a sheet whose only row is hidden.
   if (!rows.visible.length) rows.visible.push(bottom + 1);
   if (!cols.visible.length) cols.visible.push(right + 1);

@@ -36,39 +36,221 @@ diff --git a/xlsx.js b/xlsx.js
 @@ -16202 +16211 @@
 -					p.v = 0; p.t = "n";
 +					p.t = "z"; // Lite: no saved result. Do not invent a zero.
-@@ -23014 +23023 @@
+@@ -22773 +22782,20 @@
+-function parse_ods_styles(d, _opts, _nfm) {
++// Lite: table visibility can be inherited from a style in styles.xml.
++function lite_ods_style(opts, tag, kind) {
++	var styles = opts.liteTables || (opts.liteTables = Object.create(null));
++	if (kind === "style") {
++		opts.liteTable = tag.family === "table" ? tag.name : null;
++		if (opts.liteTable) styles[tag.name] = { parent: tag["parent-style-name"] };
++	} else if (opts.liteTable && tag.display != null) {
++		styles[opts.liteTable].hidden = !parsexmlbool(tag.display);
++	}
++}
++function lite_ods_hidden(opts, name) {
++	for (var n = 0; name && opts.liteTables && opts.liteTables[name]; ++n) {
++		if (n > 128) throw new Error("Invalid table style inheritance");
++		var style = opts.liteTables[name];
++		if (style.hidden != null) return style.hidden;
++		name = style.parent;
++	}
++	return false;
++}
++function parse_ods_styles(d, _opts, _nfm) {
+@@ -22781 +22809,4 @@
+-		/* Number Format Definitions */
++		case "style": case "table-properties":
++			lite_ods_style(_opts, parsexmltag(Rn[0], false), Rn[3]);
++			break;
++		/* Number Format Definitions */
+@@ -23014 +23045 @@
 -		var rowinfo = [], rowpeat = 1, colpeat = 1;
 +		var rowinfo = [], rowpeat = 1, colpeat = 1, liteCells = 0;
-@@ -23179 +23188,4 @@
+@@ -23016 +23047,17 @@
+-		var WB = {Names:[], WBProps:{}};
++		var WB = {Names:[], WBProps:{}, Sheets:[]};
++		// Keep hidden runs compact even for a million repeated empty rows.
++		var liteCol, liteRowGroups, liteColGroups;
++		function lite_group(stack) {
++			if (Rn[1] === "/") stack.pop();
++			else if (Rn[0].slice(-2) !== "/>") {
++				var display = parsexmltag(Rn[0], false).display;
++				stack.push(stack[stack.length-1] || (display != null && !parsexmlbool(display)));
++			}
++		}
++		function lite_axis(key, start, count, tag, groups) {
++			if (!Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(start + count)) throw new Error("Workbook limit");
++			if (groups[groups.length-1] || tag.visibility === "filter" || tag.visibility === "collapse") {
++				var runs = ws[key] || (ws[key] = []);
++				runs.push([start, start + count]);
++			}
++		}
+@@ -23040 +23087,2 @@
+-					SheetNames.push(sheetag.name);
++					WB.Sheets.push({name:sheetag.name, Hidden:lite_ods_hidden(opts, sheetag["style-name"]) ? 1 : 0});
++					SheetNames.push(sheetag.name);
+@@ -23050 +23098,2 @@
+-					intable = true;
++					liteCol = row_ol = 0; liteRowGroups = []; liteColGroups = []; arrayf = [];
++					intable = true;
+@@ -23055 +23104,2 @@
+-				if(Rn[1] === "/") --row_ol; else ++row_ol;
++				lite_group(liteRowGroups);
++				row_ol = liteRowGroups.length;
+@@ -23062 +23112,2 @@
+-				/* TODO: remove magic */
++				lite_axis("!liteRows", R, rowpeat, rowtag, liteRowGroups);
++				if (Rn[0].slice(-2) === "/>") { R += rowpeat; rowpeat = 1; break; }
+@@ -23082,18 +23133,3 @@
+-				if(Rn[0].charAt(Rn[0].length-2) === '/') {
+-					++C;
+-					ctag = parsexmltag(Rn[0], false);
+-					colpeat = parseInt(ctag['number-columns-repeated']||"1", 10)||1;
+-					q = ({t:'z', v:null});
+-					if(ctag.formula && opts.cellFormula != false) q.f = ods_to_csf_formula(unescapexml(ctag.formula));
+-					if(ctag["style-name"] && styles[ctag["style-name"]]) q.z = styles[ctag["style-name"]];
+-					if((ctag['数据类型'] || ctag['value-type']) == "string") {
+-						q.t = "s"; q.v = unescapexml(ctag['string-value'] || "");
+-						if(opts.dense) {
+-							if(!ws["!data"][R]) ws["!data"][R] = [];
+-							ws["!data"][R][C] = q;
+-						} else {
+-							ws[encode_col(C) + encode_row(R)] = q;
+-						}
+-					}
+-					C+= colpeat-1;
+-				} else if(Rn[1]!=='/') {
++				// Lite: self-closing cells may contain typed values or cached formulas.
++				var compact = Rn[0].slice(-2) === "/>";
++				if (Rn[1] !== "/") {
+@@ -23148 +23184,3 @@
+-						case 'date': q.t = 'd'; q.v = parseDate(ctag['date-value'], WB.WBProps.date1904);
++						case 'date':
++							if (!ctag['date-value']) { q.t = 'z'; break; }
++							q.t = 'd'; q.v = parseDate(ctag['date-value'], WB.WBProps.date1904);
+@@ -23150 +23188,5 @@
+-							if(!q.z) q.z = 'm/d/yy'; break;
++							if (!q.z) {
++								q.z = 'yyyy-mm-dd';
++								q.w = ctag['date-value'].replace("T", " ");
++							}
++							break;
+@@ -23152 +23194,4 @@
+-						case 'time': q.t = 'n'; q.v = parse_isodur(ctag['time-value'])/86400;
++						case 'time':
++							if (!ctag['time-value']) { q.t = 'z'; break; }
++							q.t = 'n'; q.v = parse_isodur(ctag['time-value'])/86400;
++							if (ctag['time-value'].charAt(0) === "-") q.v = -q.v;
+@@ -23154 +23199,3 @@
+-							if(!q.z) q.z = 'HH:MM:SS'; break;
++							if(!q.z) q.z = 'hh:mm:ss';
++							if (q.v < 0 || q.v >= 1) q.w = (q.v < 0 ? "-" : "") + SSF_format("[h]:mm:ss", Math.abs(q.v));
++							break;
+@@ -23163 +23210,3 @@
+-				} else {
++					if (!compact) break;
++				}
++				{
+@@ -23171 +23220,2 @@
+-						isstub = textpidx == 0;
++						isstub = !textpidx && ctag['string-value'] == null && !q.f;
++						if (q.f && !textpidx && ctag['string-value'] == null && ctag['value-type'] !== "string") q.v = null;
+@@ -23173 +23223,5 @@
+-					if(atag.Target) q.l = atag;
++					if (q.t === "n" && !isFinite(q.v)) q.v = null;
++					if (q.t === "b" && q.f && ctag["boolean-value"] == null) q.v = null;
++					if (!textp && q.v != null && !q.z && ctag["value-type"] === "percentage") q.liteFormat = {type:258};
++					if (!textp && q.v != null && !q.z && ctag["value-type"] === "currency" && /^[A-Z]{3}$/.test(ctag.currency)) q.liteFormat = {type:257, currency:ctag.currency};
++					if(atag.Target) q.l = atag;
+@@ -23179 +23233,5 @@
 -							for(var rpt = 0; rpt < rowpeat; ++rpt) {
 +							// Lite: guard repeated nonempty ODS cells before expansion.
-+							liteCells += rowpeat * parseInt(ctag['number-columns-repeated']||"1", 10);
++							if (!Number.isSafeInteger(colpeat) || colpeat < 1) throw new Error("Workbook limit");
++							liteCells += rowpeat * colpeat;
 +							if(!(liteCells >= 0 && liteCells <= 300000)) throw new Error("Workbook limit");
 +							for(var rpt = 0; rpt < rowpeat; ++rpt) {
-@@ -24392 +24404 @@
+@@ -23288 +23346,2 @@
+-				if(styletag["family"] == "table-cell" && number_format_map[styletag["data-style-name"]]) styles[styletag["name"]] = number_format_map[styletag["data-style-name"]];
++				lite_ods_style(opts, styletag, "style");
++				if(styletag["family"] == "table-cell" && number_format_map[styletag["data-style-name"]]) styles[styletag["name"]] = number_format_map[styletag["data-style-name"]];
+@@ -23294 +23353 @@
+-			case 'table-properties': break; // 17.15 <style:table-properties>
++			case 'table-properties': lite_ods_style(opts, parsexmltag(Rn[0], false), "table-properties"); break;
+@@ -23345 +23404,8 @@
+-			case 'table-column': break; // 9.1.6 <table:table-column>
++			case 'table-column':
++				if (intable && Rn[1] !== "/") {
++					var coltag = parsexmltag(Rn[0], false);
++					var width = +(coltag["number-columns-repeated"] || 1);
++					lite_axis("!liteCols", liteCol, width, coltag, liteColGroups);
++					liteCol += width;
++				}
++				break;
+@@ -23349 +23415 @@
+-			case 'table-column-group': break; // 9.1.10 <table:table-column-group>
++			case 'table-column-group': if (intable) lite_group(liteColGroups); break;
+@@ -23556 +23622,3 @@
+-	var wb = parse_content_xml(utf8read(content), opts, Styles);
++	// Lite: never expand repeated empty/covered cells for style metadata.
++	opts.sheetStubs = false;
++	var wb = parse_content_xml(utf8read(content), opts, Styles);
+@@ -24131 +24199,2 @@
+-  var mantissa = buf[offset + 14] & 1;
++  // Lite: round decimal128 once, when converting the exact digits to binary64.
++  var mantissa = BigInt(buf[offset + 14] & 1);
+@@ -24133,2 +24202,2 @@
+-    mantissa = mantissa * 256 + buf[j];
+-  return (buf[offset + 15] & 128 ? -mantissa : mantissa) * Math.pow(10, exp - 6176);
++    mantissa = mantissa * 256n + BigInt(buf[j]);
++  return Number((buf[offset + 15] & 128 ? "-" : "") + mantissa + "e" + (exp - 6176));
+@@ -24392 +24461 @@
 -function parse_snappy_chunk(type, buf) {
 +function parse_snappy_chunk(type, buf, budget) {
-@@ -24396 +24408,3 @@
+@@ -24396 +24465,3 @@
 -  var usz = parse_varint49(buf, ptr);
 +  var usz = parse_varint49(buf, ptr), produced = 0;
 +  // Lite: IWA chunks expand separately inside a Numbers archive.
 +  if (budget && !(usz >= 0 && (budget.remaining -= usz) >= 0)) throw new Error("Workbook limit");
-@@ -24418 +24432,2 @@
+@@ -24418 +24489,2 @@
 -      chunks.push(buf[subarray](l, l + len));
 +      if ((produced += len) > usz || l + len > buf.length) throw new Error("Invalid IWA length");
 +      chunks.push(buf[subarray](l, l + len));
-@@ -24439 +24454,2 @@
+@@ -24439 +24511,2 @@
 -      var j = chunks.length - 1, off = offset;
 +      if ((produced += length) > usz) throw new Error("Invalid IWA length");
 +      var j = chunks.length - 1, off = offset;
-@@ -24477 +24493 @@
+@@ -24477 +24550 @@
 -function decompress_iwa_file(buf) {
 +function decompress_iwa_file(buf, budget) {
-@@ -24486 +24502 @@
+@@ -24486 +24559 @@
 -    out.push.apply(out, parse_snappy_chunk(t, buf[subarray](l, l + len)));
 +    out.push.apply(out, parse_snappy_chunk(t, buf[subarray](l, l + len), budget));
-@@ -24729 +24745,38 @@
--function parse_new_storage(buf, lut, opts) {
+@@ -24532 +24605,13 @@
+-function numbers_format_cell(cell, t, flags, ofmt, nfmt) {
++// Lite: expose only display fields from TSK.FormatStructArchive. The viewer
++// formats Numbers dates directly from their epoch, independently of Excel.
++function lite_numbers_format(cell, t, seconds, fmt) {
++  if (t === 5) cell.liteSeconds = seconds;
++  if (t === 7) cell.liteDuration = true;
++  if (!fmt || (t !== 2 && t !== 5 && t !== 10)) return;
++  function num(i) { return fmt[i] && varint_to_i32(fmt[i][0].data); }
++  function text(i) { return fmt[i] && fmt[i][0].data.length <= 512 ? u8str(fmt[i][0].data) : ""; }
++  cell.liteFormat = { type: num(1), places: num(2), currency: text(3),
++    negative: num(4), grouping: !!num(5), base: num(8), width: num(9),
++    signed: !!num(10), pattern: text(14) };
++}
++function numbers_format_cell(cell, t, flags, ofmt, nfmt) {
+@@ -24707 +24792 @@
+-      ret = { t: "e", v: 0 };
++      ret = { t: "e", v: 0, w: "#ERROR!" };
+@@ -24723 +24808,2 @@
+-  if (zidx > -1)
++  lite_numbers_format(ret, t, dc, lut.ofmt[zidx]);
++  if (zidx > -1 && lut.ofmt[zidx])
+@@ -24728 +24814,38 @@
+-}
++}
 +// Lite: resolve direct RGB fills once per table. Missing or unsupported
 +// decorations should not make otherwise readable cells unavailable.
 +function lite_numbers_fills(M, styleRef) {
@@ -106,37 +288,54 @@ diff --git a/xlsx.js b/xlsx.js
 +  } catch (e) { /* No usable style table. */ }
 +  return fills;
 +}
-+function parse_new_storage(buf, lut, opts) {
-@@ -24755 +24808,2 @@
+@@ -24755 +24878,2 @@
 -  doff += popcnt(fields & 480) * 4;
 +  var fill = (fields & 32) && lut.fills && doff + 4 <= buf.length && lut.fills[dv.getUint32(doff, true)];
 +  doff += popcnt(fields & 480) * 4;
-@@ -24812 +24866,2 @@
+@@ -24792 +24916 @@
+-      ret = { t: "e", v: 0 };
++      ret = { t: "e", v: 0, w: "#ERROR!" };
+@@ -24812,3 +24936,8 @@
 -  if (fields & 516096) {
+-    if (zidx == -1)
+-      zidx = dv.getUint32(doff, true);
++  if (t === 0 && fidx >= 0) ret.liteMissing = true;
 +  if (fill) ret.s = { patternType: "solid", fgColor: { rgb: fill } };
-+  if (fields & 516096) {
-@@ -25224 +25279,2 @@
++  // There can be several format IDs. Select by value type and advance
++  // over every ID before reading the comment index.
++  var wanted = t === 5 ? 32768 : t === 7 ? 65536 : t === 10 ? 16384 : 8192;
++  if (!(fields & wanted) && (t === 10 || t === 2)) wanted = 24576;
++  for (var bit = 8192; bit <= 262144; bit *= 2) if (fields & bit) {
++    if (wanted & bit) zidx = dv.getUint32(doff, true);
+@@ -24817 +24946,2 @@
+-  if (fields & 524288) {
++  lite_numbers_format(ret, t, dc, lut.nfmt[zidx]);
++  if (fields & 524288) {
+@@ -24823 +24953 @@
+-  if (zidx > -1)
++  if (zidx > -1 && lut.nfmt[zidx])
+@@ -25224 +25354,2 @@
 -  var tile = parse_shallow(store[3][0].data);
 +  if (opts.cellStyles && store[5]) lut.fills = lite_numbers_fills(M, store[5][0]);
 +  var tile = parse_shallow(store[3][0].data);
-@@ -25264 +25320,2 @@
+@@ -25264 +25395,2 @@
 -    ws["!merges"] = (_j = parse_shallow(ref.data)) == null ? void 0 : _j[1].map(function(pi) {
 +    // Lite: Numbers can store a MergeRegionMapArchive with no ranges.
 +    ws["!merges"] = (parse_shallow(ref.data)[1] || []).map(function(pi) {
-@@ -25363 +25420,2 @@
+@@ -25363 +25495,2 @@
 -  var _a, _b, _c, _d, _e, _f, _g;
 +  var budget = { remaining: 67108864 };
 +  var _a, _b, _c, _d, _e, _f, _g;
-@@ -25376 +25434 @@
+@@ -25376 +25509 @@
 -      o = decompress_iwa_file(s.content);
 +      o = decompress_iwa_file(s.content, budget);
-@@ -25378 +25436 @@
+@@ -25378 +25511 @@
 -      return console.log("?? " + s.content.length + " " + (e.message || e));
 +      throw e; // Lite: do not silently drop part of a table.
-@@ -25384 +25442 @@
+@@ -25384 +25517 @@
 -      return console.log("## " + (e.message || e));
 +      throw e;
-@@ -26481 +26539 @@
+@@ -26481 +26614 @@
 -	} catch(e) { if(opts.WTF) throw e; }
 +	} catch(e) { if(opts.WTF || (e && e.message === "Workbook limit")) throw e; }
 diff --git a/xlsx.mjs b/xlsx.mjs
@@ -177,39 +376,221 @@ diff --git a/xlsx.mjs b/xlsx.mjs
 @@ -16291 +16300 @@
 -					p.v = 0; p.t = "n";
 +					p.t = "z"; // Lite: no saved result. Do not invent a zero.
-@@ -23119 +23128 @@
+@@ -22878 +22887,20 @@
+-function parse_ods_styles(d/*:string*/, _opts, _nfm) {
++// Lite: table visibility can be inherited from a style in styles.xml.
++function lite_ods_style(opts, tag, kind) {
++	var styles = opts.liteTables || (opts.liteTables = Object.create(null));
++	if (kind === "style") {
++		opts.liteTable = tag.family === "table" ? tag.name : null;
++		if (opts.liteTable) styles[tag.name] = { parent: tag["parent-style-name"] };
++	} else if (opts.liteTable && tag.display != null) {
++		styles[opts.liteTable].hidden = !parsexmlbool(tag.display);
++	}
++}
++function lite_ods_hidden(opts, name) {
++	for (var n = 0; name && opts.liteTables && opts.liteTables[name]; ++n) {
++		if (n > 128) throw new Error("Invalid table style inheritance");
++		var style = opts.liteTables[name];
++		if (style.hidden != null) return style.hidden;
++		name = style.parent;
++	}
++	return false;
++}
++function parse_ods_styles(d/*:string*/, _opts, _nfm) {
+@@ -22886 +22914,4 @@
+-		/* Number Format Definitions */
++		case "style": case "table-properties":
++			lite_ods_style(_opts, parsexmltag(Rn[0], false), Rn[3]);
++			break;
++		/* Number Format Definitions */
+@@ -23119 +23150 @@
 -		var rowinfo/*:Array<RowInfo>*/ = [], rowpeat = 1, colpeat = 1;
 +		var rowinfo/*:Array<RowInfo>*/ = [], rowpeat = 1, colpeat = 1, liteCells = 0;
-@@ -23284 +23293,4 @@
+@@ -23121 +23152,17 @@
+-		var WB = {Names:[], WBProps:{}};
++		var WB = {Names:[], WBProps:{}, Sheets:[]};
++		// Keep hidden runs compact even for a million repeated empty rows.
++		var liteCol, liteRowGroups, liteColGroups;
++		function lite_group(stack) {
++			if (Rn[1] === "/") stack.pop();
++			else if (Rn[0].slice(-2) !== "/>") {
++				var display = parsexmltag(Rn[0], false).display;
++				stack.push(stack[stack.length-1] || (display != null && !parsexmlbool(display)));
++			}
++		}
++		function lite_axis(key, start, count, tag, groups) {
++			if (!Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(start + count)) throw new Error("Workbook limit");
++			if (groups[groups.length-1] || tag.visibility === "filter" || tag.visibility === "collapse") {
++				var runs = ws[key] || (ws[key] = []);
++				runs.push([start, start + count]);
++			}
++		}
+@@ -23145 +23192,2 @@
+-					SheetNames.push(sheetag.name);
++					WB.Sheets.push({name:sheetag.name, Hidden:lite_ods_hidden(opts, sheetag["style-name"]) ? 1 : 0});
++					SheetNames.push(sheetag.name);
+@@ -23155 +23203,2 @@
+-					intable = true;
++					liteCol = row_ol = 0; liteRowGroups = []; liteColGroups = []; arrayf = [];
++					intable = true;
+@@ -23160 +23209,2 @@
+-				if(Rn[1] === "/") --row_ol; else ++row_ol;
++				lite_group(liteRowGroups);
++				row_ol = liteRowGroups.length;
+@@ -23167 +23217,2 @@
+-				/* TODO: remove magic */
++				lite_axis("!liteRows", R, rowpeat, rowtag, liteRowGroups);
++				if (Rn[0].slice(-2) === "/>") { R += rowpeat; rowpeat = 1; break; }
+@@ -23187,18 +23238,3 @@
+-				if(Rn[0].charAt(Rn[0].length-2) === '/') {
+-					++C;
+-					ctag = parsexmltag(Rn[0], false);
+-					colpeat = parseInt(ctag['number-columns-repeated']||"1", 10)||1;
+-					q = ({t:'z', v:null/*:: , z:null, w:"",c:[]*/}/*:any*/);
+-					if(ctag.formula && opts.cellFormula != false) q.f = ods_to_csf_formula(unescapexml(ctag.formula));
+-					if(ctag["style-name"] && styles[ctag["style-name"]]) q.z = styles[ctag["style-name"]];
+-					if((ctag['数据类型'] || ctag['value-type']) == "string") {
+-						q.t = "s"; q.v = unescapexml(ctag['string-value'] || "");
+-						if(opts.dense) {
+-							if(!ws["!data"][R]) ws["!data"][R] = [];
+-							ws["!data"][R][C] = q;
+-						} else {
+-							ws[encode_col(C) + encode_row(R)] = q;
+-						}
+-					}
+-					C+= colpeat-1;
+-				} else if(Rn[1]!=='/') {
++				// Lite: self-closing cells may contain typed values or cached formulas.
++				var compact = Rn[0].slice(-2) === "/>";
++				if (Rn[1] !== "/") {
+@@ -23253 +23289,3 @@
+-						case 'date': q.t = 'd'; q.v = parseDate(ctag['date-value'], WB.WBProps.date1904);
++						case 'date':
++							if (!ctag['date-value']) { q.t = 'z'; break; }
++							q.t = 'd'; q.v = parseDate(ctag['date-value'], WB.WBProps.date1904);
+@@ -23255 +23293,5 @@
+-							if(!q.z) q.z = 'm/d/yy'; break;
++							if (!q.z) {
++								q.z = 'yyyy-mm-dd';
++								q.w = ctag['date-value'].replace("T", " ");
++							}
++							break;
+@@ -23257 +23299,4 @@
+-						case 'time': q.t = 'n'; q.v = parse_isodur(ctag['time-value'])/86400;
++						case 'time':
++							if (!ctag['time-value']) { q.t = 'z'; break; }
++							q.t = 'n'; q.v = parse_isodur(ctag['time-value'])/86400;
++							if (ctag['time-value'].charAt(0) === "-") q.v = -q.v;
+@@ -23259 +23304,3 @@
+-							if(!q.z) q.z = 'HH:MM:SS'; break;
++							if(!q.z) q.z = 'hh:mm:ss';
++							if (q.v < 0 || q.v >= 1) q.w = (q.v < 0 ? "-" : "") + SSF_format("[h]:mm:ss", Math.abs(q.v));
++							break;
+@@ -23268 +23315,3 @@
+-				} else {
++					if (!compact) break;
++				}
++				{
+@@ -23276 +23325,2 @@
+-						isstub = textpidx == 0;
++						isstub = !textpidx && ctag['string-value'] == null && !q.f;
++						if (q.f && !textpidx && ctag['string-value'] == null && ctag['value-type'] !== "string") q.v = null;
+@@ -23278 +23328,5 @@
+-					if(atag.Target) q.l = atag;
++					if (q.t === "n" && !isFinite(q.v)) q.v = null;
++					if (q.t === "b" && q.f && ctag["boolean-value"] == null) q.v = null;
++					if (!textp && q.v != null && !q.z && ctag["value-type"] === "percentage") q.liteFormat = {type:258};
++					if (!textp && q.v != null && !q.z && ctag["value-type"] === "currency" && /^[A-Z]{3}$/.test(ctag.currency)) q.liteFormat = {type:257, currency:ctag.currency};
++					if(atag.Target) q.l = atag;
+@@ -23284 +23338,5 @@
 -							for(var rpt = 0; rpt < rowpeat; ++rpt) {
 +							// Lite: guard repeated nonempty ODS cells before expansion.
-+							liteCells += rowpeat * parseInt(ctag['number-columns-repeated']||"1", 10);
++							if (!Number.isSafeInteger(colpeat) || colpeat < 1) throw new Error("Workbook limit");
++							liteCells += rowpeat * colpeat;
 +							if(!(liteCells >= 0 && liteCells <= 300000)) throw new Error("Workbook limit");
 +							for(var rpt = 0; rpt < rowpeat; ++rpt) {
-@@ -24497 +24509 @@
+@@ -23393 +23451,2 @@
+-				if(styletag["family"] == "table-cell" && number_format_map[styletag["data-style-name"]]) styles[styletag["name"]] = number_format_map[styletag["data-style-name"]];
++				lite_ods_style(opts, styletag, "style");
++				if(styletag["family"] == "table-cell" && number_format_map[styletag["data-style-name"]]) styles[styletag["name"]] = number_format_map[styletag["data-style-name"]];
+@@ -23399 +23458 @@
+-			case 'table-properties': break; // 17.15 <style:table-properties>
++			case 'table-properties': lite_ods_style(opts, parsexmltag(Rn[0], false), "table-properties"); break;
+@@ -23450 +23509,8 @@
+-			case 'table-column': break; // 9.1.6 <table:table-column>
++			case 'table-column':
++				if (intable && Rn[1] !== "/") {
++					var coltag = parsexmltag(Rn[0], false);
++					var width = +(coltag["number-columns-repeated"] || 1);
++					lite_axis("!liteCols", liteCol, width, coltag, liteColGroups);
++					liteCol += width;
++				}
++				break;
+@@ -23454 +23520 @@
+-			case 'table-column-group': break; // 9.1.10 <table:table-column-group>
++			case 'table-column-group': if (intable) lite_group(liteColGroups); break;
+@@ -23661 +23727,3 @@
+-	var wb = parse_content_xml(utf8read(content), opts, Styles);
++	// Lite: never expand repeated empty/covered cells for style metadata.
++	opts.sheetStubs = false;
++	var wb = parse_content_xml(utf8read(content), opts, Styles);
+@@ -24236 +24304,2 @@
+-  var mantissa = buf[offset + 14] & 1;
++  // Lite: round decimal128 once, when converting the exact digits to binary64.
++  var mantissa = BigInt(buf[offset + 14] & 1);
+@@ -24238,2 +24307,2 @@
+-    mantissa = mantissa * 256 + buf[j];
+-  return (buf[offset + 15] & 128 ? -mantissa : mantissa) * Math.pow(10, exp - 6176);
++    mantissa = mantissa * 256n + BigInt(buf[j]);
++  return Number((buf[offset + 15] & 128 ? "-" : "") + mantissa + "e" + (exp - 6176));
+@@ -24497 +24566 @@
 -function parse_snappy_chunk(type, buf) {
 +function parse_snappy_chunk(type, buf, budget) {
-@@ -24501 +24513,3 @@
+@@ -24501 +24570,3 @@
 -  var usz = parse_varint49(buf, ptr);
 +  var usz = parse_varint49(buf, ptr), produced = 0;
 +  // Lite: IWA chunks expand separately inside a Numbers archive.
 +  if (budget && !(usz >= 0 && (budget.remaining -= usz) >= 0)) throw new Error("Workbook limit");
-@@ -24523 +24537,2 @@
+@@ -24523 +24594,2 @@
 -      chunks.push(buf[subarray](l, l + len));
 +      if ((produced += len) > usz || l + len > buf.length) throw new Error("Invalid IWA length");
 +      chunks.push(buf[subarray](l, l + len));
-@@ -24544 +24559,2 @@
+@@ -24544 +24616,2 @@
 -      var j = chunks.length - 1, off = offset;
 +      if ((produced += length) > usz) throw new Error("Invalid IWA length");
 +      var j = chunks.length - 1, off = offset;
-@@ -24582 +24598 @@
+@@ -24582 +24655 @@
 -function decompress_iwa_file(buf) {
 +function decompress_iwa_file(buf, budget) {
-@@ -24591 +24607 @@
+@@ -24591 +24664 @@
 -    out.push.apply(out, parse_snappy_chunk(t, buf[subarray](l, l + len)));
 +    out.push.apply(out, parse_snappy_chunk(t, buf[subarray](l, l + len), budget));
-@@ -24834 +24850,38 @@
--function parse_new_storage(buf, lut, opts) {
+@@ -24637 +24710,13 @@
+-function numbers_format_cell(cell, t, flags, ofmt, nfmt) {
++// Lite: expose only display fields from TSK.FormatStructArchive. The viewer
++// formats Numbers dates directly from their epoch, independently of Excel.
++function lite_numbers_format(cell, t, seconds, fmt) {
++  if (t === 5) cell.liteSeconds = seconds;
++  if (t === 7) cell.liteDuration = true;
++  if (!fmt || (t !== 2 && t !== 5 && t !== 10)) return;
++  function num(i) { return fmt[i] && varint_to_i32(fmt[i][0].data); }
++  function text(i) { return fmt[i] && fmt[i][0].data.length <= 512 ? u8str(fmt[i][0].data) : ""; }
++  cell.liteFormat = { type: num(1), places: num(2), currency: text(3),
++    negative: num(4), grouping: !!num(5), base: num(8), width: num(9),
++    signed: !!num(10), pattern: text(14) };
++}
++function numbers_format_cell(cell, t, flags, ofmt, nfmt) {
+@@ -24812 +24897 @@
+-      ret = { t: "e", v: 0 };
++      ret = { t: "e", v: 0, w: "#ERROR!" };
+@@ -24828 +24913,2 @@
+-  if (zidx > -1)
++  lite_numbers_format(ret, t, dc, lut.ofmt[zidx]);
++  if (zidx > -1 && lut.ofmt[zidx])
+@@ -24833 +24919,38 @@
+-}
++}
 +// Lite: resolve direct RGB fills once per table. Missing or unsupported
 +// decorations should not make otherwise readable cells unavailable.
 +function lite_numbers_fills(M, styleRef) {
@@ -247,36 +628,53 @@ diff --git a/xlsx.mjs b/xlsx.mjs
 +  } catch (e) { /* No usable style table. */ }
 +  return fills;
 +}
-+function parse_new_storage(buf, lut, opts) {
-@@ -24860 +24913,2 @@
+@@ -24860 +24983,2 @@
 -  doff += popcnt(fields & 480) * 4;
 +  var fill = (fields & 32) && lut.fills && doff + 4 <= buf.length && lut.fills[dv.getUint32(doff, true)];
 +  doff += popcnt(fields & 480) * 4;
-@@ -24917 +24971,2 @@
+@@ -24897 +25021 @@
+-      ret = { t: "e", v: 0 };
++      ret = { t: "e", v: 0, w: "#ERROR!" };
+@@ -24917,3 +25041,8 @@
 -  if (fields & 516096) {
+-    if (zidx == -1)
+-      zidx = dv.getUint32(doff, true);
++  if (t === 0 && fidx >= 0) ret.liteMissing = true;
 +  if (fill) ret.s = { patternType: "solid", fgColor: { rgb: fill } };
-+  if (fields & 516096) {
-@@ -25329 +25384,2 @@
++  // There can be several format IDs. Select by value type and advance
++  // over every ID before reading the comment index.
++  var wanted = t === 5 ? 32768 : t === 7 ? 65536 : t === 10 ? 16384 : 8192;
++  if (!(fields & wanted) && (t === 10 || t === 2)) wanted = 24576;
++  for (var bit = 8192; bit <= 262144; bit *= 2) if (fields & bit) {
++    if (wanted & bit) zidx = dv.getUint32(doff, true);
+@@ -24922 +25051,2 @@
+-  if (fields & 524288) {
++  lite_numbers_format(ret, t, dc, lut.nfmt[zidx]);
++  if (fields & 524288) {
+@@ -24928 +25058 @@
+-  if (zidx > -1)
++  if (zidx > -1 && lut.nfmt[zidx])
+@@ -25329 +25459,2 @@
 -  var tile = parse_shallow(store[3][0].data);
 +  if (opts.cellStyles && store[5]) lut.fills = lite_numbers_fills(M, store[5][0]);
 +  var tile = parse_shallow(store[3][0].data);
-@@ -25369 +25425,2 @@
+@@ -25369 +25500,2 @@
 -    ws["!merges"] = (_j = parse_shallow(ref.data)) == null ? void 0 : _j[1].map(function(pi) {
 +    // Lite: Numbers can store a MergeRegionMapArchive with no ranges.
 +    ws["!merges"] = (parse_shallow(ref.data)[1] || []).map(function(pi) {
-@@ -25468 +25525,2 @@
+@@ -25468 +25600,2 @@
 -  var _a, _b, _c, _d, _e, _f, _g;
 +  var budget = { remaining: 67108864 };
 +  var _a, _b, _c, _d, _e, _f, _g;
-@@ -25481 +25539 @@
+@@ -25481 +25614 @@
 -      o = decompress_iwa_file(s.content);
 +      o = decompress_iwa_file(s.content, budget);
-@@ -25483 +25541 @@
+@@ -25483 +25616 @@
 -      return console.log("?? " + s.content.length + " " + (e.message || e));
 +      throw e; // Lite: do not silently drop part of a table.
-@@ -25489 +25547 @@
+@@ -25489 +25622 @@
 -      return console.log("## " + (e.message || e));
 +      throw e;
-@@ -26586 +26644 @@
+@@ -26586 +26719 @@
 -	} catch(e) { if(opts.WTF) throw e; }
 +	} catch(e) { if(opts.WTF || (e && e.message === "Workbook limit")) throw e; }

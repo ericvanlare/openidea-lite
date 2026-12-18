@@ -1,5 +1,7 @@
 import { expect, it } from "vitest";
 import { CFB } from "xlsx";
+import { formattedText } from "./formats";
+import { between, copyText, indexSheet, matches, summary } from "./model";
 import { parse } from "./parse";
 
 // Minimal synthetic Numbers archive. Recreate an empty merge list without
@@ -50,6 +52,10 @@ function checklist(merge: "empty" | "one" | "invalid", color = true) {
     packet(8, 6004, message(11, color ? fill : [])),
     packet(9, 6144, ranges),
   ].flat();
+  return archive(data);
+}
+
+function archive(data: number[]) {
   // Single Snappy literal with a two-byte length.
   const chunk = [...varint(data.length), 244, (data.length - 1) & 255, (data.length - 1) >>> 8, ...data];
   const bytes = Uint8Array.from([0, chunk.length & 255, chunk.length >>> 8, 0, ...chunk]);
@@ -71,4 +77,123 @@ it("preserves actual Numbers merges and accepts styles with no fill", () => {
 });
 it("does not treat a broken merge record as an empty archive", () => {
   expect(() => parse(checklist("invalid"))).toThrow();
+});
+
+// Small version 5 data records, with literal decimal coefficients and seconds
+// since 2001-01-01. No spreadsheet writer or platform date conversion involved.
+function formatsWorkbook() {
+  function date(seconds: number) {
+    const bytes = new Uint8Array(8);
+    new DataView(bytes.buffer).setFloat64(0, seconds, true);
+    return [...bytes];
+  }
+  function decimal(coefficient: number, power: number) {
+    const bytes = new Uint8Array(16);
+    const dv = new DataView(bytes.buffer);
+    dv.setUint32(0, Math.abs(coefficient), true);
+    dv.setUint16(14, ((6176 + power) << 1) | (coefficient < 0 ? 0x8000 : 0), true);
+    return [...bytes];
+  }
+  function record(type: number, flags: number, body: number[], ...ids: number[]) {
+    return [
+      5,
+      type,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      flags & 255,
+      (flags >> 8) & 255,
+      flags >> 16,
+      0,
+      ...body,
+      ...ids.flatMap((id) => [id, 0, 0, 0]),
+    ];
+  }
+  const cells = [
+    record(5, 0x8004, date(609984000), 1),
+    record(5, 0x8004, date(610033500), 2),
+    record(5, 4, date(-86400)),
+    record(2, 0x2001, decimal(25, -2), 3),
+    record(10, 0x4001, decimal(250, 0), 4),
+    record(10, 0x6001, decimal(-123450, -2), 3, 4),
+    record(5, 0x8004, date(0), 5),
+    record(7, 0x12002, date(5400), 3, 6),
+    record(2, 0x2001, decimal(170, 0), 7),
+    record(8, 0, []),
+    record(0, 0x200, [], 1),
+  ];
+  const bytes: number[] = [],
+    offsets: number[] = [];
+  for (const cell of cells) {
+    offsets.push(bytes.length & 255, bytes.length >> 8);
+    bytes.push(...cell);
+  }
+  const row = message(5, int(1, 0), int(2, cells.length), message(6, bytes), message(7, offsets));
+  const store = message(4, message(3, message(1, ref(2, 5))), message(9, message(1, int(1, 0), int(2, 0))), ref(22, 6));
+  const text = (field: number, value: string) => message(field, [...new TextEncoder().encode(value)]);
+  const format = (id: number, type: number, ...props: number[][]) =>
+    message(3, int(1, id), message(6, int(1, type), ...props));
+  return archive(
+    [
+      packet(1, 1, ref(1, 2)),
+      packet(2, 2, text(1, "Statement"), ref(2, 3)),
+      packet(3, 6000, ref(2, 4)),
+      packet(4, 6001, store, int(6, 1), int(7, cells.length)),
+      packet(5, 6002, int(4, 1), row, int(7, 1)),
+      packet(
+        6,
+        6005,
+        int(1, 2),
+        format(1, 261, text(14, "d MMM yyyy")),
+        format(2, 261, text(14, "yyyy-MM-dd HH:mm")),
+        format(3, 258, int(2, 0)),
+        format(4, 257, int(2, 2), text(3, "GBP"), int(4, 2), int(5, 1)),
+        format(5, 261, text(14, "h:mm:ss a")),
+        format(6, 268, int(7, 1), int(15, 4), int(16, 8), int(40, 0)),
+        format(7, 269, int(8, 16), int(9, 4)),
+      ),
+    ].flat(),
+  );
+}
+
+it("keeps the Numbers epoch, wall time, money, percentages and duration units in display, Find and Copy", () => {
+  const book = { ...parse(formatsWorkbook()), fingerprint: "formats" };
+  const sheet = book.sheets[0]!;
+  const range = between({ r: 0, c: 0 }, { r: 0, c: 10 });
+  const expected = [
+    "1 May 2020",
+    "2020-05-01 13:45",
+    "2000-12-31",
+    "25%",
+    "£250.00",
+    "(£1,234.50)",
+    "12:00:00 AM",
+    "1h 30m",
+    "00AA",
+    "#ERROR!",
+    null,
+  ];
+  expect(sheet.cells.map((c) => c.text)).toEqual(expected);
+  expect(matches(book, "£250.00").map((m) => m.cell.c)).toEqual([4]);
+  expect(copyText(indexSheet(sheet).cells, range, "?")).toBe(expected.map((v) => v ?? "?").join("\t"));
+  expect(summary(sheet, range)).toEqual({ count: 11, sum: -814.25, average: -814.25 / 4 });
+});
+
+it("keeps identifiers intact in automatic number formats and signs visible without color", () => {
+  const id = { t: "n" as const, v: 1234567890123456 };
+  expect(formattedText({ ...id, liteFormat: { type: 256, places: 253 } })).toBe("1234567890123456");
+  expect(formattedText({ ...id, liteFormat: { type: 256, grouping: true } })).toBe("1,234,567,890,123,456");
+  expect(formattedText({ t: "n", v: -0.125, liteFormat: { type: 258, places: 1, negative: 1 } })).toBe("-12.5%");
+});
+
+it("falls back to unambiguous dates if a Numbers format is missing or unsupported", () => {
+  const cell = { t: "n" as const, v: 0, liteSeconds: 610033500 };
+  expect(formattedText({ ...cell, liteFormat: { type: 261, pattern: "qqq y" } })).toBe("2020-05-01 13:45:00");
+  expect(formattedText({ ...cell, liteFormat: { type: 261, pattern: "EEE, d MMM yyyy 'at' h:mm a" } })).toBe(
+    "Fri, 1 May 2020 at 1:45 PM",
+  );
+  expect(formattedText({ ...cell, liteSeconds: 0 })).toBe("2001-01-01");
 });
