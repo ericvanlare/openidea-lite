@@ -2,6 +2,7 @@ import type { EditorState } from "@codemirror/state";
 import { createContext, useContext, useEffect, useRef, type ComponentType, type ReactNode } from "react";
 import { PaneShownProvider, usePaneShown } from "@/ui/paneShown";
 import type { Location, SymbolKind } from "@/bindings";
+import type { MenuItem } from "@/ui/Menu";
 import type { DragData } from "@/ui/pointerDrag";
 import { create } from "zustand";
 
@@ -19,6 +20,9 @@ export interface EditorInput {
 export interface EditorKindContribution {
   kind: string;
   component: ComponentType<{ input: EditorInput }>;
+  /** Controls for this pane and their entries in Tab Actions, including in narrow splits. */
+  tabActions?: ComponentType<{ tabId: string }>;
+  tabMenu?(tabId: string): MenuItem[];
   title: (input: EditorInput) => string;
   /**
    * The tab's name can be edited in place (agent session tabs). `title` is already

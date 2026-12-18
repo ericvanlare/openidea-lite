@@ -39,7 +39,7 @@ import {
   isSvgPath,
   wantsHexView,
 } from "./fileKinds";
-import { pdfActions } from "./pdf/actions";
+import { pdfActions, pdfOpenIn, pdfTabMenu } from "./pdf/actions";
 import { ImageViewer, toggleChessboard, useImageViewers } from "./ImageViewer";
 import { HexViewer } from "./HexViewer";
 import { MediaViewer } from "./MediaViewer";
@@ -225,6 +225,8 @@ export function activate(): () => void {
     }),
     registerEditorKind({
       kind: "pdf",
+      tabActions: lazyComponent(() => import("./pdf/PdfControls").then((m) => m.PdfTabActions)),
+      tabMenu: pdfTabMenu,
       component: lazyComponent(() => import("./pdf/PdfViewer").then((m) => m.PdfViewer)),
       title: titleOf,
       icon: iconOf,
@@ -316,6 +318,7 @@ export function activate(): () => void {
       items: (_menu, { paths: [path] }) =>
         path === activeEditor()?.ctx.path && canExtractImages() ? [{ kind: "action", action: EXTRACT_IMAGES }] : [],
     }),
+    registerMenuGroup({ id: "viewers.pdf.preview", menus: ["openIn"], items: (_, ctx) => pdfOpenIn(ctx) }),
     registerActions([...pdfActions(), ...imageActions(), ...markdownActions(), ...markdownPreviewFontActions()]),
   ];
   return () => disposers.reverse().forEach((d) => d());

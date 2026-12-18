@@ -1,15 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { canOpenWithSystemApp } from "@/platform/fileManager";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { writeClipboardText } from "@/platform/clipboard";
+import { setContext, useContextKeys } from "@/platform/context";
 import { executeAction } from "@/platform/actions";
 import { registerKeyClaim, shortcutLabel, strokeOf } from "@/platform/keymap";
 import { tx } from "@/platform/i18n";
 import { call, commands } from "@/platform/ipc";
-import { usePlatform } from "@/platform/platformInfo";
-import { Button, IconButton, Spinner } from "@/ui";
-import type { EditorInput } from "@/workbench/contributions";
+import { Button, IconButton, Spinner, showContextMenu, type MenuItem } from "@/ui";
+import { notifications, useEditorTabId, type EditorInput } from "@/workbench/contributions";
 import { useForwardFocus } from "../forwardFocus";
 import { MAX_MEDIA_SIZE, readPreviewBytes } from "../previewMedia";
-import { focusPdf, pdfShortcut, releasePdf, type PdfCommands } from "./actions";
+import { canPreviewPdf, pdfShortcut, pdfTabMenu, publishPdf, type PdfTab } from "./actions";
+import { PageDialog } from "./PdfControls";
 import type { Count, Reader, View } from "./reader";
 import styles from "./PdfViewer.module.css";
 
@@ -28,7 +29,10 @@ function Document({ path }: { path: string }) {
   const [findOpen, setFindOpen] = useState(false);
   const [count, setCount] = useState<Count | null>(null);
   const [query, setQuery] = useState("");
-  const canPreview = usePlatform((s) => s.os === "macos") && canOpenWithSystemApp();
+  const [pageDialog, setPageDialog] = useState(false);
+  const tabId = useEditorTabId()!;
+  const active = useContextKeys((s) => s.editorTabId === tabId);
+  const canPreview = canPreviewPdf();
   useForwardFocus(container);
 
   useEffect(() => {
@@ -51,7 +55,13 @@ function Document({ path }: { path: string }) {
       const opened = await module.openReader(container.current!, bytes, signal, {
         view: (next) =>
           setView((prev) =>
-            prev && prev.page === next.page && prev.scale === next.scale && prev.fit === next.fit ? prev : next,
+            prev &&
+            prev.page === next.page &&
+            prev.scale === next.scale &&
+            prev.fit === next.fit &&
+            prev.width === next.width
+              ? prev
+              : next,
           ),
         matches: setCount,
         failed: () => fail(tx("This PDF could not be displayed.")),
@@ -71,7 +81,7 @@ function Document({ path }: { path: string }) {
     };
   }, [path]);
 
-  const actions = useMemo<PdfCommands>(() => {
+  const tab = useMemo<PdfTab>(() => {
     const find = () => {
       setFindOpen(true);
       search.current?.focus();
@@ -82,25 +92,32 @@ function Document({ path }: { path: string }) {
       else find();
     };
     return {
-      canPreview,
+      path,
+      view,
       find,
       previous: () => move(true),
       next: () => move(false),
-      zoomIn: () => reader.current?.zoom(1),
-      zoomOut: () => reader.current?.zoom(-1),
-      fit: () => reader.current?.zoom(0),
-      preview: async () => {
-        if (!canPreview) return;
-        setPreviewError(false);
-        try {
-          await call(commands.fsOpenInPreview(path));
-        } catch {
-          setPreviewError(true);
-        }
+      goToPage: () => setPageDialog(true),
+      zoom: (scale) => {
+        reader.current?.zoom(scale);
+        container.current?.focus({ preventScroll: true });
       },
+      previewError: setPreviewError,
     };
-  }, [path, canPreview]);
-  useEffect(() => () => releasePdf(actions), [actions]);
+  }, [path, view]);
+  useLayoutEffect(() => publishPdf(tabId, tab), [tabId, tab]);
+
+  const ready = !!view;
+  useLayoutEffect(() => {
+    if (!active) return;
+    const el = root.current!;
+    setContext("pdfViewerFocus", el.contains(el.ownerDocument.activeElement));
+    if (ready) setContext("editorFindAction", "pdf.find");
+    return () => {
+      setContext("pdfViewerFocus", false);
+      setContext("editorFindAction", null);
+    };
+  }, [active, ready]);
 
   useEffect(
     () =>
@@ -125,17 +142,19 @@ function Document({ path }: { path: string }) {
     <div
       ref={root}
       className={styles.root}
-      onFocus={() => focusPdf(actions, true)}
+      onFocus={() => setContext("pdfViewerFocus", true)}
       onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) focusPdf(actions, false);
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setContext("pdfViewerFocus", false);
       }}
       onKeyDown={(e) => {
+        // Dialog key events bubble through the React tree from outside the viewer.
+        if (!e.currentTarget.contains(e.target as Node)) return;
         const stroke = strokeOf(e.nativeEvent);
         const command = stroke && pdfShortcut(stroke);
         if (command && view) {
           e.stopPropagation();
           e.preventDefault();
-          actions[command]();
+          void executeAction(`pdf.${command}`, tabId);
         } else if (findOpen && e.key === "Escape") {
           e.stopPropagation();
           e.preventDefault();
@@ -143,55 +162,6 @@ function Document({ path }: { path: string }) {
         }
       }}
     >
-      <div className={styles.toolbar} role="toolbar" aria-label={tx("PDF viewer")}>
-        <div className={styles.group}>
-          <IconButton
-            icon="zoom-out"
-            size="small"
-            action="pdf.zoomOut"
-            actionArg={actions}
-            disabled={!view || view.scale <= 0.1}
-          />
-          <span className={styles.zoom}>{view ? Math.round(view.scale * 100) + "%" : "—"}</span>
-          <IconButton
-            icon="zoom-in"
-            size="small"
-            action="pdf.zoomIn"
-            actionArg={actions}
-            disabled={!view || view.scale >= 5}
-          />
-          <IconButton
-            icon="maximize"
-            size="small"
-            action="pdf.fit"
-            actionArg={actions}
-            pressed={!!view?.fit}
-            disabled={!view}
-          />
-        </div>
-        {view && <span className={styles.pages}>{tx`Page ${view.page} of ${view.pages}`}</span>}
-        <div className={styles.end}>
-          <IconButton
-            icon="search"
-            size="small"
-            shortcut={shortcutLabel("find.inFile")}
-            action="pdf.find"
-            actionArg={actions}
-            pressed={findOpen}
-            disabled={!view}
-          />
-          {canPreview && (
-            <Button
-              variant="ghost"
-              icon="external-link"
-              size="small"
-              onClick={() => void executeAction("pdf.preview", actions)}
-            >
-              Open in Preview
-            </Button>
-          )}
-        </div>
-      </div>
       {findOpen && (
         <div className={styles.toolbar} role="search">
           <input
@@ -218,14 +188,8 @@ function Document({ path }: { path: string }) {
             {query.trim() && count ? (count.total ? tx`${count.current} of ${count.total}` : tx("No matches")) : ""}
           </span>
           <div className={styles.group}>
-            <IconButton
-              icon="arrow-up"
-              size="small"
-              action="pdf.previous"
-              actionArg={actions}
-              disabled={!query.trim()}
-            />
-            <IconButton icon="arrow-down" size="small" action="pdf.next" actionArg={actions} disabled={!query.trim()} />
+            <IconButton icon="arrow-up" size="small" action="pdf.previous" actionArg={tabId} disabled={!query.trim()} />
+            <IconButton icon="arrow-down" size="small" action="pdf.next" actionArg={tabId} disabled={!query.trim()} />
             <IconButton icon="close" title="Close" size="small" onClick={closeSearch} />
           </div>
         </div>
@@ -235,12 +199,52 @@ function Document({ path }: { path: string }) {
           {tx("Could not open this PDF in Preview.")}
         </div>
       )}
+      {pageDialog && view && (
+        <PageDialog
+          page={view.page}
+          pages={view.pages}
+          close={(page) => {
+            setPageDialog(false);
+            if (page !== undefined) {
+              reader.current?.goToPage(page);
+              requestAnimationFrame(() => container.current?.focus({ preventScroll: true }));
+            }
+          }}
+        />
+      )}
       <div className={styles.stage}>
         <div
           className={styles.scroll}
           tabIndex={0}
           ref={container}
           role="region"
+          onContextMenu={(e) => {
+            if (!view) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const selection = e.currentTarget.ownerDocument.getSelection();
+            const text =
+              selection && !selection.isCollapsed && e.currentTarget.contains(selection.anchorNode)
+                ? selection.toString()
+                : "";
+            const items: MenuItem[] = [];
+            if (text) {
+              items.push(
+                {
+                  label: "Copy",
+                  shortcut: shortcutLabel("edit.copy"),
+                  run: () =>
+                    void writeClipboardText(text).catch(() =>
+                      notifications().notify({ level: "error", title: "Could not copy text." }),
+                    ),
+                },
+                { kind: "separator" },
+              );
+            }
+            items.push(...pdfTabMenu(tabId));
+            if (canPreview) items.push({ kind: "separator" }, { kind: "action", action: "pdf.preview", arg: tabId });
+            showContextMenu(e, items, { owner: e.currentTarget });
+          }}
           onCopy={(e) => {
             const selection = e.currentTarget.ownerDocument.getSelection();
             if (!selection || selection.isCollapsed || !e.currentTarget.contains(selection.anchorNode)) return;
@@ -253,7 +257,14 @@ function Document({ path }: { path: string }) {
         </div>
         {error ? (
           <div className={styles.message} role="alert">
-            {error}
+            <div className={styles.failure}>
+              {error}
+              {canPreview && (
+                <Button icon="external-link" onClick={() => void executeAction("pdf.preview", tabId)}>
+                  Open in Preview
+                </Button>
+              )}
+            </div>
           </div>
         ) : (
           !view && (

@@ -8,6 +8,7 @@ export interface View {
   pages: number;
   scale: number;
   fit: boolean;
+  width: number;
 }
 
 export interface Count {
@@ -132,7 +133,13 @@ export async function openReader(container: HTMLDivElement, bytes: Uint8Array, s
   };
   const fit = () => viewer.currentScaleValue === "page-width";
   const notify = () => {
-    events.view({ page: viewer.currentPageNumber, pages: doc.numPages, scale: viewer.currentScale, fit: fit() });
+    events.view({
+      page: viewer.currentPageNumber,
+      pages: doc.numPages,
+      scale: viewer.currentScale,
+      fit: fit(),
+      width: container.clientWidth,
+    });
   };
   const resize = new ResizeObserver(() => {
     if (container.clientWidth && fit()) viewer.currentScaleValue = "page-width";
@@ -212,11 +219,27 @@ export async function openReader(container: HTMLDivElement, bytes: Uint8Array, s
     sizingPages = undefined;
   }, events.failed);
   return {
-    zoom(step: -1 | 0 | 1) {
+    goToPage(page: number) {
+      if (!Number.isInteger(page) || page < 1 || page > viewer.pagesCount) return;
+      interruptRestore();
+      viewer.currentPageNumber = page;
+      // The width preset is relative to the selected page, which may be a different size.
+      if (fit()) {
+        viewer.currentScaleValue = "page-width";
+        viewer.currentPageNumber = page;
+      }
+      viewer.update();
+      notify();
+    },
+    zoom(value: "in" | "out" | "fit" | number) {
       if (!viewer.pagesCount) return;
       interruptRestore();
-      if (step === 0) viewer.currentScaleValue = "page-width";
-      else viewer.currentScale = Math.max(0.1, Math.min(5, viewer.currentScale * 1.2 ** step));
+      if (value === "fit") viewer.currentScaleValue = "page-width";
+      else {
+        const scale = typeof value === "number" ? value : viewer.currentScale * 1.2 ** (value === "in" ? 1 : -1);
+        viewer.currentScale = Math.max(0.1, Math.min(5, scale));
+      }
+      viewer.update();
       notify();
     },
     find(query: string, previous?: boolean) {

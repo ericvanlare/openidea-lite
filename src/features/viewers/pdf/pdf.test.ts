@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commands, type Settings } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
-import { opensExternally, resolveFileEditor } from "@/workbench/contributions";
+import { executeAction } from "@/platform/actions";
+import * as fileManager from "@/platform/fileManager";
+import { usePlatform } from "@/platform/platformInfo";
+import { resolveMenuItems } from "@/ui";
+import { publishPdf } from "./actions";
+import { menuGroupItems, opensExternally, resolveFileEditor } from "@/workbench/contributions";
 import { activate } from "../index";
 import { readPreviewBytes } from "../previewMedia";
 import { recall, remember } from "./position";
@@ -84,5 +89,75 @@ describe("preview reads", () => {
     cancel.abort();
     await expect(readPreviewBytes("/p/a.pdf", 2, cancel.signal)).rejects.toMatchObject({ name: "AbortError" });
     expect(read).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("PDF actions", () => {
+  it("offers Preview for one local Mac PDF, using the selected path independently of the active tab", async () => {
+    const platform = usePlatform.getState().os;
+    const allowed = vi.spyOn(fileManager, "canOpenWithSystemApp").mockReturnValue(true);
+    const open = vi.spyOn(commands, "fsOpenInPreview").mockResolvedValue({ status: "ok", data: null });
+    const off = activate();
+    const path = "/p/Manual.PDF";
+    try {
+      usePlatform.setState({ os: "macos" });
+      const items = (paths: string[], dirs?: boolean[]) => resolveMenuItems(menuGroupItems("openIn", { paths, dirs }));
+      const preview = items([path]).find((item) => item.label === "Preview");
+      expect(preview?.disabled).toBe(false);
+      preview?.run?.();
+      expect(open).toHaveBeenCalledWith(path);
+      for (const selection of [
+        items([]),
+        items([path], [true]),
+        items([path, "/p/other.pdf"]),
+        items(["/p/file.md"]),
+      ]) {
+        expect(selection.some((item) => item.label === "Preview")).toBe(false);
+      }
+      usePlatform.setState({ os: "linux" });
+      expect(items([path]).some((item) => item.label === "Preview")).toBe(false);
+      usePlatform.setState({ os: "macos" });
+      allowed.mockReturnValue(false);
+      expect(items([path]).some((item) => item.label === "Preview")).toBe(false);
+      expect(await executeAction("pdf.preview", { path })).toBe(false);
+      expect(open).toHaveBeenCalledTimes(1);
+    } finally {
+      usePlatform.setState({ os: platform });
+      off();
+    }
+  });
+
+  it("keeps commands tab-local and disables navigation outside the available range", async () => {
+    const off = activate();
+    const zoom = vi.fn();
+    const tab = {
+      path: "/p/a.pdf",
+      view: { page: 1, pages: 1, fit: false, scale: 5, width: 640 },
+      zoom,
+      find: vi.fn(),
+      next: vi.fn(),
+      previous: vi.fn(),
+      goToPage: vi.fn(),
+      previewError: vi.fn(),
+    };
+    const close = publishPdf("first", tab);
+    const other = publishPdf("second", { ...tab, view: { ...tab.view, pages: 3, scale: 0.1 }, zoom: vi.fn() });
+    try {
+      expect(await executeAction("pdf.goToPage", "first")).toBe(false);
+      expect(await executeAction("pdf.zoomIn", "first")).toBe(false);
+      expect(await executeAction("pdf.zoomOut", "second")).toBe(false);
+      expect(await executeAction("pdf.zoom75", "first")).toBe(true);
+      expect(zoom).toHaveBeenCalledWith(0.75);
+      expect(await executeAction("pdf.goToPage", "second")).toBe(true);
+      expect(tab.goToPage).toHaveBeenCalledOnce();
+      close();
+      expect(await executeAction("pdf.zoom75", "first")).toBe(false);
+      expect(await executeAction("pdf.zoom75", "second")).toBe(true);
+      expect(zoom).toHaveBeenCalledOnce();
+    } finally {
+      close();
+      other();
+      off();
+    }
   });
 });

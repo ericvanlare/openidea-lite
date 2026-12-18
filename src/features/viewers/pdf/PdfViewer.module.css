@@ -19,21 +19,35 @@
   color: var(--fg-secondary);
   border-bottom: 1px solid var(--border-editor-tabs, var(--border));
 }
-.group,
-.end {
+.group {
   display: flex;
   align-items: center;
   gap: var(--space-0-5);
 }
-.end {
-  margin-inline-start: auto;
+.controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-inline-end: var(--space-1);
+  font-variant-numeric: tabular-nums;
 }
-.zoom {
-  min-width: 4.5ch;
+.controls button {
+  color: var(--fg-muted);
+}
+.pageForm {
+  display: grid;
+  grid-template-columns: fit-content(60%) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-4) 0;
+  font-size: var(--fs-ui);
+  overflow-wrap: anywhere;
+}
+.failure {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
   text-align: center;
-}
-.pages {
-  white-space: nowrap;
 }
 .search {
   min-width: 8ch;

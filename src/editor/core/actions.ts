@@ -1847,8 +1847,11 @@ export function registerEditorActions(): () => void {
       title: "Find",
       category: "Find",
       icon: "search",
-      when: SOURCE_SEARCH_WHEN,
-      run: () => openFindBar(useTabs.getState().activePane, false),
+      when: `(${SOURCE_SEARCH_WHEN}) || (editorFindAction && (editorFocus || !toolWindowFocus) && !embeddedEditorFocus)`,
+      run: ({ ctx }) => {
+        if (typeof ctx.editorFindAction === "string") void executeAction(ctx.editorFindAction);
+        else openFindBar(useTabs.getState().activePane, false);
+      },
     },
     {
       id: "find.replaceInFile",
