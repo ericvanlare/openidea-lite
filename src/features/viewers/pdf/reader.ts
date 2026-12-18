@@ -1,5 +1,6 @@
+import "./compat";
 import { AnnotationEditorType, AnnotationMode, getDocument, PDFWorker } from "pdfjs-dist/legacy/build/pdf.mjs";
-import WorkerPort from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?worker&inline";
+import WorkerPort from "./worker.ts?worker&inline";
 import { recall, remember, type Position } from "./position";
 
 export interface View {
@@ -51,20 +52,36 @@ export async function openReader(container: HTMLDivElement, bytes: Uint8Array, s
     // Downsample oversized scans instead of silently omitting the page image.
     canvasMaxAreaInBytes: 64 * 1024 * 1024,
   });
+  // A tab can close before the viewer attaches.
+  let detach = () => {};
+  let sizingPages: Promise<void> | undefined;
+  const destroy = () => {
+    detach();
+    void task
+      .destroy()
+      .catch(() => {})
+      .finally(() => {
+        worker.destroy();
+        port.terminate();
+      });
+  };
   signal.addEventListener(
     "abort",
     () => {
-      void task
-        .destroy()
-        .catch(() => {})
-        .finally(() => {
-          worker.destroy();
-          port.terminate();
-        });
+      // After the first paint PDF.js requests the other page sizes in a batch.
+      // Let outstanding replies settle before detaching their views. Never wait
+      // indefinitely for a broken file or worker.
+      if (sizingPages) {
+        void Promise.race([sizingPages, new Promise((resolve) => setTimeout(resolve, 250))]).then(destroy, destroy);
+      } else destroy();
     },
     { once: true },
   );
   const doc = await task.promise;
+  if (signal.aborted) return;
+  // PDFViewer resets its page promises on detach. Resolve the cached first
+  // page here so a quick close can't reject a new, unobserved promise.
+  await doc.getPage(1);
   if (signal.aborted) return;
 
   const eventBus = new EventBus();
@@ -87,12 +104,31 @@ export async function openReader(container: HTMLDivElement, bytes: Uint8Array, s
   linkService.setDocument(doc);
 
   const id = doc.fingerprints[0];
-  const saved = id && recall(id, doc.numPages);
+  const saved = id ? recall(id, doc.numPages) : undefined;
+  // PDF.js uses the first page's dimensions as placeholders until pagesloaded.
+  // Don't overwrite the saved coordinates with a provisional scroll position.
+  let restoring = !!saved && saved.pageNumber > 1;
+  const interruptRestore = () => {
+    restoring = false;
+  };
+  if (restoring) {
+    for (const type of ["wheel", "pointerdown", "keydown"]) {
+      container.addEventListener(type, interruptRestore, { signal, once: true, passive: true });
+    }
+  }
+  function restore(pos: Position) {
+    viewer.scrollPageIntoView({
+      pageNumber: pos.pageNumber,
+      destArray: [null, { name: "XYZ" }, pos.left, pos.top, null],
+      ignoreDestinationZoom: true,
+      allowNegativeOffset: true,
+    });
+  }
   let last: Position | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const save = () => {
     clearTimeout(timer);
-    if (last && id) remember(id, last);
+    if (!restoring && last && id) remember(id, last);
   };
   const fit = () => viewer.currentScaleValue === "page-width";
   const notify = () => {
@@ -107,8 +143,6 @@ export async function openReader(container: HTMLDivElement, bytes: Uint8Array, s
     () => {
       resize.disconnect();
       save();
-      viewer.setDocument(null);
-      linkService.setDocument(null);
     },
     { once: true },
   );
@@ -116,16 +150,26 @@ export async function openReader(container: HTMLDivElement, bytes: Uint8Array, s
     "pagesinit",
     () => {
       viewer.currentScaleValue = String(saved ? saved.zoom : "page-width");
-      if (saved) {
-        viewer.scrollPageIntoView({
-          pageNumber: saved.pageNumber,
-          destArray: [null, { name: "XYZ" }, saved.left, saved.top, null],
-          ignoreDestinationZoom: true,
-        });
-      }
+      if (saved) restore(saved);
       resize.observe(container);
       notify();
       viewer.update();
+    },
+    { signal },
+  );
+  eventBus.on(
+    "pagesloaded",
+    () => {
+      if (!restoring || !saved) return;
+      restoring = false;
+      if (!viewer.hasEqualPageSizes) {
+        if (saved.zoom === "page-width") {
+          viewer.currentPageNumber = saved.pageNumber;
+          viewer.currentScaleValue = "page-width";
+        }
+        restore(saved);
+        viewer.update();
+      }
     },
     { signal },
   );
@@ -157,16 +201,28 @@ export async function openReader(container: HTMLDivElement, bytes: Uint8Array, s
     },
     { signal },
   );
+  detach = () => {
+    viewer.setDocument(null);
+    linkService.setDocument(null);
+  };
   viewer.setDocument(doc);
-  void viewer.pagesPromise.catch(events.failed);
+  const pages: Promise<void> = viewer.pagesPromise;
+  void viewer.onePageRendered.then(() => {
+    sizingPages = pages;
+  });
+  void pages.then(() => {
+    sizingPages = undefined;
+  }, events.failed);
   return {
     zoom(step: -1 | 0 | 1) {
       if (!viewer.pagesCount) return;
+      interruptRestore();
       if (step === 0) viewer.currentScaleValue = "page-width";
       else viewer.currentScale = Math.max(0.1, Math.min(5, viewer.currentScale * 1.2 ** step));
       notify();
     },
     find(query: string, previous?: boolean) {
+      interruptRestore();
       if (!query.trim()) eventBus.dispatch("findbarclose", { source: viewer });
       else
         eventBus.dispatch("find", {

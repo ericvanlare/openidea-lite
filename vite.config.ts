@@ -158,6 +158,9 @@ export default defineConfig(() => ({
   // separate projects with their own dependencies, never part of this bundle.
   optimizeDeps: {
     entries: ["index.html"],
+    // The PDF.js modules ship prebuilt. Discovering the worker on first open
+    // would otherwise invalidate Vite's dependency cache and reload the workbench.
+    exclude: ["pdfjs-dist"],
     include: [
       "@tiptap/react",
       "@tiptap/starter-kit",

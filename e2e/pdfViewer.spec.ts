@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, stubDesktop, test } from "./fixtures";
 
 // A real, self-contained PDF. Keep the streams ASCII so offsets are byte counts.
-function sample() {
+function sample(secondPageSize = "612 792") {
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R] /Count 3 >>",
@@ -20,7 +20,7 @@ function sample() {
         "0.1 0.32 0.4 rg BT /F1 12 Tf 48 314 Td (Figure 1. Observed species by site) Tj ET",
       ].join("\n") + "\n";
     objects.push(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${objects.length + 2} 0 R >>`,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${i === 1 ? secondPageSize : "612 792"}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${objects.length + 2} 0 R >>`,
       `<< /Length ${stream.length} >>\nstream\n${stream}endstream`,
     );
   }
@@ -37,6 +37,24 @@ function sample() {
 }
 
 async function openPdf(page: Page, data = sample(), size = data.length) {
+  await preparePdf(page);
+  await page.evaluate(
+    ({ data, size }) => {
+      const handlers = window.__ipc.handlers;
+      handlers.fs_probe = ({ path }) => ({ size, binary: String(path).endsWith(".pdf"), tooLarge: false });
+      handlers.fs_read_range = ({ offset, len }) => ({
+        offset,
+        total: data.length,
+        data: btoa(data.slice(Number(offset), Number(offset) + Number(len))),
+      });
+      handlers.fs_open_in_preview = () => null;
+    },
+    { data, size },
+  );
+  await page.getByRole("treeitem", { name: "Field notes.pdf" }).dblclick();
+}
+
+async function preparePdf(page: Page) {
   await stubDesktop(page);
   await page.evaluate(async () => {
     const storeModule = "/src/features/project-tree/store.ts";
@@ -61,21 +79,15 @@ async function openPdf(page: Page, data = sample(), size = data.length) {
     ];
     await loadDir(root, true);
   });
-  await page.evaluate(
-    ({ data, size }) => {
-      const handlers = window.__ipc.handlers;
-      handlers.fs_probe = ({ path }) => ({ size, binary: String(path).endsWith(".pdf"), tooLarge: false });
-      handlers.fs_read_range = ({ offset, len }) => ({
-        offset,
-        total: data.length,
-        data: btoa(data.slice(Number(offset), Number(offset) + Number(len))),
-      });
-      handlers.fs_open_in_preview = () => null;
-    },
-    { data, size },
-  );
-  await page.getByRole("treeitem", { name: "Field notes.pdf" }).dblclick();
 }
+
+async function closePdf(page: Page) {
+  await page.evaluate(async () => {
+    const p = "/src/workbench/contributions.ts";
+    await (await import(p)).editorService().closePath("/dev/acme-api/Field notes.pdf");
+  });
+}
+
 test("read a PDF from the tree, find, copy and resume", async ({ workbench: page }, info) => {
   expect(
     await page.evaluate(() => performance.getEntriesByType("resource").some((e) => e.name.includes("pdfjs-dist"))),
@@ -133,10 +145,7 @@ test("read a PDF from the tree, find, copy and resume", async ({ workbench: page
   await area.evaluate((el) => el.scrollTo(0, el.querySelectorAll<HTMLElement>(".page")[1]!.offsetTop + 80));
   await expect(toolbar).toContainText("Page 2 of 3");
   const top = await area.evaluate((el) => el.scrollTop);
-  await page.evaluate(async () => {
-    const p = "/src/workbench/contributions.ts";
-    await (await import(p)).editorService().closePath("/dev/acme-api/Field notes.pdf");
-  });
+  await closePdf(page);
   await expect(area).toHaveCount(0);
   await page.getByRole("treeitem", { name: "Field notes.pdf" }).dblclick();
   await expect(toolbar).toContainText(zoom);
@@ -216,4 +225,97 @@ test("an ordinary Markdown file link opens the reader", async ({ workbench: page
   await expect(page.getByRole("region", { name: "Field notes.pdf" }).locator(".textLayer").first()).toContainText(
     "Coastal survey",
   );
+});
+
+test("Find works immediately from the tree without newer WebKit APIs", async ({ workbench: page }) => {
+  await page.evaluate(() => {
+    Reflect.deleteProperty(Promise, "withResolvers");
+    Reflect.deleteProperty(AbortSignal, "any");
+  });
+  await openPdf(page);
+  const area = page.getByRole("region", { name: "Field notes.pdf" });
+  await expect(area.locator("canvas").first()).toBeVisible();
+  await page.keyboard.press("Meta+f");
+  const search = page.getByRole("textbox", { name: "Find in PDF" });
+  await expect(search).toBeFocused();
+  await search.pressSequentially("nonefound");
+  await expect(page.getByRole("search")).toContainText("No matches");
+  await search.press("Meta+f");
+  await search.pressSequentially("intertidal");
+  await expect(page.getByRole("search")).toContainText("1 of 3");
+  await search.press("Meta+g");
+  await expect(page.getByRole("search")).toContainText("2 of 3");
+  await search.press("Escape");
+  await expect(area).toBeFocused();
+  await expect(area.locator(".highlight.selected")).toHaveCount(0);
+});
+
+test("restore the reading position after a shorter, wider page", async ({ workbench: page }) => {
+  await openPdf(page, sample("792 396"));
+  const area = page.getByRole("region", { name: "Field notes.pdf" });
+  const toolbar = page.getByRole("toolbar", { name: "PDF viewer" });
+  const offset = () => area.evaluate((el) => el.scrollTop - el.querySelectorAll<HTMLElement>(".page")[2]!.offsetTop);
+  const sizesReady = () =>
+    area.evaluate((el) => {
+      const pages = el.querySelectorAll<HTMLElement>(".page");
+      return pages.length === 3 && pages[1]!.offsetHeight < pages[0]!.offsetHeight;
+    });
+  await expect.poll(sizesReady).toBe(true);
+  await area.evaluate((el) => el.scrollTo(0, el.querySelectorAll<HTMLElement>(".page")[2]!.offsetTop + 100));
+  await expect(toolbar).toContainText("Page 3 of 3");
+  await closePdf(page);
+  await expect(area).toHaveCount(0);
+  await page.getByRole("treeitem", { name: "Field notes.pdf" }).dblclick();
+  await expect.poll(sizesReady).toBe(true);
+  await expect(area.locator(".textLayer").last()).toContainText("Field observations");
+  await expect.poll(async () => Math.abs((await offset()) - 100)).toBeLessThan(4);
+  await expect(toolbar).toContainText("Page 3 of 3");
+});
+
+test("closing a tab while reading cancels the remaining ranges", async ({ workbench: page }) => {
+  await preparePdf(page);
+  const release = await page.evaluateHandle(() => {
+    const { handlers } = window.__ipc;
+    const total = 6 * 1024 * 1024;
+    handlers.fs_probe = () => ({ size: total, binary: true, tooLarge: false });
+    const pending: (() => void)[] = [];
+    handlers.fs_read_range = ({ offset, len }) =>
+      new Promise((resolve) => {
+        pending.push(() => resolve({ offset, total, data: btoa("a".repeat(Number(len))) }));
+      });
+    return () => {
+      for (const finish of pending) finish();
+    };
+  });
+  const reads = () => page.evaluate(() => window.__ipc.calls.filter((c) => c.cmd === "fs_read_range").length);
+  await page.getByRole("treeitem", { name: "Field notes.pdf" }).dblclick();
+  await expect.poll(reads).toBe(4);
+  await closePdf(page);
+  await expect(page.getByRole("region", { name: "Field notes.pdf" })).toHaveCount(0);
+  await release.evaluate((finish) => finish());
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  expect(await reads()).toBe(4);
+});
+
+test("closing between document load and first paint releases the PDF worker", async ({ workbench: page }) => {
+  const stopped = page
+    .waitForEvent("worker", (w) => w.url().includes("/pdf/worker.ts"))
+    .then((w) => w.waitForEvent("close"));
+  await page.evaluate(async (data) => {
+    // Abort on the exact handoff to the viewer, before any frame can paint.
+    const module = "/src/features/viewers/pdf/reader.ts";
+    const { openReader } = await import(module);
+    const container = document.createElement("div");
+    container.append(document.createElement("div"));
+    const controller = new AbortController();
+    await openReader(container, new TextEncoder().encode(data), controller.signal, {
+      view() {},
+      matches() {},
+      failed() {
+        throw new Error("PDF failed before close");
+      },
+    });
+    controller.abort();
+  }, sample());
+  await stopped;
 });
