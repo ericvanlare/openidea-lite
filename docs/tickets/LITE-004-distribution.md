@@ -28,20 +28,28 @@ The [packager](../../lite/package_macos.py) now omits macOS resource forks and e
 
 ## Local signing
 
-The [first encrypted handoff](LITE-002-nightlies.md#release-privacy) delivered version 1.0.12. The executable passed the same privacy check on GitHub and after local decryption. The app and DMG passed Developer ID signature checks on macOS 26.6.2. The mounted DMG matched the signed app and passed the privacy scan. Four attempts to upload the same DMG hit client crashes or connection resets. None confirmed a completed upload. Keep the signed DMG private until Apple accepts it and the final package checks pass.
+The [first encrypted handoff](LITE-002-nightlies.md#release-privacy) delivered version 1.0.12. The executable passed the same privacy check on GitHub and after local decryption. The app and DMG passed Developer ID signature checks on macOS 26.6.2. The mounted DMG matched the signed app and passed the privacy scan.
 
 Use a clean, trusted checkout of the reviewed `lite` commit on a Mac with Python 3.11+, GitHub CLI, Homebrew OpenSSL 3 (`brew install openssl@3`) and Xcode command line tools. Review the release scripts before running them. Keep the Developer ID Application identity and `notarytool` profile in the login Keychain.
 
 1. Set `SHA` to the full reviewed commit at the tip of `lite`. Run `python3 -I -B lite/candidate.py request "$SHA"`. This creates a local transfer key for that revision and sends only its public certificate to the [manual candidate workflow](LITE-002-nightlies.md#manual-candidates).
 2. Review the successful build and set `RUN_ID` to the numeric ID from its Actions URL. Export `LITE_SIGN_IDENTITY` (40-digit certificate fingerprint), `LITE_TEAM_ID` and `LITE_NOTARY_PROFILE` (profile name) locally. Keep passwords and private keys out of environment variables, Actions and the checkout. If the native uploader fails on Apple Silicon, `LITE_NOTARY_ROSETTA=1` selects the Intel tool under Rosetta.
 3. Run `python3 -I -B lite/candidate.py sign "$SHA" "$RUN_ID"`. It verifies the download, assembles the app from the reviewed Git objects, signs the app and DMG, submits the DMG to Apple and waits up to one hour. It never launches Lite.
-4. If interrupted after saving `submission.json`, run `python3 -I -B lite/candidate.py finish "$SHA" "$RUN_ID"` to resume. Existing staged submissions and packages are protected against overwrite.
+4. If interrupted, keep the original `SHA` and `RUN_ID`. Recovery also works from a clean, reviewed descendant of the signing commit. Never run `sign` again for a staged image.
 
-If the uploader exits without a receipt, check Apple’s submission history first. [An in-progress request can outlive a failed upload](https://developer.apple.com/forums/thread/847500). Match any accepted log to the signed DMG digest before recovering a receipt. The signer still needs a way to retry a failed transfer of the staged DMG without signing it again.
+### Recover an interrupted upload
+
+- **Receipt saved** — Run `python3 -I -B lite/candidate.py finish "$SHA" "$RUN_ID"`. This checks the existing submission without uploading again.
+- **No receipt** — Check Apple’s submission history. [A request can stay in progress after a failed upload](https://developer.apple.com/forums/thread/847500). If delivery is uncertain, wait for a result and match any accepted log to the original DMG digest before recovering a receipt.
+- **Transfer failed** — Run `python3 -I -B lite/candidate.py retry "$SHA" "$RUN_ID"`. This rechecks the staged source record, signatures, version, mounted contents and privacy before sending the same signed bytes. It skips the build, download and signing steps.
+
+The uploader tries the standard endpoint first. Only an explicit transfer abort with a reset or timeout triggers one retry with S3 acceleration. Crashes and ambiguous responses stop for inspection. A lock prevents simultaneous uploads. Only a confirmed transfer saves `submission.json`, which blocks another upload.
+
+On 1.0.12 both installed versions of `notarytool` (1.0.0 and 1.1.1) hit connection resets or crashed during transfer. The retry preserved the signed DMG checksum and left no receipt. Keep this candidate private until Apple confirms acceptance and both package checks pass.
 
 After Apple acceptance, ticket matching, stapling, Gatekeeper and privacy checks, find the DMG, ZIP, draft cask, source record and checksums under `~/Library/Application Support/OpenIDEA Lite Release.noindex/candidates/<SHA>/<RUN_ID>/packages/`. Keep the enclosing directory private. The draft cask points to a prospective release URL. These commands do not publish, install or enable updates.
 
-The headless rehearsal uses a disposable arm64 fixture, ad hoc signatures and simulated Apple responses. It checks rejection and mismatched receipts, mounts the DMG and verifies the restored ZIP and checksums.
+The headless rehearsal uses a disposable arm64 fixture, ad hoc signatures and simulated Apple responses. It covers interrupted transfers, duplicate submissions, mismatched tickets and rejection, mounts the DMG and verifies the restored ZIP and checksums.
 
 ## Done when
 
