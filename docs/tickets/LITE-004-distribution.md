@@ -1,6 +1,6 @@
 # LITE-004 · Install Lite on macOS
 
-**Status** Candidate signed · Notarization blocked · [Design](../../lite/DISTRIBUTION.md) · [Roadmap](../ROADMAP.md) · [Release pipeline](LITE-002-nightlies.md) · [Updates](LITE-005-updates.md)
+**Status** Private packages verified · Clean Mac tests next · [Design](../../lite/DISTRIBUTION.md) · [Roadmap](../ROADMAP.md) · [Release pipeline](LITE-002-nightlies.md) · [Updates](LITE-005-updates.md)
 
 Someone with a clean Apple Silicon Mac should be able to open Lite from a Finder download or a Homebrew install without cloning the repository, installing developer tools or signing in to GitHub.
 
@@ -30,6 +30,8 @@ The [packager](../../lite/package_macos.py) now omits macOS resource forks and e
 
 The [first encrypted handoff](LITE-002-nightlies.md#release-privacy) delivered version 1.0.12. The executable passed the same privacy check on GitHub and after local decryption. The app and DMG passed Developer ID signature checks on macOS 26.6.2. The mounted DMG matched the signed app and passed the privacy scan.
 
+Both installed versions of `notarytool` hit resets or crashed during transfer. On the same network the Notary API uploaded the original 116,179,815-byte signed DMG in 11.4 seconds. Storage confirmed its SHA-256. Apple accepted the submission. The ticket matched the app and image, stapling passed, and Gatekeeper accepted the DMG, mounted app and app restored from the ZIP. All four output checksums passed. The packages remain private.
+
 Use a clean, trusted checkout of the reviewed `lite` commit on a Mac with Python 3.11+, GitHub CLI, Homebrew OpenSSL 3 (`brew install openssl@3`) and Xcode command line tools. Review the release scripts before running them. Keep the Developer ID Application identity and `notarytool` profile in the login Keychain.
 
 1. Set `SHA` to the full reviewed commit at the tip of `lite`. Run `python3 -I -B lite/candidate.py request "$SHA"`. This creates a local transfer key for that revision and sends only its public certificate to the [manual candidate workflow](LITE-002-nightlies.md#manual-candidates).
@@ -37,15 +39,33 @@ Use a clean, trusted checkout of the reviewed `lite` commit on a Mac with Python
 3. Run `python3 -I -B lite/candidate.py sign "$SHA" "$RUN_ID"`. It verifies the download, assembles the app from the reviewed Git objects, signs the app and DMG, submits the DMG to Apple and waits up to one hour. It never launches Lite.
 4. If interrupted, keep the original `SHA` and `RUN_ID`. Recovery also works from a clean, reviewed descendant of the signing commit. Never run `sign` again for a staged image.
 
+### Upload through the Notary API
+
+Use this option when the command-line uploader is unreliable. The [Notary API](https://developer.apple.com/documentation/notaryapi/submitting-software-for-notarization-over-the-web) sends the signed DMG in one request. The local Keychain profile still checks the team before upload and handles status and ticket verification.
+
+Use a dedicated Developer-role [team key](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api). Its access spans the team's apps. On the signing Mac, keep the original `AuthKey_*.p8` and the issuer UUID in `issuer.txt` under `$RELEASE/notary-api/`. Keep both directories owner-only (700) and the two files owner-only (600). Never put these files in the checkout or Actions.
+
+```sh
+RELEASE="$HOME/Library/Application Support/OpenIDEA Lite Release.noindex"
+python3 -m venv "$RELEASE/notary-venv"
+"$RELEASE/notary-venv/bin/python" -m pip install --only-binary=:all: 'PyJWT[crypto]==2.15.1' 'boto3==1.45.5'
+```
+
+For step 3, run the following command. For a staged DMG with a confirmed transfer failure, replace `sign` with `retry`.
+
+```sh
+LITE_NOTARY_API=1 "$RELEASE/notary-venv/bin/python" -I -B lite/candidate.py sign "$SHA" "$RUN_ID"
+```
+
+A private `api-reservation.json` blocks duplicate transfers. A matching storage checksum is required to save the upload receipt. If only the reservation exists, use `finish` to verify an accepted submission. Move the reservation aside only after confirming the upload failed.
+
 ### Recover an interrupted upload
 
 - **Receipt saved** — Run `python3 -I -B lite/candidate.py finish "$SHA" "$RUN_ID"`. This checks the existing submission without uploading again.
 - **No receipt** — Check Apple’s submission history. [A request can stay in progress after a failed upload](https://developer.apple.com/forums/thread/847500). If delivery is uncertain, wait for a result and match any accepted log to the original DMG digest before recovering a receipt.
 - **Transfer failed** — Run `python3 -I -B lite/candidate.py retry "$SHA" "$RUN_ID"`. This rechecks the staged source record, signatures, version, mounted contents and privacy before sending the same signed bytes. It skips the build, download and signing steps.
 
-The uploader tries the standard endpoint first. Only an explicit transfer abort with a reset or timeout triggers one retry with S3 acceleration. Crashes and ambiguous responses stop for inspection. A lock prevents simultaneous uploads. Only a confirmed transfer saves `submission.json`, which blocks another upload.
-
-On 1.0.12 both installed versions of `notarytool` (1.0.0 and 1.1.1) hit connection resets or crashed during transfer. The retry preserved the signed DMG checksum and left no receipt. Keep this candidate private until Apple confirms acceptance and both package checks pass.
+The default `notarytool` uploader tries the standard endpoint first. Only an explicit transfer abort with a reset or timeout triggers one retry with S3 acceleration. Crashes and ambiguous responses stop for inspection. A lock prevents simultaneous uploads. Only a confirmed transfer saves `submission.json`, which blocks another upload.
 
 After Apple acceptance, ticket matching, stapling, Gatekeeper and privacy checks, find the DMG, ZIP, draft cask, source record and checksums under `~/Library/Application Support/OpenIDEA Lite Release.noindex/candidates/<SHA>/<RUN_ID>/packages/`. Keep the enclosing directory private. The draft cask points to a prospective release URL. These commands do not publish, install or enable updates.
 
