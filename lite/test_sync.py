@@ -220,3 +220,134 @@ class Sync(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "Stale"):
                 sync.sync(True)
         self.assertFalse(git("branch", "--list", "sync/*"))
+
+    def preserve(self):
+        git("add", ".")
+        git("commit", "-qm", "Keep Lite boundaries", "-m", "Lite-Preserve: yes")
+        return git("rev-parse", "HEAD")
+
+    def test_preserve_omits_infrastructure_and_resolves_an_application_conflict(self):
+        workflow = ".github/workflows/check.yml"
+        windows = "src-tauri/src/windows_update.rs"
+        change(**{workflow: "permissions: write-all", windows: "relaunch", ICON: "new",
+                  "editor": "upstream", TS: "feature"})
+        self.detach()
+        with self.assertRaisesRegex(SystemExit, "Resolve manually"):
+            sync.sync(True)
+        git("restore", "--source=HEAD", "--staged", "--worktree", "--", workflow, windows)
+        Path("editor").write_text("resolved")
+        merge = self.preserve()
+        sync.sync(verify=merge)
+        sync.sync(verify=merge, auto=True)
+        self.assertEqual(git("show", "HEAD:" + TS), "feature")
+        for path in (workflow, windows, ICON, "lite/sync.py", "src-tauri/capabilities/default.json"):
+            with self.subTest(path=path), self.assertRaises(SystemExit):
+                git("reset", "--hard", merge)
+                Path(path).parent.mkdir(parents=True, exist_ok=True)
+                Path(path).write_text("land change")
+                git("add", ".")
+                git("commit", "--amend", "--no-edit", "-q")
+                sync.sync(verify=git("rev-parse", "HEAD"), auto=True)
+
+    def test_preserve_clean_merge_can_drop_complete_hunks_only(self):
+        # Use separated edits so the omitted part cannot smuggle a new replacement.
+        common = "\n".join(str(n) for n in range(20))
+        change(**{TS: common})
+        self.lite = git("rev-parse", "HEAD")
+        git("branch", "-f", "lite", self.lite)
+        change(**{TS: "grant\n" + common + "\nfeature", ".github/build": "unsafe"})
+        self.detach()
+        sync.sync(True)
+        git("restore", "--source=HEAD", "--staged", "--worktree", "--", ".github/build")
+        Path(TS).write_text(common + "\nfeature\n")
+        merge = self.preserve()
+        sync.sync(verify=merge, auto=True)
+        Path(TS).write_text(common + "\ninvented\n")
+        git("commit", "--amend", "--no-edit", "-qa")
+        with self.assertRaisesRegex(SystemExit, "Only omit"):
+            sync.sync(verify=git("rev-parse", "HEAD"), auto=True)
+
+    def test_preserve_blocks_trust_dispatcher_build_and_mode_changes(self):
+        mobile = "src-tauri/src/mobile.rs"
+        change(**{sync.TRUST: "allow", SNAP: "hint trusted async", mobile: "dispatcher.add()",
+                  "crates/new/build.rs": "run", OPS: "application"})
+        self.detach()
+        sync.sync(True)
+        git("restore", "--source=HEAD", "--staged", "--worktree", "--", sync.TRUST, mobile, "crates/new/build.rs")
+        merge = self.preserve()
+        sync.sync(verify=merge, auto=True)
+        for path in (sync.TRUST, mobile, "crates/new/build.rs", OPS):
+            with self.subTest(path=path), self.assertRaises(SystemExit):
+                git("reset", "--hard", merge)
+                git("restore", "--source=main", "--staged", "--worktree", "--", path)
+                if path == OPS:
+                    git("update-index", "--chmod=+x", path)
+                git("commit", "--amend", "--no-edit", "-q")
+                sync.sync(verify=git("rev-parse", "HEAD"), auto=True)
+
+    def test_preserve_guards_existing_command_classes(self):
+        change(**{SNAP: "hint outside_project async"})
+        self.detach()
+        sync.sync(True)
+        with self.assertRaisesRegex(SystemExit, "trust changed"):
+            sync.sync(verify=self.preserve(), auto=True)
+
+    def test_manifest_dependency_metadata_cannot_add_hooks(self):
+        pkg, cargo = "package.json", "Cargo.toml"
+        baseline = change(**{pkg: '{"scripts":{"build":"same"}}', cargo: "[workspace]"})
+        good = change(**{pkg: '{"scripts":{"build":"same"},"dependencies":{"lib":"^1.2.3"}}',
+                         cargo: '[workspace.dependencies]\nide-x = { path = "crates/ide-x" }'})
+        for path in (pkg, cargo):
+            self.assertTrue(sync.manifest(path, baseline, good))
+        for text in ('{"scripts":{"build":"changed"}}', '{"scripts":{"build":"same"},"dependencies":{"x":"file:."}}'):
+            self.assertFalse(sync.manifest(pkg, baseline, change(**{pkg: text})))
+        for text in ('[package]\nbuild = "new.rs"', '[workspace.dependencies]\nx = { path = "/tmp" }',
+                     '[workspace.dependencies]\nx = { git = "remote" }', '[build-dependencies]\nx = "1"'):
+            self.assertFalse(sync.manifest(cargo, baseline, change(**{cargo: text})))
+
+    def test_two_review_fixes_require_additive_hosted_coverage(self):
+        store = "src/features/vcs/store.ts"
+        suite = "src/features/vcs/__tests__/logRefDownloads.test.tsx"
+        merge = self.merged(**{TS: "feature", store: "incoming", suite: "// tests"})
+        fix = {TS: "prevent scans", store: "avoid stale refresh", TS_TEST: '// suite\nit("idle", checkIdle)',
+               suite: '// tests\nit("late refresh", checkRefresh)'}
+        sync.sync(verify=change(**fix), auto=True)
+        git("reset", "--hard", merge)
+        with self.assertRaisesRegex(SystemExit, "Append"):
+            sync.sync(verify=change(**(fix | {suite: 'it("removed existing tests", noop)'})), auto=True)
+
+    def test_preserve_service_shutdown_only(self):
+        anchor = "                self.processes.kill_project(&project.root);"
+        start = "guard();\n" + "\n".join(f"line{i};" for i in range(10))
+        self.lite = change(**{sync.TRUST: start + "\n" + anchor})
+        git("branch", "-f", "lite", self.lite)
+        shutdown = "                project.preview.stop();\n" + anchor
+        change(**{sync.TRUST: start.replace("guard", "grant") + "\n" + shutdown})
+        self.detach()
+        sync.sync(True)
+        Path(sync.TRUST).write_text(start + "\n" + shutdown + "\n")
+        sync.sync(verify=self.preserve(), auto=True)
+        git("restore", "--source=main", "--staged", "--worktree", "--", sync.TRUST)
+        git("commit", "--amend", "--no-edit", "-q")
+        with self.assertRaisesRegex(SystemExit, "Maintainer review"):
+            sync.sync(verify=git("rev-parse", "HEAD"), auto=True)
+
+    def test_mobile_registration_includes_indirect_keys_and_handler_bodies(self):
+        mobile = "src-tauri/src/mobile.rs"
+        original = ('const PROJECTS_COMMAND: &str = "recent_projects";\n'
+                    'dispatcher.add(PROJECTS_COMMAND, TrustClass::Always, |_| {\n'
+                    '    list_recent()\n});\nfn host_names() {}\n// label')
+        baseline = change(**{mobile: original})
+        sync.check_access(baseline, change(**{mobile: original + " updated"}))
+        for edit in (original.replace("recent_projects", "other_command"),
+                     original.replace("list_recent()", "list_all()"),
+                     original + "\ndispatcher.add(x);"):
+            with self.subTest(edit=edit), self.assertRaisesRegex(SystemExit, "dispatcher"):
+                sync.check_access(baseline, change(**{mobile: edit}))
+
+    def test_mobile_path_dependency_must_be_in_crates(self):
+        manifest = "mobile/Cargo.toml"
+        baseline = change(**{manifest: "[dependencies]"})
+        for prefix in ("../", "../crates/"):
+            head = change(**{manifest: f'[dependencies]\nide-x = {{ path = "{prefix}ide-x" }}'})
+            self.assertEqual(sync.manifest(manifest, baseline, head), prefix == "../crates/")

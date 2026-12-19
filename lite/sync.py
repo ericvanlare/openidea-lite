@@ -1,9 +1,11 @@
 """Check the public heads, or prepare a review branch in a clean detached worktree."""
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
+import tomllib
 from pathlib import Path
 
 from nightly import CONFIG, REPO, check, run
@@ -22,11 +24,193 @@ REVIEW = re.compile(
     r"pnpm-workspace|vite\.|mise\.toml)|(^|/)(AGENTS\.md|CLAUDE\.md|package\.json|Cargo\.toml|build\.rs)$|"
     r"trust|sandbox|capabilit|permission|install|update|signing|publish|release[-_./]|auth|credential", re.I
 )
-# Only a reviewed correction can exempt this host application module.
+# A host application module, not a Cargo build script.
 HOST_BUILD = "crates/ide-host/src/ops/build.rs"
 COMMANDS = "src-tauri/tests/commands.snap"
 HOST_TESTS = {"crates/ide-host/tests/lite.rs", "crates/ide-workspace/tests/lite.rs"}
-UI_TESTS = {"src/features/lite.test.ts", "src/features/todo/store.test.ts"}
+UI_TESTS = {
+    "src/features/lite.test.ts", "src/features/todo/store.test.ts",
+    "src/features/http-client/endpointsWindow/preload.test.ts",
+    "src/features/vcs/__tests__/logPowerSave.test.tsx", "src/features/vcs/__tests__/logRefDownloads.test.tsx",
+    "src/features/vcs/store.switch.test.ts", "src/features/viewers/markdown/richEditor/markdownCodec.test.ts",
+    "src/features/viewers/markdown/richEditor/liveSource.test.ts",
+}
+
+
+# Clean upstream application files whose names also match infrastructure hints.
+APP_FILES = {
+    HOST_BUILD, "src-tauri/src/commands/window.rs", "crates/ide-host/tests/integration/trust_vcs_sweep.rs",
+    "docs/en/plugins/capabilities.mdx", "docs/zh/plugins/capabilities.mdx",
+    "src/features/agents/permission.ts", "src/features/agents/permission.test.ts",
+    "src/features/run/applicationUpdate.ts", "src/features/run/applicationUpdate.test.ts",
+    "src/features/run/composerInstall.ts", "src/features/run/composerInstall.test.tsx",
+}
+TRUST = "crates/ide-host/src/trust.rs"
+LITE = "src/features/lite.ts"
+
+
+def blob(ref, path):
+    return subprocess.check_output(["git", "show", f"{ref}:{path}"])
+
+
+def regular(ref, path):
+    return run("git", "--literal-pathspecs", "ls-tree", ref, "--", path).startswith("100644 blob ")
+
+
+def hunks(lite, end, path):
+    # Match complete, zero-context hunks by their original positions in L. Only
+    # the new positions may shift when earlier upstream edits are omitted.
+    patch = subprocess.check_output([
+        "git", "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color",
+        "--no-renames", "--unified=0", lite, end, "--", path,
+    ])
+    parts = re.split(rb"^@@ -([\d,]+) \+[\d,]+ @@[^\n]*\n", patch, flags=re.M)
+    check(len(parts) > 1, f"Expected text hunks in {path!r}")
+    return set(zip(parts[1::2], parts[2::2]))
+
+
+def manifest(path, lite, merge):
+    # For existing manifests compare all non-dependency fields, including
+    # scripts and build targets. New app crates inherit workspace settings.
+    if path == "package.json":
+        if not regular(lite, path):
+            return False
+
+        def unique(pairs):
+            check(len(pairs) == len(dict(pairs)), "Duplicate manifest key")
+            return dict(pairs)
+
+        before, after = (json.loads(blob(r, path), object_pairs_hook=unique) for r in (lite, merge))
+        deps = after.pop("dependencies", {})
+        old = before.pop("dependencies", {})
+        return before == after and old.items() <= deps.items() and all(
+            re.fullmatch(r"[\^~]?\d+\.\d+\.\d+", deps[k]) for k in deps.keys() - old.keys())
+    if not re.fullmatch(r"(?:(?:mobile|crates/ide-[\w-]+)/)?Cargo\.toml", path):
+        return False
+    after = tomllib.loads(blob(merge, path).decode())
+    if regular(lite, path):
+        before = tomllib.loads(blob(lite, path).decode())
+    else:
+        if not path.startswith("crates/ide-"):
+            return False
+        before = {"package": {"name": path.split("/")[1], "description": after["package"].get("description"),
+                              **{k: {"workspace": True} for k in ("version", "edition", "license")}}}
+
+    def dependencies(data):
+        result = {}
+        tables = {"": data, "workspace": data.get("workspace", {})}
+        tables.update(("target." + k, v) for k, v in data.get("target", {}).items())
+        for scope, table in tables.items():
+            for section in ("dependencies", "dev-dependencies"):
+                for name, dep in table.pop(section, {}).items():
+                    result[scope, section, name] = dep
+        if "target" in data:
+            data["target"] = {k: v for k, v in data["target"].items() if v}
+            if not data["target"]:
+                del data["target"]
+        return result
+
+    old, new = dependencies(before), dependencies(after)
+    if before != after or not old.keys() <= new.keys():
+        return False
+    for key, dep in new.items():
+        if key in old:
+            if dep != old[key]:
+                # Permit enabling features on an existing dependency.
+                if not isinstance(dep, dict) or not isinstance(old[key], dict):
+                    return False
+                if old[key] | {"features": dep.get("features")} != dep or not set(
+                        old[key].get("features", [])) <= set(dep["features"]):
+                    return False
+        elif isinstance(dep, dict):
+            if dep.keys() - {"workspace", "path", "version", "features", "default-features"}:
+                return False
+            prefix = {"Cargo.toml": "crates/", "mobile/Cargo.toml": "../crates/"}.get(path, "../")
+            if "path" in dep and (not re.fullmatch(r"ide-[\w-]+", key[2]) or dep["path"] != prefix + key[2]):
+                return False
+        elif not isinstance(dep, str):
+            return False
+    return True
+
+
+def command_trust(ref):
+    result = {}
+    for line in blob(ref, COMMANDS).splitlines():
+        if line and not line.startswith(b"#"):
+            name, trust, *_ = line.split()
+            check(name not in result, "Duplicate command")
+            result[name] = trust
+    return result
+
+
+def check_access(lite, head):
+    landed = changes(lite, head)
+    mobile = "src-tauri/src/mobile.rs"
+    if mobile in landed:
+        check(regular(lite, mobile) and regular(head, mobile), "Review mobile dispatcher changes")
+        # Freeze the registration section, including imports, command constants
+        # and multiline handlers. Also flag new dispatcher references below it.
+        boundary = b"\nfn host_names("
+        before, after = (blob(ref, mobile) for ref in (lite, head))
+        check(before.count(boundary) == after.count(boundary) == 1 and
+              before.partition(boundary)[0] == after.partition(boundary)[0], "Review mobile dispatcher changes")
+        for _, hunk in hunks(lite, head, mobile):
+            check(not re.search(rb"dispatcher|TrustClass|host_list_dir|_COMMAND\b", hunk, re.I),
+                  "Review mobile dispatcher changes")
+    if COMMANDS in landed:
+        check(regular(head, COMMANDS), "Missing command snapshot")
+        current = command_trust(head)
+        for name, trust in command_trust(lite).items():
+            check(current.get(name) in {trust, b"trusted"}, "Command removed or trust changed")
+
+
+def check_preserved(lite, upstream, merge, incoming, tree, conflicts):
+    landed = changes(lite, merge)
+    changed = changes(tree, merge)
+    kept = incoming - landed
+    # Retaining a whole path means identical Git entries, including absence and mode.
+    for path in sorted(changed - conflicts - kept):
+        check(path in incoming or path in {LITE, "src/features/lite.test.ts"},
+              f"Unrelated merge edit in {path!r}")
+        check(all(regular(r, path) for r in (lite, tree, merge)), f"Expected regular files in {path!r}")
+        if path == "pnpm-lock.yaml":
+            expected = blob(tree, path)
+            for p in sorted(kept):
+                if p.startswith("patches/") and regular(lite, p) and regular(tree, p):
+                    old, new = (hashlib.sha256(blob(r, p)).hexdigest().encode() for r in (lite, tree))
+                    expected = expected.replace(new, old)
+            check(blob(merge, path) == expected, "Only restore retained patch hashes")
+        elif path in {LITE, "src/features/lite.test.ts"}:
+            check({LITE, "src/features/lite.test.ts"} <= changed, "Gate registrations with tests")
+            pattern = (rb'\+    case "[\w-]+":\n' if path == LITE else rb'\+  expect\(enabledInLite\([^\n]+\n')
+            check(all(re.fullmatch(pattern, line) for _, h in hunks(tree, merge, path) for line in h.splitlines(True)),
+                  "Only add Lite registration cases and expectations")
+        else:
+            check(path in {TRUST, COMMANDS, "package.json"} or
+                  (not REVIEW.search(path) and re.fullmatch(r"(src/[\w./-]+\.tsx?|(?:crates|src-tauri)/[\w./-]+\.rs)", path)),
+                  f"Maintainer review required for {path!r}")
+            check(hunks(lite, merge, path) < hunks(lite, tree, path), f"Only omit whole hunks in {path!r}")
+
+    for path in sorted(landed):
+        if not (REVIEW.search(path) or BRAND.fullmatch(path)):
+            continue
+        if version_only(lite, merge, path):
+            continue
+        check(path in incoming and path not in conflicts and regular(merge, path),
+              f"Maintainer review required for {path!r}")
+        if path in APP_FILES and path not in changed and regular(upstream, path):
+            continue
+        if path == TRUST and regular(lite, path):
+            # Keep the authorization logic intact. Permit upstream shutdown of
+            # another project service in the existing trust revocation block.
+            anchor = b"                self.processes.kill_project(&project.root);\n"
+            before, after = blob(lite, path), blob(merge, path)
+            start, _, end = before.partition(anchor)
+            added = after[len(start):len(after) - len(anchor + end)]
+            if (before.count(anchor) == 1 and re.fullmatch(rb"                project\.\w+\.stop\(\);\n", added)
+                    and after == start + added + anchor + end):
+                continue
+        check(manifest(path, lite, merge), f"Maintainer review required for {path!r}")
 
 
 def heads():
@@ -71,10 +255,11 @@ def check_correction(merge, candidate, incoming):
     paths = changes(merge, candidate)
     tests = paths & (HOST_TESTS | UI_TESTS)
     sources = paths - tests - {COMMANDS}
-    check(len(tests) == 1 and 1 <= len(sources) <= 2 and sources <= incoming,
-          "Correct one or two incoming sources and add a hosted regression test")
-    test = tests.pop()
-    rust = test in HOST_TESTS
+    check(1 <= len(tests) <= len(sources) <= 2 and sources <= incoming,
+          "Correct one or two incoming sources and add hosted regression tests")
+    rust = tests <= HOST_TESTS
+    check(rust or tests <= UI_TESTS, "Use matching hosted suites")
+    check(all(p == HOST_BUILD or not REVIEW.search(p) for p in sources), "Sensitive correction")
     source = r"(?:crates/[\w-]+/src|src-tauri/src)/[\w/-]+\.rs" if rust else r"src/[\w/-]+\.tsx?"
     check(all(re.fullmatch(source, p) for p in sources), "Unexpected correction source or test suite")
     for rev in (merge, candidate):
@@ -89,10 +274,11 @@ def check_correction(merge, candidate, incoming):
     def contents(path):
         return [subprocess.check_output(["git", "show", f"{rev}:{path}"]) for rev in (merge, candidate)]
 
-    before, after = contents(test)
     pattern = rb"^#\[(?:tokio::)?test(?:\(.*\))?\]\n(?:async )?fn lite_\w+\(" if rust else rb"^it\("
-    check(after.startswith(before) and re.search(pattern, after[len(before):], re.M),
-          "Append a new regression test selected by Lite checks")
+    for test in tests:
+        before, after = contents(test)
+        check(after.startswith(before) and re.search(pattern, after[len(before):], re.M),
+              "Append a new regression test selected by Lite checks")
     if COMMANDS in paths:
         old, new = [data.splitlines() for data in contents(COMMANDS)]
         check(rust and len(old) == len(new), "Unexpected command snapshot change")
@@ -214,12 +400,18 @@ def sync(prepare_merge=False, verify=None, auto=False, report=False):
         prepare(pair, branch, None if conflicts else tree)
     if verify:
         actual = run("git", "rev-parse", merge + "^{tree}")
-        check(conflicts or actual == tree, "Merge differs from the clean merge tree.")
+        preserve = run("git", "show", "-s", "--format=%(trailers:key=Lite-Preserve,valueonly)", merge) == "yes"
+        if preserve:
+            check_preserved(lite, upstream, merge, paths, tree, set(conflicts))
+        else:
+            check(conflicts or actual == tree, "Merge differs from the clean merge tree.")
         corrected = set()
         if merge != verify:
             corrected = check_correction(merge, verify, paths & changes(lite, merge))
             print("Review correction", merge, "to", verify)
         if auto:
+            check_access(lite, verify)
+        if auto and not preserve:
             check(changes(tree, actual) <= set(conflicts), "Edits outside conflicted paths")
             check_auto(base, upstream, lite, merge, corrected)
         print("Verified parents. Review the resolution and test evidence for tree",
