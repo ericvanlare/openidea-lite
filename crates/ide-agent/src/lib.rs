@@ -11263,7 +11263,10 @@ fn file_name(path: &Path) -> String {
 /// `file://` URI of an absolute path, percent-encoded.
 fn file_uri(path: &Path) -> String {
     let s = path.to_string_lossy().replace('\\', "/");
-    let mut out = String::from(if s.starts_with('/') { "file://" } else { "file:///" });
+    let mut out = String::from("file://");
+    if !s.starts_with('/') {
+        out.push('/');
+    }
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || b"/-._~:".contains(&b) {
             out.push(b as char);

@@ -28,7 +28,7 @@ The [packager](../../lite/package_macos.py) now omits macOS resource forks and e
 
 ## Local signing
 
-The [updated privacy check](LITE-002-nightlies.md#release-privacy) still rejects the earlier private preview for home and dependency paths. Request one encrypted build. Its verification and privacy checks gate the handoff. Sign only the same verified executable after local decryption and another scan.
+The [updated privacy check](LITE-002-nightlies.md#release-privacy) still rejects the earlier private preview for home and dependency paths. The first [candidate attempt](LITE-002-nightlies.md#release-privacy) stopped before encryption. There was nothing to sign or submit to Apple. Require a fresh encrypted build that passes the hosted scan. Sign only the same verified executable after local decryption and another scan.
 
 Use a clean, trusted checkout of the reviewed `lite` commit on a Mac with Python 3.11+, GitHub CLI, Homebrew OpenSSL 3 (`brew install openssl@3`) and Xcode command line tools. Review the release scripts before running them. Keep the Developer ID Application identity and `notarytool` profile in the login Keychain.
 

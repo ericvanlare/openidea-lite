@@ -28,6 +28,8 @@ Checks reject known home and runner paths, local file URLs in metadata, private 
 
 [Run 10](https://github.com/ericvanlare/openidea-lite/actions/runs/50240851740/job/154960023980) reported `file URL`. An arm64 Rust fixture reproduced a false positive when a URI prefix and an unrelated string were separated by a zero byte. The discarded executable cannot confirm the cause of Run 10. The scanner now checks binary URLs within contiguous text, including escaped slashes and UTF-16 and UTF-32 strings. Metadata still rejects local file URLs even without a complete path.
 
+[Run 11](https://github.com/ericvanlare/openidea-lite/actions/runs/50356487851/job/155360774053) flagged a contiguous file URL before encryption. No executable was retained, so the exact match is unknown. A local arm64 rebuild of the same revision reproduced the failure in the executable. The apparent URL spanned five separate eight-byte constants. All five were present independently in the compiled inputs and public source. The agent and language server helpers now construct the same root URI from its parts. This keeps the scanner strict even when the linker changes the order of the constants.
+
 In **Check release privacy before artifact upload**, failures list fixed categories for the first failing block. A `(normalized)` label indicates a match after decoding or unescaping. Keep paths, matched bytes and filenames out of logs and tickets.
 
 ## Manual candidates

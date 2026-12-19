@@ -112,7 +112,7 @@ pub fn path_to_uri(path: &Path) -> lsp_types::Uri {
     let s = path_to_uri_string(path);
     lsp_types::Uri::from_str(&s).unwrap_or_else(|_| {
         // Unreachable for encoded paths; keep a syntactically valid fallback.
-        lsp_types::Uri::from_str("file:///").expect("static URI parses")
+        lsp_types::Uri::from_str(&path_to_uri_string(Path::new("/"))).expect("root URI parses")
     })
 }
 
