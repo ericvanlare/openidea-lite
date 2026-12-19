@@ -37,7 +37,7 @@ vi.mock("@/platform/ipc", async (original) => {
       vcsLog: (repo: string | null, query: LogQuery) => api.log(repo, query),
       vcsOpenExternalLog: (repo: string) => Promise.resolve(ok(repo)),
       cancelRequest: () => Promise.resolve(ok(null)),
-      vcsStashes: () => Promise.resolve(ok([])),
+      vcsStashes: (repo: string | null) => Promise.resolve(ok([{ id: repo }])),
       vcsConfigGet: () => Promise.resolve(ok(null)),
       vcsLogDetails: () => Promise.resolve(ok({ message: "", containingBranches: [] })),
       vcsLogDetailsBatch: () => Promise.resolve(ok([])),
@@ -49,7 +49,7 @@ vi.mock("@/platform/ipc", async (original) => {
 import { LogView } from "../GitLog";
 import { DEFAULT_LOG_OPTIONS, useLogOptions } from "../logOptions";
 import { emptyFilters, initLogBranchFilter, reloadLog, useGitLog } from "../logStore";
-import { loadBranches, refreshNow, refreshPathsNow, useVcs } from "../store";
+import { branchLines, loadBranches, refreshNow, refreshPathsNow, selectRepo, useVcs } from "../store";
 
 const b = (name: string, opts: Partial<Branch> = {}): Branch => ({
   name,
@@ -246,6 +246,39 @@ describe("Git Log ref download avoidance (#10959)", () => {
     expect(api.commitRefs).toHaveBeenCalledWith(REPO, ["c1"]);
     expect(api.logRefs).not.toHaveBeenCalled();
     expect(api.tags).not.toHaveBeenCalled();
+  });
+
+  it("keeps the selected root's cached branches when another root's refresh finishes late", async () => {
+    const other = "/other";
+    const roots = (version: number) => [
+      makeRoot({ refsVersion: version }),
+      makeRoot({ root: other, branchRoot: other, refsVersion: 1 }),
+    ];
+    api.roots.mockResolvedValue(ok(roots(1)));
+    await refreshNow();
+    await loadBranches(false);
+    useVcs.setState({ stashesLoaded: true });
+    const cached = [b("other")];
+    api.branches.mockResolvedValueOnce(ok(cached));
+    await branchLines(other);
+
+    api.roots.mockResolvedValue(ok(roots(2)));
+    const gate = deferred<Ok<Branch[]>>();
+    api.branches.mockClear().mockReturnValueOnce(gate.promise);
+    const refresh = refreshNow();
+    try {
+      await vi.waitFor(() => expect(api.branches).toHaveBeenCalledWith(REPO));
+      const switched = selectRepo(other);
+      await loadBranches(false);
+      expect(useVcs.getState().branches).toEqual(cached);
+      gate.resolve(ok([b("late")]));
+      await switched;
+      expect(useVcs.getState()).toMatchObject({ repo: other, branches: cached, stashes: [] });
+      expect(api.branches).toHaveBeenCalledTimes(1);
+    } finally {
+      gate.resolve(ok([]));
+      await refresh;
+    }
   });
 
   it("re-downloads only the changed repository's branches in a multi-repo workspace", async () => {

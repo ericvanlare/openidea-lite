@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Settings } from "@/bindings";
 import { commands, emitLocalIdeEvent } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
 import { endpointsChanged, notifyBuildSynced, registerEndpointProvider } from "@/workbench/contributions";
@@ -39,6 +40,32 @@ describe("idle endpoint preload", () => {
   function install() {
     disposers.push(registerEndpointProvider({ id: "http.test", endpoints: scan }), installEndpointsStore());
   }
+
+  it("keeps Lite endpoint scans on demand after a filename-only index", async () => {
+    const previous = useProject.getState().settings;
+    disposers.push(() => useProject.setState({ settings: previous }));
+    useProject.setState({ settings: { lite: { backgroundIndexing: false } } as Settings });
+    install();
+    index(false);
+    await vi.runAllTimersAsync();
+    expect(idle).not.toHaveBeenCalled();
+    expect(scan).not.toHaveBeenCalled();
+    await refreshEndpoints();
+    expect(scan).toHaveBeenCalledExactlyOnceWith("/p");
+  });
+
+  it("cancels pending preload when Lite disables background indexing", async () => {
+    const previous = useProject.getState().settings;
+    disposers.push(() => useProject.setState({ settings: previous }));
+    install();
+    index(false);
+    await vi.runAllTimersAsync();
+    const callback = idle.mock.lastCall![0];
+    useProject.setState({ settings: { lite: { backgroundIndexing: false } } as Settings });
+    expect(cancel).toHaveBeenCalledWith(7);
+    callback();
+    expect(scan).not.toHaveBeenCalled();
+  });
 
   it("waits for the index and an idle turn, then warms once without opening or refreshing the panel", async () => {
     install();

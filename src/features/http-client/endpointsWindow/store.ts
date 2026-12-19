@@ -45,8 +45,10 @@ function installEndpointPreload(): () => void {
   }
 
   function schedule() {
-    const { project, opening } = useProject.getState();
+    const { project, opening, settings } = useProject.getState();
     if (warmed || timer !== undefined || idle !== undefined || opening || !project?.trusted) return;
+    // Lite publishes a filename index even when background source scans are disabled.
+    if (settings?.lite?.backgroundIndexing === false) return;
     // The route source commands are desktop-only.
     if (isRemoteWindow() || isWebMode()) return;
     const current = generation;
@@ -87,7 +89,8 @@ function installEndpointPreload(): () => void {
   const offProject = useProject.subscribe((state, previous) => {
     const changed =
       state.project?.root !== previous.project?.root || state.project?.trusted !== previous.project?.trusted;
-    if (!changed && state.opening === previous.opening) return;
+    const indexingChanged = state.settings?.lite?.backgroundIndexing !== previous.settings?.lite?.backgroundIndexing;
+    if (!changed && !indexingChanged && state.opening === previous.opening) return;
     cancel();
     if (changed) warmed = false;
     if (isTauri()) schedule();

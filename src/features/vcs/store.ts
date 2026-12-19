@@ -503,10 +503,6 @@ function refreshStatus(checkRefs: boolean, scopedRepos?: readonly string[]): Pro
     useVcs.setState({ loading: true });
     try {
       const s = useVcs.getState();
-      // Git's branches are local refs. Another system's lines are on its server: they are read
-      // when the branches popup opens (`loadBranches`), never in a background refresh, so an
-      // offline server or a login prompt cannot hold up the Changes view.
-      const remoteLines = kindOf(s, s.repo ?? s.roots[0]) !== "git";
       const scoped = Promise.all([
         call(commands.vcsBranchInfo(s.repo)),
         s.stashesLoaded ? call(commands.vcsStashes(s.repo)) : null,
@@ -704,25 +700,28 @@ function refreshStatus(checkRefs: boolean, scopedRepos?: readonly string[]): Pro
       applyStatus(nextStatus, branch, s.repo ?? roots[0] ?? null);
       const liveState = useVcs.getState();
       const selectedRepo = liveState.repo ?? roots[0] ?? null;
+      // Git's branches are local refs. Another system's lines are on its server: they are read
+      // when the branches popup opens (`loadBranches`), never in a background refresh, so an
+      // offline server or a login prompt cannot hold up the Changes view.
       const needBranches =
         s.branchesLoaded &&
         liveState.branchesLoaded &&
-        !remoteLines &&
         selectedRepo !== null &&
+        selectedRepo === queriedRepo &&
+        kindOf(liveState, selectedRepo) === "git" &&
         (changedSet.has(selectedRepo) ||
           nextServerRefsKeys[selectedRepo] === undefined ||
           cachedGitBranches(selectedRepo) === undefined);
-      if (needBranches) {
-        const branches = await branchLines(selectedRepo, false);
-        if (generation !== projectGeneration) return;
-        useVcs.setState({
-          branches: sameBranches(useVcs.getState().branches, branches) ? useVcs.getState().branches : branches,
-          ...(stashes && { stashes }),
-          error: null,
-        });
-      } else {
-        useVcs.setState({ ...(stashes && { stashes }), error: null });
-      }
+      const branches = needBranches ? await branchLines(selectedRepo, false) : null;
+      if (generation !== projectGeneration) return;
+      // The user may have selected another root while the status or branch request was pending.
+      const stillSelected = currentRepoRoot() === queriedRepo;
+      useVcs.setState((state) => ({
+        ...(stillSelected &&
+          branches && { branches: sameBranches(state.branches, branches) ? state.branches : branches }),
+        ...(stillSelected && stashes && { stashes }),
+        error: null,
+      }));
       // Branch info and branches above are of another repository: load the selected one's.
       if (repo !== shown || (s.repo && repo !== s.repo)) {
         useVcs.setState({ branchesLoaded: false, stashesLoaded: false });
