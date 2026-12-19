@@ -53,7 +53,13 @@ interface Props {
   children: ReactNode;
 }
 const ORIGIN = { r: 0, c: 0 };
-const numbers = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 12 });
+const numbers = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 15 });
+const largeNumbers = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 17 });
+function formatStatistic(value: number) {
+  // Keep the usual rounding of floating-point noise, but allow fractional
+  // averages when the integer part already occupies 15 digits.
+  return (Math.abs(value) >= 1e14 ? largeNumbers : numbers).format(value);
+}
 function indices(first: number, end: number) {
   return Array.from({ length: Math.max(0, end - first) }, (_, i) => first + i);
 }
@@ -428,7 +434,7 @@ export function SheetGrid({
               {stats.sum !== null && stats.average !== null && (
                 <>
                   {" "}
-                  · {tx("Sum")} {numbers.format(stats.sum)} · {tx("Average")} {numbers.format(stats.average)}
+                  · {tx("Sum")} {formatStatistic(stats.sum)} · {tx("Average")} {formatStatistic(stats.average)}
                 </>
               )}
             </span>

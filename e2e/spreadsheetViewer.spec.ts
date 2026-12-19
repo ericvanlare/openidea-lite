@@ -232,3 +232,37 @@ test("offers a deliberate external handoff and rejects oversized workbooks befor
   await expect(page.getByText("This spreadsheet exceeds the preview limits.", { exact: false })).toBeVisible();
   expect(await reads()).toBe(count);
 });
+
+test("finds, summarizes and copies adjacent numeric identifiers without rounding", async ({ workbench: page }) => {
+  const wb = utils.book_new();
+  const sheet = utils.aoa_to_sheet([[123456789012], [123456789013]]);
+  // Long IDs can occur below the initial sample used to size text columns.
+  utils.sheet_add_aoa(sheet, [[1234567890123456], [1234567890123457]], { origin: "A81" });
+  utils.book_append_sheet(wb, sheet, "IDs");
+  await open(page, "IDs.xlsx", Buffer.from(write(wb, { bookType: "xlsx", type: "array" })));
+  const grid = page.getByRole("grid", { name: "IDs" });
+  await expect(grid).toBeFocused();
+  await page.keyboard.press("Meta+f");
+  const find = page.getByRole("textbox", { name: "Find in workbook" });
+  await expect(find).toBeFocused();
+  await page.keyboard.type("123456789013");
+  await expect(page.getByText("1 / 1", { exact: true })).toBeVisible();
+  await expect(grid.locator('[data-address="A2"]')).toHaveAttribute("aria-selected", "true");
+  await find.press("Escape");
+  await page.keyboard.press("Shift+ArrowUp");
+  const [sum, average] = await page.evaluate(() =>
+    [246913578025, 123456789012.5].map((value) => value.toLocaleString()),
+  );
+  await expect(page.getByRole("status", { name: "Selection" })).toContainText(`Sum ${sum} · Average ${average}`);
+  await page.keyboard.press("Meta+c");
+  await expect
+    .poll(() => page.evaluate(() => window.__ipc.calls.find((c) => c.cmd === "clipboard_write_text")?.args.text))
+    .toBe("123456789012\n123456789013");
+  await page.keyboard.press("Meta+ArrowDown");
+  const last = grid.locator('[data-address="A82"]');
+  await expect(last).toHaveText("1234567890123457");
+  expect(await last.evaluate((cell) => cell.scrollWidth <= cell.clientWidth)).toBe(true);
+  await page.keyboard.press("Shift+ArrowUp");
+  const largeAverage = await page.evaluate(() => (1234567890123456.5).toLocaleString());
+  await expect(page.getByRole("status", { name: "Selection" })).toContainText(`Average ${largeAverage}`);
+});

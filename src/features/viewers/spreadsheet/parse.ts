@@ -2,6 +2,7 @@
 import { read, SSF, utils, type WorkSheet } from "xlsx";
 import { formattedText, type WorkbookCell } from "./formats";
 import { FILE_LIMIT, keyOf, type Book, type Cell, type Failure, type Point, type Rect, type Sheet } from "./model";
+import { numbersVisibility } from "./numbersVisibility";
 
 class TooLarge extends Error {}
 interface Budget {
@@ -36,10 +37,10 @@ function axis(last: number, isHidden: (index: number) => boolean) {
 
 function display(cell: WorkbookCell, point: Point): Cell {
   const value = cell.v;
-  const text =
-    value == null && (cell.f || cell.F || cell.liteMissing) ? null : (formattedText(cell) ?? utils.format_cell(cell));
+  const text = value == null ? null : formattedText(cell);
   const result: Cell = { ...point, text };
-  if (cell.f) result.formula = cell.f;
+  // XLSB can return a number for a constant formula, including zero.
+  if (cell.f != null) result.formula = String(cell.f);
   if (typeof value === "number" && cell.t === "n" && Number.isFinite(value)) {
     result.alignRight = true;
     if (cell.liteSeconds === undefined && !cell.liteDuration && (typeof cell.z !== "string" || !SSF.is_date(cell.z)))
@@ -77,7 +78,7 @@ function normalize(name: string, ws: WorkSheet, budget: Budget): Sheet {
   for (const ref of Object.keys(ws)) {
     if (!/^[A-Z]+[1-9]\d*$/.test(ref)) continue;
     const cell = ws[ref] as WorkbookCell;
-    if (cell.v == null && !cell.f && !cell.F && !cell.liteMissing) continue;
+    if (cell.v == null && cell.f == null && !cell.F && !cell.liteMissing) continue;
     const point = utils.decode_cell(ref);
     check(point);
     if (covered.has(keyOf(point)) || hiddenRow(point.r) || hiddenColumn(point.c)) continue;
@@ -104,7 +105,13 @@ function normalize(name: string, ws: WorkSheet, budget: Budget): Sheet {
   for (const cell of cells) {
     cell.r = rows.map.get(cell.r)!;
     cell.c = cols.map.get(cell.c)!;
-    if (cell.r < 80) widths[cell.c] = Math.max(widths[cell.c]!, Math.min(272, (cell.text?.length ?? 0) * 8 + 20));
+    // Tabular digits are wider than average prose. Include numeric values
+    // below the initial text sample so adjacent IDs keep their final digits.
+    const numeric = cell.numeric !== undefined;
+    if (cell.r < 80 || numeric) {
+      const width = (cell.text?.length ?? 0) * (numeric ? 9 : 8) + 20;
+      widths[cell.c] = Math.max(widths[cell.c]!, Math.min(272, width));
+    }
   }
   cells.sort((a, b) => a.r - b.r || a.c - b.c);
   const merges: Rect[] = [];
@@ -127,15 +134,17 @@ export function parse(bytes: Uint8Array): Omit<Book, "fingerprint"> {
   const zip = [80, 75, 3, 4],
     ole = [208, 207, 17, 224, 161, 177, 26, 225];
   if (![zip, ole].some((magic) => magic.every((b, i) => bytes[i] === b))) throw new Error("Unsupported container");
-  const wb = read(bytes, {
-    type: "array",
+  const options = {
+    type: "array" as const,
+    liteVisibility: numbersVisibility,
     cellHTML: false,
     cellFormula: true,
     cellText: true,
     cellNF: true,
     cellStyles: true,
     bookVBA: false,
-  });
+  };
+  const wb = read(bytes, options);
   const budget: Budget = { cells: 250000, text: 12_000_000, merged: 250000, axes: 600000 };
   if (wb.SheetNames.length > 256) throw new TooLarge();
   const sheets: Sheet[] = [];

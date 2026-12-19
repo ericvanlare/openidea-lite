@@ -1,29 +1,21 @@
 import { expect, it } from "vitest";
-import { CFB } from "xlsx";
+import {
+  archive,
+  int,
+  message,
+  ref,
+  packet,
+  double,
+  decimal,
+  record,
+  format,
+  text,
+  numbersGrid,
+} from "./workbook.fixtures";
 import { formattedText } from "./formats";
 import { between, copyText, indexSheet, matches, summary } from "./model";
 import { parse } from "./parse";
 
-// Minimal synthetic Numbers archive. Recreate an empty merge list without
-// bundling an author's spreadsheet or requiring Numbers on test machines.
-function varint(n: number): number[] {
-  return n < 128 ? [n] : [128 | (n & 127), ...varint(n >>> 7)];
-}
-function int(field: number, n: number) {
-  return [...varint(field * 8), ...varint(n)];
-}
-function message(field: number, ...bytes: number[][]) {
-  const data = bytes.flat();
-  return [...varint(field * 8 + 2), ...varint(data.length), ...data];
-}
-function ref(field: number, id: number) {
-  return message(field, int(1, id));
-}
-function packet(id: number, type: number, ...fields: number[][]) {
-  const data = fields.flat();
-  const header = [...int(1, id), ...message(2, int(1, type), int(3, data.length))];
-  return [...varint(header.length), ...header, ...data];
-}
 function checklist(merge: "empty" | "one" | "invalid", color = true) {
   // A1 is a version 5 string cell referencing text 1 and style 2.
   const cell = [5, 3, 0, 0, 0, 0, 0, 0, 0x28, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0];
@@ -55,15 +47,6 @@ function checklist(merge: "empty" | "one" | "invalid", color = true) {
   return archive(data);
 }
 
-function archive(data: number[]) {
-  // Single Snappy literal with a two-byte length.
-  const chunk = [...varint(data.length), 244, (data.length - 1) & 255, (data.length - 1) >>> 8, ...data];
-  const bytes = Uint8Array.from([0, chunk.length & 255, chunk.length >>> 8, 0, ...chunk]);
-  const zip = CFB.utils.cfb_new();
-  CFB.utils.cfb_add(zip, "Index/Document.iwa", bytes);
-  return new Uint8Array(CFB.write(zip, { fileType: "zip", type: "array" }));
-}
-
 it("reads Numbers values and solid fills with an empty merge archive", () => {
   const [sheet] = parse(checklist("empty")).sheets;
   expect(sheet?.name).toBe("Checklist");
@@ -82,80 +65,30 @@ it("does not treat a broken merge record as an empty archive", () => {
 // Small version 5 data records, with literal decimal coefficients and seconds
 // since 2001-01-01. No spreadsheet writer or platform date conversion involved.
 function formatsWorkbook() {
-  function date(seconds: number) {
-    const bytes = new Uint8Array(8);
-    new DataView(bytes.buffer).setFloat64(0, seconds, true);
-    return [...bytes];
-  }
-  function decimal(coefficient: number, power: number) {
-    const bytes = new Uint8Array(16);
-    const dv = new DataView(bytes.buffer);
-    dv.setUint32(0, Math.abs(coefficient), true);
-    dv.setUint16(14, ((6176 + power) << 1) | (coefficient < 0 ? 0x8000 : 0), true);
-    return [...bytes];
-  }
-  function record(type: number, flags: number, body: number[], ...ids: number[]) {
-    return [
-      5,
-      type,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      flags & 255,
-      (flags >> 8) & 255,
-      flags >> 16,
-      0,
-      ...body,
-      ...ids.flatMap((id) => [id, 0, 0, 0]),
-    ];
-  }
   const cells = [
-    record(5, 0x8004, date(609984000), 1),
-    record(5, 0x8004, date(610033500), 2),
-    record(5, 4, date(-86400)),
+    record(5, 0x8004, double(609984000), 1),
+    record(5, 0x8004, double(610033500), 2),
+    record(5, 4, double(-86400)),
     record(2, 0x2001, decimal(25, -2), 3),
     record(10, 0x4001, decimal(250, 0), 4),
     record(10, 0x6001, decimal(-123450, -2), 3, 4),
-    record(5, 0x8004, date(0), 5),
-    record(7, 0x12002, date(5400), 3, 6),
+    record(5, 0x8004, double(0), 5),
+    record(7, 0x12002, double(5400), 3, 6),
     record(2, 0x2001, decimal(170, 0), 7),
     record(8, 0, []),
     record(0, 0x200, [], 1),
   ];
-  const bytes: number[] = [],
-    offsets: number[] = [];
-  for (const cell of cells) {
-    offsets.push(bytes.length & 255, bytes.length >> 8);
-    bytes.push(...cell);
-  }
-  const row = message(5, int(1, 0), int(2, cells.length), message(6, bytes), message(7, offsets));
-  const store = message(4, message(3, message(1, ref(2, 5))), message(9, message(1, int(1, 0), int(2, 0))), ref(22, 6));
-  const text = (field: number, value: string) => message(field, [...new TextEncoder().encode(value)]);
-  const format = (id: number, type: number, ...props: number[][]) =>
-    message(3, int(1, id), message(6, int(1, type), ...props));
-  return archive(
+  return numbersGrid(
+    [cells],
     [
-      packet(1, 1, ref(1, 2)),
-      packet(2, 2, text(1, "Statement"), ref(2, 3)),
-      packet(3, 6000, ref(2, 4)),
-      packet(4, 6001, store, int(6, 1), int(7, cells.length)),
-      packet(5, 6002, int(4, 1), row, int(7, 1)),
-      packet(
-        6,
-        6005,
-        int(1, 2),
-        format(1, 261, text(14, "d MMM yyyy")),
-        format(2, 261, text(14, "yyyy-MM-dd HH:mm")),
-        format(3, 258, int(2, 0)),
-        format(4, 257, int(2, 2), text(3, "GBP"), int(4, 2), int(5, 1)),
-        format(5, 261, text(14, "h:mm:ss a")),
-        format(6, 268, int(7, 1), int(15, 4), int(16, 8), int(40, 0)),
-        format(7, 269, int(8, 16), int(9, 4)),
-      ),
-    ].flat(),
+      format(1, 261, text(14, "d MMM yyyy")),
+      format(2, 261, text(14, "yyyy-MM-dd HH:mm")),
+      format(3, 258, int(2, 0)),
+      format(4, 257, int(2, 2), text(3, "GBP"), int(4, 2), int(5, 1)),
+      format(5, 261, text(14, "h:mm:ss a")),
+      format(6, 268, int(7, 1), int(15, 4), int(16, 8), int(40, 0)),
+      format(7, 269, int(8, 16), int(9, 4)),
+    ],
   );
 }
 
@@ -196,4 +129,69 @@ it("falls back to unambiguous dates if a Numbers format is missing or unsupporte
     "Fri, 1 May 2020 at 1:45 PM",
   );
   expect(formattedText({ ...cell, liteSeconds: 0 })).toBe("2001-01-01");
+});
+
+// Non-identity ordering. The two IDs share their low bits, so treating a
+// 64-bit UUID half as an ordinary 32-bit field would hide the wrong cell.
+function uuid(field: number, high: number) {
+  return message(field, high ? [8, 129, 128, 128, 128, 128, 128, 128, 128, 128, 1] : int(1, 1), int(2, 7));
+}
+
+function hiddenTable(mode: "uid" | "packed" | "missing" | "header" | "count" | "wrongView" | "mixed") {
+  const n = (v: number) => record(2, 1, decimal(v, 0));
+  const rows = [
+    [n(111), n(444)],
+    [n(222), n(333)],
+  ];
+  const order = (field: number) => (mode === "packed" ? message(field, [1, 0]) : [...int(field, 1), ...int(field, 0)]);
+  const ids = packet(8, 6007, uuid(1, 1), uuid(1, 0), order(2), uuid(4, 1), uuid(4, 0), order(5));
+  const state = message(
+    2,
+    uuid(1, 1),
+    message(2, message(2, uuid(1, 1), int(2, 1))),
+    message(3, message(2, uuid(1, 0), int(3, 1))),
+  );
+  const store = mode === "header" ? [...message(1, ref(2, 9)), ...ref(2, 10)] : [];
+  const owner =
+    mode === "count" || mode === "header"
+      ? []
+      : message(70, ...(mode === "wrongView" || mode === "mixed" ? [state] : [message(2, uuid(1, 0)), state]));
+  return numbersGrid(rows, [], {
+    model: [...int(40, 1), ...int(42, 1), ...owner, ...(mode === "missing" ? [] : ref(46, 8))],
+    info: uuid(8, mode === "wrongView" ? 0 : 1),
+    sheet: mode === "mixed" ? ref(2, 11) : [],
+    store,
+    packets: [
+      ids,
+      packet(9, 6006, message(2, int(1, 0), int(3, 2))),
+      packet(10, 6006, message(2, int(1, 1), int(3, 1))),
+      packet(11, 6000, ref(2, 4), uuid(8, 0)),
+    ],
+  });
+}
+
+it.each(["uid", "packed", "header"] as const)(
+  "maps hidden and filtered Numbers data to original coordinates using %s records",
+  (mode) => {
+    const book = { ...parse(hiddenTable(mode)), fingerprint: mode };
+    const sheet = book.sheets[0]!;
+    expect(sheet.rows).toEqual([1]);
+    expect(sheet.columns).toEqual([0]);
+    expect(sheet.cells.map((c) => c.text)).toEqual(["222"]);
+    expect(matches(book, "111")).toEqual([]);
+    expect(matches(book, "333")).toEqual([]);
+  },
+);
+it.each(["missing", "count", "wrongView"] as const)(
+  "withholds a table with unresolved hidden Numbers data (%s)",
+  (mode) => {
+    expect(() => parse(hiddenTable(mode))).toThrow("No worksheet");
+  },
+);
+
+it("keeps the readable Numbers view and reports an unresolved sibling view as partial", () => {
+  const book = parse(hiddenTable("mixed"));
+  expect(book.partial).toBe(true);
+  expect(book.sheets).toHaveLength(1);
+  expect(book.sheets[0]!.cells.map((c) => c.text)).toEqual(["222"]);
 });

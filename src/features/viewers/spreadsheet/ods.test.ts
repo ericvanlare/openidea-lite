@@ -1,34 +1,10 @@
 import { expect, it } from "vitest";
-import { CFB } from "xlsx";
+import { odsBytes } from "./workbook.fixtures";
 import { address, between, copyText, indexSheet, matches, summary } from "./model";
 import { parse } from "./parse";
 
-const namespaces = ["office", "table", "style", "text"]
-  .map((name) => "xmlns:" + name + '="urn:oasis:names:tc:opendocument:xmlns:' + name + ':1.0"')
-  .join(" ");
-
-function ods(tables: string, auto = "", styles = "") {
-  const zip = CFB.utils.cfb_new();
-  function add(name: string, xml: string) {
-    CFB.utils.cfb_add(zip, name, new TextEncoder().encode(xml));
-  }
-  add("mimetype", "application/vnd.oasis.opendocument.spreadsheet");
-  add(
-    "META-INF/manifest.xml",
-    '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"/>',
-  );
-  add(
-    "styles.xml",
-    `<office:document-styles ${namespaces}><office:styles>${styles}</office:styles></office:document-styles>`,
-  );
-  add(
-    "content.xml",
-    `<office:document-content ${namespaces}>
-    <office:automatic-styles>${auto}</office:automatic-styles>
-    <office:body><office:spreadsheet>${tables}</office:spreadsheet></office:body>
-  </office:document-content>`,
-  );
-  return { ...parse(new Uint8Array(CFB.write(zip, { fileType: "zip", type: "array" }))), fingerprint: "ods" };
+function ods(...args: Parameters<typeof odsBytes>) {
+  return { ...parse(odsBytes(...args)), fingerprint: "ods" };
 }
 
 const number = (v: number) =>
@@ -112,4 +88,15 @@ it("keeps timestamps and elapsed time when ODS has no saved text and handles abs
  </table:table-row></table:table>`).sheets[0]!;
   expect(sheet.cells.map((c) => c.text)).toEqual(["2020-05-01 13:45:30", "27:30:00", "-1:15:00", null, null]);
   expect(sheet.cells.every((c) => c.numeric === undefined)).toBe(true);
+});
+
+it("reads a workbook whose styles live entirely in content.xml", () => {
+  const book = ods(
+    `<table:table table:name="Data"><table:table-row>${number(2)}</table:table-row></table:table>
+  <table:table table:name="Hidden" table:style-name="hidden"><table:table-row>${secret}</table:table-row></table:table>`,
+    '<style:style style:name="hidden" style:family="table"><style:table-properties table:display="false"/></style:style>',
+    null,
+  );
+  expect(book.sheets.map((s) => s.name)).toEqual(["Data"]);
+  expect(matches(book, "98765")).toEqual([]);
 });

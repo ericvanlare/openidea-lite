@@ -1,4 +1,4 @@
-import type { CellObject } from "xlsx";
+import { utils, type CellObject } from "xlsx";
 
 // Display metadata from the pinned SheetJS patch. Keep the original value for
 // statistics, even when the saved format rounds it or expresses a percentage.
@@ -87,7 +87,7 @@ function dateText(seconds: number, pattern?: string) {
 
 const formats = new Map<string, Intl.NumberFormat>();
 
-export function formattedText(cell: WorkbookCell) {
+function savedText(cell: WorkbookCell) {
   const f = cell.liteFormat;
   if (cell.liteSeconds !== undefined) return dateText(cell.liteSeconds, f?.pattern);
   if (cell.w !== undefined) return cell.w;
@@ -133,4 +133,26 @@ export function formattedText(cell: WorkbookCell) {
   return cell.v < 0 && (f.negative === 2 || f.negative === 3)
     ? "(" + formatter.format(-cell.v) + ")"
     : formatter.format(cell.v);
+}
+
+// Excel's General formatter shortens numbers to fit an assumed column
+// width. Lite resizes columns and also uses this text for search and copy.
+export function formattedText(cell: WorkbookCell): string {
+  const value = cell.v;
+  const number = cell.t === "n" && typeof value === "number" && Number.isFinite(value);
+  if (
+    number &&
+    cell.liteSeconds === undefined &&
+    !cell.liteDuration &&
+    !cell.liteFormat &&
+    ((typeof cell.z === "string" && /^general$/i.test(cell.z)) || (!cell.z && cell.w === undefined))
+  )
+    return String(value);
+  const text = savedText(cell) ?? utils.format_cell(cell);
+  if (!number || value >= 0 || cell.liteFormat || !/\d/.test(text)) return text;
+  // A color-only negative loses its sign in plain text. Keep accounting
+  // parentheses and existing signs, including trailing and Unicode minus.
+  const amount = text.replace(/(\d)[eE][+-]\d+/g, "$1");
+  if (/^[^\d]*[-−]|[-−]\s*$/.test(amount) || /\([^)]*\d[^)]*\)/.test(text)) return text;
+  return "-" + text;
 }

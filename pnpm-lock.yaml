@@ -14,7 +14,7 @@ patchedDependencies:
   '@lezer/lr': 1561ac9e9bbbc302f48ea274ae33602e598a7833edaadd7031559c893c7853b8
   '@replit/codemirror-vim-core@0.1.0': bd430b73ae83fcd7f5c768c66be5331dc1aabc7be90e178f8c56d75353da087f
   '@replit/codemirror-vim@6.4.0': ef993754427e9dbcda7cfa743196602d686ede20ce1a2557f1379942485fda6a
-  xlsx@0.20.3: 600c1771977ca76a87d0ec9541715bc2aaa42745fc0b9c7e750a1d089baf3512
+  xlsx@0.20.3: f4cdda1f931bdfb1c6e286ac5f538e675a1c150ff48e4e76501c1333af47f0d9
 
 importers:
 
@@ -214,7 +214,7 @@ importers:
         version: 6.0.1
       xlsx:
         specifier: https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
-        version: https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz(patch_hash=600c1771977ca76a87d0ec9541715bc2aaa42745fc0b9c7e750a1d089baf3512)
+        version: https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz(patch_hash=f4cdda1f931bdfb1c6e286ac5f538e675a1c150ff48e4e76501c1333af47f0d9)
       zustand:
         specifier: ^5.0.15
         version: 5.0.15(@types/react@19.3.0)(immer@11.1.21)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
@@ -6498,7 +6498,7 @@ snapshots:
 
   wicked-good-xpath@1.3.0: {}
 
-  xlsx@https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz(patch_hash=600c1771977ca76a87d0ec9541715bc2aaa42745fc0b9c7e750a1d089baf3512): {}
+  xlsx@https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz(patch_hash=f4cdda1f931bdfb1c6e286ac5f538e675a1c150ff48e4e76501c1333af47f0d9): {}
 
   xml-name-validator@5.0.0: {}
 

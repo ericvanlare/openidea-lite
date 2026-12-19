@@ -52,7 +52,11 @@ Check display values against an independent source before using them as expectat
 
 Read ODS table visibility from named and automatic styles, including inherited styles. Track hidden or filtered rows, hidden columns and collapsed groups as runs. Resolve them before indexing displayed values. Read compact typed cells through the same bounded path as cells containing paragraphs. Keep the document's saved display text when provided.
 
-Run `pnpm vitest run src/features/viewers/spreadsheet` for the format regressions. The Excel cases use fixed serials in both date systems for XLSX, XLSM, XLSB and XLS. The ODS cases use inline XML and test original coordinates, Find, Copy and totals. The Numbers cases exercise formatting and date handling independently of the host time zone.
+Use the stored numeric value for General cells so that a column-width guess cannot turn distinct identifiers into the same scientific notation. This preserves the digits available to the reader. Identifiers beyond the precision of the source number should be stored as text. Show negative elapsed time with a sign or the selected format's parentheses. Keep explicit blank sections blank and exclude dates and durations from numeric totals.
+
+Resolve Numbers visibility from the table headers and the active view's hidden and filtered row and column IDs. Map those IDs to their original positions before building the grid, Find results, clipboard text or totals. If a hidden position cannot be resolved, skip that table and mark the workbook as partial. Use the existing unreadable state when no visible table can be read.
+
+Run `pnpm vitest run src/features/viewers/spreadsheet` for the format regressions. The shared matrix checks signs, precision, elapsed time, dates, saved results and visibility across all six formats. The Excel cases use fixed serials in both date systems for XLSX, XLSM, XLSB and XLS. The ODS cases use inline XML and test original coordinates, Find, Copy and totals. The Numbers cases exercise formatting and date handling independently of the host time zone.
 
 ## Implementation notes
 
