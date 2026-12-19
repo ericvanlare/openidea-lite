@@ -2,6 +2,7 @@
 
 import argparse
 import base64
+from contextlib import contextmanager
 import fcntl
 import json
 import os
@@ -41,8 +42,23 @@ def api(path):
     return json.loads(run("gh", "api", "--hostname", "github.com", f"repos/{REPO}/{path}"))
 
 
+@contextmanager
+def exclusive(path):
+    with path.open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit("Candidate operation already running.") from None
+        yield
+
+
 def recipient(home, days):
     private_store(home)
+    with exclusive(home / "recipient.lock"):
+        return transfer_certificate(home, days)
+
+
+def transfer_certificate(home, days):
     key, cert = home / "transfer.key", home / "recipient.pem"
     if not key.exists() and not cert.exists():
         openssl("req", "-x509", "-newkey", "rsa:3072", "-noenc", "-keyout", key, "-out", cert,
@@ -231,8 +247,11 @@ def upload(stage):
             raise SystemExit("Upload already running.") from None
         check(not receipt.exists() and not receipt.is_symlink(), "Receipt already saved. Use finish.")
         sid = transfer(stage)
-        with receipt.open("x") as f:
+        with tempfile.NamedTemporaryFile(mode="w", dir=stage) as f:
             json.dump({"id": sid}, f)
+            f.flush()
+            os.fsync(f.fileno())
+            os.link(f.name, receipt)  # Expose the complete receipt without overwriting another.
         print("Apple upload confirmed. Use finish with the same commit and run to resume.", flush=True)
 
 
@@ -411,11 +430,7 @@ def main():
         return request(home, args.sha)
     check(args.run_id and args.run_id > 0, "Expected a GitHub run ID")
     stage = home / str(args.run_id)
-    with (home / f"{args.run_id}.lock").open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise SystemExit("Candidate operation already running.") from None
+    with exclusive(home / f"{args.run_id}.lock"):
         check(re.fullmatch("[A-Z0-9]{10}", os.environ.get("LITE_TEAM_ID", "")), "Configure the local signing team")
         if args.mode == "check":
             check(re.fullmatch("[0-9a-f]{64}", args.digest or ""), "Expected independent SHA256SUMS digest")

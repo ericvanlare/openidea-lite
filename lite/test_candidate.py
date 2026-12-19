@@ -79,6 +79,12 @@ class Candidate(unittest.TestCase):
                 self.assertRaisesRegex(SystemExit, "Local Mac only"):
             c.main()
 
+    def test_recipient_creation_serializes_before_key_generation(self):
+        with c.exclusive(self.home / "recipient.lock"), self.assertRaisesRegex(SystemExit, "already running"):
+            c.recipient(self.home, 90)
+        self.assertFalse((self.home / "transfer.key").exists())
+        self.assertEqual(c.recipient(self.home, 90), c.recipient(self.home, 90))
+
     def test_expired_recipient_refused(self):
         cert = c.recipient(self.home, 7)
         openssl = c.openssl
@@ -282,8 +288,9 @@ class Candidate(unittest.TestCase):
         self.enterContext(patch.object(c, "run", local))
         self.enterContext(patch.object(c, "signed", return_value="fixture"))
         self.enterContext(patch.object(c, "notary", side_effect=notary))
-        with patch.object(c, "notary", side_effect=SystemExit("interrupted")), self.assertRaises(SystemExit):
+        with patch.object(c.os, "link", side_effect=InterruptedError), self.assertRaises(InterruptedError):
             c.submit(self.home, stage, self.sha, 42, 2)
+        self.assertFalse((stage / "submission.json").exists())
         digest = c.sha256(stage / c.DMG)
         # A recovered native ID still needs a matching accepted ticket.
         recovered = "8cea1c44-d82a-4954-8139-81e65ec9f911"
