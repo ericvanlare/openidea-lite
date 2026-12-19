@@ -116,6 +116,7 @@
     "remark-gfm": "^4.0.1",
     "sucrase": "^3.35.0",
     "unbash": "6.0.1",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "zustand": "^5.0.15"
   },
   "devDependencies": {

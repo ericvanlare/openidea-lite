@@ -169,11 +169,22 @@ async fn lite_maven_settings_require_project_trust() {
     host.shutdown().await;
 }
 
+#[test]
+fn lite_spreadsheets_open_internally_unless_associated_explicitly() {
+    let defaults = ide_core::settings::FileSettings::default();
+    for pattern in ["*.xls", "*.xlsx", "*.xlsb", "*.xlsm", "*.numbers", "*.ods"] {
+        assert!(!defaults.associated_applications.iter().any(|p| p == pattern));
+    }
+    let saved: ide_core::settings::FileSettings =
+        serde_json::from_str(r#"{"associatedApplications":["*.xlsx","*.numbers"]}"#).unwrap();
+    assert_eq!(saved.associated_applications, ["*.xlsx", "*.numbers"]);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn lite_pdf_opening_preserves_explicit_associations_and_checks_the_external_target() {
     let defaults = ide_core::settings::FileSettings::default();
     assert!(!defaults.associated_applications.iter().any(|p| p == "*.pdf"));
-    assert!(defaults.associated_applications.iter().any(|p| p == "*.xlsx"));
+    assert!(defaults.associated_applications.iter().any(|p| p == "*.docx"));
     let saved: ide_core::settings::FileSettings =
         serde_json::from_str(r#"{"associatedApplications":["*.pdf","*.foo"]}"#).unwrap();
     assert_eq!(saved.associated_applications, ["*.pdf", "*.foo"]);

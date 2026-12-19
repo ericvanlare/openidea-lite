@@ -14590,5 +14590,21 @@
   "Cannot create settings.xml": "无法创建 settings.xml",
   "Focus on Subtree": "聚焦子树",
   "Reset Focus": "重置聚焦",
-  "Focused on {name}": "已聚焦到 {name}"
+  "Focused on {name}": "已聚焦到 {name}",
+  "Find in workbook": "在工作簿中查找",
+  "Worksheets": "工作表",
+  "Resize column": "调整列宽",
+  "Selection": "选择",
+  "Average": "平均值",
+  "No saved result": "无已保存的结果",
+  "Some sheets could not be displayed.": "部分工作表无法显示。",
+  "Numbers tables are shown separately. Formatting may differ.": "Numbers 表格单独显示。格式可能有所不同。",
+  "Read-only. Formulas show saved results.": "只读。公式显示已保存的结果。",
+  "Could not copy cells.": "无法复制单元格。",
+  "Select fewer cells to copy.": "请选择较少的单元格进行复制。",
+  "This spreadsheet could not be read.": "无法读取此电子表格。",
+  "This spreadsheet exceeds the preview limits.": "此电子表格超出预览限制。",
+  "This spreadsheet requires a password.": "此电子表格需要密码。",
+  "This spreadsheet took too long to open.": "打开此电子表格超时。",
+  "This spreadsheet changed on disk.": "此电子表格已在磁盘上更改。"
 }

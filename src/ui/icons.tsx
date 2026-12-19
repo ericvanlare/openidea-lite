@@ -1360,7 +1360,7 @@ const EXT_ICONS = table({
   "file-toml": "toml",
   "file-text": "txt text",
   "file-log": "log",
-  "file-csv": "csv tsv",
+  "file-csv": "csv tsv xlsx xls xlsm xlsb ods numbers",
   "file-html": "html htm shtml html.tmpl djhtml jinja jinja2 j2 twig",
   "file-xhtml": "xhtml",
   "file-css": "css pcss postcss",
