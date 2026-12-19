@@ -56,7 +56,7 @@ class Nightly(unittest.TestCase):
         with patch.object(n, "run", return_value='[{"tagName":"v9","isLatest":true}]'):
             with self.assertRaisesRegex(SystemExit, "Latest"):
                 n.previous()
-        with patch.object(n, "run", side_effect=['[{"tagName":"lite-nightly-1.0.1","isLatest":true}]',
+        with patch.object(n, "run", side_effect=['[{"tagName":"lite-stable-1.0.1","isLatest":true}]',
                                                  '{"version":"1.0.2","key_sha256":"key"}']):
             with self.assertRaisesRegex(SystemExit, "Invalid published"):
                 n.previous()
@@ -181,54 +181,12 @@ class Nightly(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "privacy"):
             privacy.scan(self.tmp / n.ARCHIVE)
 
-    @patch.dict(os.environ, PUBLISH="true", GITHUB_SHA="abcdef", GITHUB_RUN_NUMBER="2", TREE="456")
-    @patch.object(n, "verify_signature")
-    def test_publish_only_after_draft_verified_and_head_rechecked(self, verify):
-        self.isolate()
-        n.KEY.parent.mkdir()
-        n.KEY.write_text(fake_key(1))
-        n.OUT.mkdir(parents=True)
-        (n.OUT / (n.ARCHIVE + ".sig")).write_text("test")
-        with tarfile.open(n.OUT / n.ARCHIVE, "w:gz") as tar:
-            tar.addfile(tarfile.TarInfo("app"))
-        with zipfile.ZipFile(n.OUT / n.ZIP, "w") as z:
-            z.writestr("app", b"/Users/fixture")
-        with patch.object(n, "run") as network, self.assertRaisesRegex(SystemExit, "privacy"):
-            n.publish()
-        network.assert_not_called()
-        with zipfile.ZipFile(n.OUT / n.ZIP, "w") as z:
-            z.writestr("app", b"clean")
-        for failure in ("upload", "digest", "branch", None):
-            calls = []
-
-            def fake(*args):
-                calls.append(args)
-                if "list" in args:
-                    return "[]"
-                if "ls-remote" in args or "PATCH" in args:
-                    return ""
-                if "--jq" in args:
-                    return "moved" if failure == "branch" and len(calls) > 5 else "abcdef"
-                if "draft=true" in args:
-                    return '{"id":1}'
-                if "upload" in args:
-                    if failure == "upload":
-                        raise subprocess.CalledProcessError(1, "upload")
-                    return ""
-                self.assertEqual(args, ("gh", "api", f"repos/{n.REPO}/releases/1"))
-                assets = [{"name": f.name, "digest": "sha256:" + n.sha(f.read_bytes())} for f in n.OUT.iterdir()]
-                if failure == "digest":
-                    assets.pop()
-                return json.dumps(dict(draft=True, tag_name="lite-nightly-1.0.2", target_commitish="abcdef", assets=assets))
-
-            with patch.object(n, "run", side_effect=fake):
-                if failure:
-                    with self.assertRaises((SystemExit, subprocess.CalledProcessError)):
-                        n.publish()
-                else:
-                    n.publish()
-            self.assertEqual(sum("PATCH" in call for call in calls), int(not failure))
-            verify.assert_called_with(n.OUT / n.ARCHIVE, "test", fake_key(1), "1.0.2")
-        feed = json.loads((n.OUT / "latest.json").read_text())
-        self.assertEqual(feed["platforms"]["darwin-aarch64"]["url"],
-                         f"{n.RELEASES}/download/lite-nightly-1.0.2/{n.ARCHIVE}")
+    def test_build_has_no_publication_path(self):
+        workflow = Path(".github/workflows/lite-nightly.yml").read_text()
+        for forbidden in ("contents: write", "secrets.", "LITE_PUBLISH", "lite-binary-", "nightly.py publish"):
+            self.assertNotIn(forbidden, workflow)
+        self.assertIn('PUBLISH: "false"', workflow)
+        self.assertIn("vars.LITE_CANDIDATE_RECIPIENT", workflow)
+        self.assertFalse(hasattr(n, "publish"))
+        with patch.dict(os.environ, PUBLISH="true"), self.assertRaisesRegex(SystemExit, "disabled"):
+            n.prepare()

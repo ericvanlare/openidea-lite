@@ -37,14 +37,14 @@ class Candidate(unittest.TestCase):
         return {"commits/lite": {"sha": self.sha}, "actions/runs/42": self.job,
                 "actions/runs/42/artifacts?per_page=100": {"artifacts": [self.artifact]}}[path]
 
-    def prepare(self, extra=False):
+    def prepare(self, extra=False, scheduled=False):
         real = subprocess.run
 
         def simulate(cmd, **kwargs):
             if cmd[0] != "gh":
                 return real(cmd, **kwargs)
             if cmd[1] == "workflow":
-                self.assertIn("verify_only=true", cmd)
+                self.assertNotIn("verify_only=true", cmd)
                 self.assertIn("github.com/" + c.REPO, cmd)
                 os.environ["RECIPIENT"] = cmd[-1].split("=", 1)[1]
             else:
@@ -52,8 +52,15 @@ class Candidate(unittest.TestCase):
                 kwargs["stdout"].write(self.z.read_bytes())
 
         self.enterContext(patch.object(subprocess, "run", simulate))
-        c.request(self.home, self.sha)
-        self.assertFalse((self.home / "transfer.key").stat().st_mode & 0o077)
+        if scheduled:
+            self.job["event"] = os.environ["GITHUB_EVENT_NAME"] = "schedule"
+            self.enterContext(patch.object(c, "STORE", self.home))
+            (self.home / "scheduled").mkdir()
+            os.environ["RECIPIENT"] = c.recipient(self.home / "scheduled", 90)
+        else:
+            c.request(self.home, self.sha)
+        keys = self.home / "scheduled" if scheduled else self.home
+        self.assertFalse((keys / "transfer.key").stat().st_mode & 0o077)
         output = self.home / "sealed"
         c.seal(self.binary, output)
         with zipfile.ZipFile(self.z, "w") as z:
@@ -65,12 +72,58 @@ class Candidate(unittest.TestCase):
         self.assertNotIn(self.binary.read_bytes(), self.z.read_bytes())
 
     def test_modes_are_exclusive(self):
-        for field, value in (("PUBLISH", "true"), ("GITHUB_EVENT_NAME", "schedule"), ("GITHUB_REF", "refs/heads/topic")):
+        for field, value in (("PUBLISH", "true"), ("GITHUB_EVENT_NAME", "pull_request"), ("GITHUB_REF", "refs/heads/topic")):
             with patch.dict(os.environ, {field: value}), self.assertRaisesRegex(SystemExit, "candidate mode"):
                 c.seal(self.binary, self.home / "sealed")
         with patch.dict(os.environ, GITHUB_ACTIONS="true"), patch.object(sys, "argv", ["candidate.py", "sign"]), \
                 self.assertRaisesRegex(SystemExit, "Local Mac only"):
             c.main()
+
+    def test_expired_recipient_refused(self):
+        cert = c.recipient(self.home, 7)
+        openssl = c.openssl
+
+        def after_expiry(*args):
+            self.assertEqual(args[-2:], ("-checkend", "0"))
+            return openssl(*args[:-1], str(8 * 86400))
+
+        with patch.dict(os.environ, RECIPIENT=cert), patch.object(c, "openssl", side_effect=after_expiry), \
+                self.assertRaises(subprocess.CalledProcessError):
+            c.seal(self.binary, self.home / "sealed")
+        self.assertFalse((self.home / "sealed/openidea.cms").exists())
+
+    def test_scheduled_handoff_is_separate_and_pins_review(self):
+        self.prepare(scheduled=True)
+        self.assertFalse((self.home / "transfer.key").exists())
+        with tempfile.TemporaryDirectory() as tmp:
+            source = c.download(self.home, Path(tmp), self.sha, 42, 2)
+            self.assertEqual(source["attempt"], 2)
+        with self.assertRaisesRegex(SystemExit, "attempt changed"):
+            c.download(self.home, self.home, self.sha, 42, 1)
+        with patch.dict(self.artifact, expired=True), self.assertRaisesRegex(SystemExit, "unexpired"):
+            c.download(self.home, self.home, self.sha, 42, 2)
+        with patch.object(c, "api", side_effect=[self.job, {"sha": "moved"}]), self.assertRaisesRegex(SystemExit, "moved"):
+            c.download(self.home, self.home, self.sha, 42, 2)
+        c.recipient(self.home, 7)
+        with patch.dict(self.job, event="workflow_dispatch"), tempfile.TemporaryDirectory() as tmp, \
+                self.assertRaises(subprocess.CalledProcessError):
+            c.download(self.home, Path(tmp), self.sha, 42, 2)
+
+    @patch.dict(os.environ, LITE_SIGN_IDENTITY="0" * 40)
+    def test_rerun_after_download_stops_before_signing(self):
+        self.prepare()
+        real = c.download
+
+        def rerun(*args):
+            result = real(*args)
+            self.job["run_attempt"] += 1
+            return result
+
+        with patch.object(c, "download", side_effect=rerun), patch.object(c, "signed") as signed, \
+                self.assertRaisesRegex(SystemExit, "attempt changed"):
+            c.submit(self.home, self.home / "42", self.sha, 42, 2)
+        signed.assert_not_called()
+        self.assertFalse((self.home / "42").exists())
 
     def test_transport_and_provenance(self):
         self.prepare()
@@ -78,12 +131,12 @@ class Candidate(unittest.TestCase):
                              ("path", "other.yml"), ("head_sha", "0" * 40), ("head_repository", {"full_name": "fork"}),
                              ("run_attempt", 3), ("run_number", 12)):
             with patch.dict(self.job, {field: value}), tempfile.TemporaryDirectory() as tmp, self.assertRaises(SystemExit):
-                c.download(self.home, Path(tmp), self.sha, 42)
+                c.download(self.home, Path(tmp), self.sha, 42, 2)
         with patch.dict(self.artifact, digest="sha256:wrong"), tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(
                 SystemExit, "artifact digest"):
-            c.download(self.home, Path(tmp), self.sha, 42)
+            c.download(self.home, Path(tmp), self.sha, 42, 2)
         with tempfile.TemporaryDirectory() as tmp:
-            source = c.download(self.home, Path(tmp), self.sha, 42)
+            source = c.download(self.home, Path(tmp), self.sha, 42, 2)
             self.assertEqual(source["version"], "1.0.9")
             self.assertEqual((Path(tmp) / "openidea").read_bytes(), self.binary.read_bytes())
         sealed = bytearray((self.home / "sealed/openidea.cms").read_bytes())
@@ -93,18 +146,18 @@ class Candidate(unittest.TestCase):
             z.write(self.home / "sealed/source.json", "source.json")
         self.artifact["digest"] = "sha256:" + c.sha256(self.z)
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(subprocess.CalledProcessError):
-            c.download(self.home, Path(tmp), self.sha, 42)
+            c.download(self.home, Path(tmp), self.sha, 42, 2)
 
     def test_private_payload_refused(self):
         self.binary.write_bytes(self.binary.read_bytes() + b"/home/runner/work/code")
         self.prepare()
         with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(SystemExit, "privacy"):
-            c.download(self.home, Path(tmp), self.sha, 42)
+            c.download(self.home, Path(tmp), self.sha, 42, 2)
 
     def test_extra_entry_refused(self):
         self.prepare(extra=True)
         with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(SystemExit, "contents"):
-            c.download(self.home, Path(tmp), self.sha, 42)
+            c.download(self.home, Path(tmp), self.sha, 42, 2)
 
     @patch.dict(os.environ, LITE_NOTARY_API="1")
     def test_single_upload(self):
@@ -181,6 +234,10 @@ class Candidate(unittest.TestCase):
             self.assertNotIn("private", str(error.exception))
             self.assertEqual(tool.call_count, 1)
             self.assertFalse(receipt.exists())
+            with self.assertRaisesRegex(SystemExit, "Reconcile"):
+                c.upload(self.home)
+            self.assertEqual(tool.call_count, 1)
+            (self.home / "native-pending").unlink()  # operator confirmed the failed transfer
         tool.reset_mock()
         tool.return_value = failed
         with self.assertRaises(SystemExit):
@@ -226,8 +283,22 @@ class Candidate(unittest.TestCase):
         self.enterContext(patch.object(c, "signed", return_value="fixture"))
         self.enterContext(patch.object(c, "notary", side_effect=notary))
         with patch.object(c, "notary", side_effect=SystemExit("interrupted")), self.assertRaises(SystemExit):
-            c.submit(self.home, stage, self.sha, 42)
+            c.submit(self.home, stage, self.sha, 42, 2)
         digest = c.sha256(stage / c.DMG)
+        # A recovered native ID still needs a matching accepted ticket.
+        recovered = "8cea1c44-d82a-4954-8139-81e65ec9f911"
+        with self.assertRaisesRegex(SystemExit, "ticket mismatch"):
+            c.finish(stage, self.sha, 42, recovered)
+        with self.assertRaisesRegex(SystemExit, "Reconcile"):
+            c.retry(stage, self.sha, 42)
+        (stage / "native-pending").unlink()
+        original = (stage / "source.json").read_bytes()
+        (stage / "source.json").write_text(json.dumps(dict(json.loads(original), attempt=3)))
+        with self.assertRaisesRegex(SystemExit, "changed"):
+            c.finish(stage, self.sha, 42)
+        (stage / "source.json").write_bytes(original)
+        with patch.object(c, "sha256", return_value="changed"), self.assertRaisesRegex(SystemExit, "changed"):
+            c.retry(stage, self.sha, 42)
         with patch.object(c, "submit", side_effect=AssertionError), patch.object(c, "download", side_effect=AssertionError):
             with self.assertRaises(SystemExit):
                 c.retry(stage, self.sha, 43)
@@ -248,10 +319,33 @@ class Candidate(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "matching API reservation"):
             c.finish(stage, self.sha, 42)
         pending.write_text(json.dumps({"id": "test", "sha256": digest}))
-        c.finish(stage, self.sha, 42)
+        with patch.object(c, "api", side_effect=AssertionError("no GitHub dependency during recovery")):
+            c.finish(stage, self.sha, 42)
         result = stage / "packages"
         self.assertEqual(json.loads((result / "source.json").read_bytes())["lite"], self.sha)
         cask = (result / "openidea-lite.rb").read_text()
         self.assertIn(f'url "{c.nightly.RELEASES}/download/lite-stable-1.0.9/OpenIDEA-Lite.zip"', cask)
         self.assertIn(f'sha256 "{c.sha256(result / c.ZIP)}"', cask)
         subprocess.run(["shasum", "-a", "256", "-c", "SHA256SUMS"], cwd=result, check=True)
+
+        fingerprint = c.sha256(result / "SHA256SUMS")
+        c.check_packages(stage, self.sha, 42, fingerprint)
+        with patch.dict(self.job, run_attempt=3), self.assertRaisesRegex(SystemExit, "attempt changed"):
+            c.check_packages(stage, self.sha, 42, fingerprint)
+        (result / "extra").touch()
+        with self.assertRaisesRegex(SystemExit, "package set"):
+            c.check_packages(stage, self.sha, 42, fingerprint)
+        (result / "extra").unlink()
+        (result / "openidea-lite.rb").write_text(cask + "# changed")
+        with self.assertRaisesRegex(SystemExit, "digest"):
+            c.check_packages(stage, self.sha, 42, fingerprint)
+        names = (c.DMG, c.ZIP, "openidea-lite.rb", "source.json")
+        (result / "SHA256SUMS").write_text("".join(f"{c.sha256(result / f)}  {f}\n" for f in names))
+        with self.assertRaisesRegex(SystemExit, "digest"):
+            c.check_packages(stage, self.sha, 42, fingerprint)
+        changed = c.sha256(result / "SHA256SUMS")
+        with self.assertRaisesRegex(SystemExit, "digest"):
+            c.check_packages(stage, self.sha, 42, changed)
+        (stage / "packages.sha256").write_text(changed)
+        with self.assertRaisesRegex(SystemExit, "metadata"):
+            c.check_packages(stage, self.sha, 42, changed)

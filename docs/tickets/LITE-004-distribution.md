@@ -34,10 +34,11 @@ Both installed versions of `notarytool` hit resets or crashed during transfer. O
 
 Use a clean, trusted checkout of the reviewed `lite` commit on a Mac with Python 3.11+, GitHub CLI, Homebrew OpenSSL 3 (`brew install openssl@3`) and Xcode command line tools. Review the release scripts before running them. Keep the Developer ID Application identity and `notarytool` profile in the login Keychain.
 
-1. Set `SHA` to the full reviewed commit at the tip of `lite`. Run `python3 -I -B lite/candidate.py request "$SHA"`. This creates a local transfer key for that revision and sends only its public certificate to the [manual candidate workflow](LITE-002-nightlies.md#manual-candidates).
-2. Review the successful build and set `RUN_ID` to the numeric ID from its Actions URL. Export `LITE_SIGN_IDENTITY` (40-digit certificate fingerprint), `LITE_TEAM_ID` and `LITE_NOTARY_PROFILE` (profile name) locally. Keep passwords and private keys out of environment variables, Actions and the checkout. If the native uploader fails on Apple Silicon, `LITE_NOTARY_ROSETTA=1` selects the Intel tool under Rosetta.
-3. Run `python3 -I -B lite/candidate.py sign "$SHA" "$RUN_ID"`. It verifies the download, assembles the app from the reviewed Git objects, signs the app and DMG, submits the DMG to Apple and waits up to one hour. It never launches Lite.
-4. If interrupted, keep the original `SHA` and `RUN_ID`. Recovery also works from a clean, reviewed descendant of the signing commit. Never run `sign` again for a staged image.
+1. Set `SHA` to the full reviewed commit at the tip of `lite`. For a fresh manual build run `python3 -I -B lite/candidate.py request "$SHA"`. Skip the request if the [scheduled run](../../lite/RELEASES.md#provision-once) already retained the candidate. A manual request creates a local transfer key for that revision and sends only its public certificate to the [manual candidate workflow](LITE-002-nightlies.md#manual-candidates).
+2. Review the successful build. Set `RUN_ID` to its numeric Actions ID and `ATTEMPT` to the attempt you reviewed. Check both with `gh run view "$RUN_ID" -R ericvanlare/openidea-lite --json databaseId,attempt,headSha,conclusion`. Export `LITE_SIGN_IDENTITY` (40-digit certificate fingerprint), `LITE_TEAM_ID` and `LITE_NOTARY_PROFILE` (profile name) locally. Keep passwords and private keys out of environment variables, Actions and the checkout. If the native uploader fails on Apple Silicon, `LITE_NOTARY_ROSETTA=1` selects the Intel tool under Rosetta.
+3. Run `python3 -I -B lite/candidate.py sign "$SHA" "$RUN_ID" "$ATTEMPT"`. It verifies the download, assembles the app from the reviewed Git objects, signs the app and DMG, submits the DMG to Apple and waits up to one hour. It never launches Lite.
+4. If interrupted, keep the original `SHA` and `RUN_ID`. Recovery also works from a clean, reviewed descendant of the signing commit. Never run `sign` again for a staged image. For submissions staged before `verified.json` was introduced, use the original reviewed recovery tool.
+5. Save the printed `SHA256SUMS` digest separately. The signer retains it in `packages.sha256` outside the package directory. Before transferring files, run `python3 -I -B lite/candidate.py check "$SHA" "$RUN_ID" --digest "$DIGEST"` with the expected digest and `LITE_TEAM_ID`. Send that digest to the tester over an authenticated channel. A newer branch head or attempt blocks handoff. The guest must verify the digest and each file before installation.
 
 ### Upload through the Notary API
 
@@ -54,7 +55,7 @@ python3 -m venv "$RELEASE/notary-venv"
 For step 3, run the following command. For a staged DMG with a confirmed transfer failure, replace `sign` with `retry`.
 
 ```sh
-LITE_NOTARY_API=1 "$RELEASE/notary-venv/bin/python" -I -B lite/candidate.py sign "$SHA" "$RUN_ID"
+LITE_NOTARY_API=1 "$RELEASE/notary-venv/bin/python" -I -B lite/candidate.py sign "$SHA" "$RUN_ID" "$ATTEMPT"
 ```
 
 A private `api-reservation.json` blocks duplicate transfers. A matching storage checksum is required to save the upload receipt. If only the reservation exists, use `finish` to verify an accepted submission. Move the reservation aside only after confirming the upload failed.
@@ -62,8 +63,8 @@ A private `api-reservation.json` blocks duplicate transfers. A matching storage 
 ### Recover an interrupted upload
 
 - **Receipt saved** — Run `python3 -I -B lite/candidate.py finish "$SHA" "$RUN_ID"`. This checks the existing submission without uploading again.
-- **No receipt** — Check Apple’s submission history. [A request can stay in progress after a failed upload](https://developer.apple.com/forums/thread/847500). If delivery is uncertain, wait for a result and match any accepted log to the original DMG digest before recovering a receipt.
-- **Transfer failed** — Run `python3 -I -B lite/candidate.py retry "$SHA" "$RUN_ID"`. This rechecks the staged source record, signatures, version, mounted contents and privacy before sending the same signed bytes. It skips the build, download and signing steps.
+- **No receipt** — Check Apple’s submission history. [A request can stay in progress after a failed upload](https://developer.apple.com/forums/thread/847500). If `native-pending` exists and Apple accepted the upload, run `python3 -I -B lite/candidate.py finish "$SHA" "$RUN_ID" --submission "$SUBMISSION_UUID"` with the submission UUID. The signer checks the log, original DMG digest and both ticket identities. For an API reservation use `finish` without the flag.
+- **Transfer failed** — Only after confirming failure, archive any pending marker or API reservation outside staging. Run `python3 -I -B lite/candidate.py retry "$SHA" "$RUN_ID"`. This rechecks the staged source record, signatures, version, mounted contents and privacy before sending the same signed bytes. It skips the build, download and signing steps.
 
 The default `notarytool` uploader tries the standard endpoint first. Only an explicit transfer abort with a reset or timeout triggers one retry with S3 acceleration. Crashes and ambiguous responses stop for inspection. A lock prevents simultaneous uploads. Only a confirmed transfer saves `submission.json`, which blocks another upload.
 
