@@ -1,6 +1,6 @@
 # LITE-004 · Install Lite on macOS
 
-**Status** Private rehearsal passed · Encrypted candidate pending · [Design](../../lite/DISTRIBUTION.md) · [Roadmap](../ROADMAP.md) · [Release pipeline](LITE-002-nightlies.md) · [Updates](LITE-005-updates.md)
+**Status** Candidate signed · Notarization blocked · [Design](../../lite/DISTRIBUTION.md) · [Roadmap](../ROADMAP.md) · [Release pipeline](LITE-002-nightlies.md) · [Updates](LITE-005-updates.md)
 
 Someone with a clean Apple Silicon Mac should be able to open Lite from a Finder download or a Homebrew install without cloning the repository, installing developer tools or signing in to GitHub.
 
@@ -28,18 +28,20 @@ The [packager](../../lite/package_macos.py) now omits macOS resource forks and e
 
 ## Local signing
 
-The [updated privacy check](LITE-002-nightlies.md#release-privacy) still rejects the earlier private preview for home and dependency paths. The first [candidate attempt](LITE-002-nightlies.md#release-privacy) stopped before encryption. There was nothing to sign or submit to Apple. Require a fresh encrypted build that passes the hosted scan. Sign only the same verified executable after local decryption and another scan.
+The [first encrypted handoff](LITE-002-nightlies.md#release-privacy) delivered version 1.0.12. The executable passed the same privacy check on GitHub and after local decryption. The app and DMG passed Developer ID signature checks on macOS 26.6.2. The mounted DMG matched the signed app and passed the privacy scan. Four attempts to upload the same DMG hit client crashes or connection resets. None confirmed a completed upload. Keep the signed DMG private until Apple accepts it and the final package checks pass.
 
 Use a clean, trusted checkout of the reviewed `lite` commit on a Mac with Python 3.11+, GitHub CLI, Homebrew OpenSSL 3 (`brew install openssl@3`) and Xcode command line tools. Review the release scripts before running them. Keep the Developer ID Application identity and `notarytool` profile in the login Keychain.
 
 1. Set `SHA` to the full reviewed commit at the tip of `lite`. Run `python3 -I -B lite/candidate.py request "$SHA"`. This creates a local transfer key for that revision and sends only its public certificate to the [manual candidate workflow](LITE-002-nightlies.md#manual-candidates).
 2. Review the successful build and set `RUN_ID` to the numeric ID from its Actions URL. Export `LITE_SIGN_IDENTITY` (40-digit certificate fingerprint), `LITE_TEAM_ID` and `LITE_NOTARY_PROFILE` (profile name) locally. Keep passwords and private keys out of environment variables, Actions and the checkout. If the native uploader fails on Apple Silicon, `LITE_NOTARY_ROSETTA=1` selects the Intel tool under Rosetta.
 3. Run `python3 -I -B lite/candidate.py sign "$SHA" "$RUN_ID"`. It verifies the download, assembles the app from the reviewed Git objects, signs the app and DMG, submits the DMG to Apple and waits up to one hour. It never launches Lite.
-4. If interrupted after saving `submission.json`, run `python3 -I -B lite/candidate.py finish "$SHA" "$RUN_ID"` to resume. If the receipt is missing, check Apple's submission history before retrying. Existing staged submissions and packages are protected against overwrite.
+4. If interrupted after saving `submission.json`, run `python3 -I -B lite/candidate.py finish "$SHA" "$RUN_ID"` to resume. Existing staged submissions and packages are protected against overwrite.
+
+If the uploader exits without a receipt, check Apple’s submission history first. [An in-progress request can outlive a failed upload](https://developer.apple.com/forums/thread/847500). Match any accepted log to the signed DMG digest before recovering a receipt. The signer still needs a way to retry a failed transfer of the staged DMG without signing it again.
 
 After Apple acceptance, ticket matching, stapling, Gatekeeper and privacy checks, find the DMG, ZIP, draft cask, source record and checksums under `~/Library/Application Support/OpenIDEA Lite Release.noindex/candidates/<SHA>/<RUN_ID>/packages/`. Keep the enclosing directory private. The draft cask points to a prospective release URL. These commands do not publish, install or enable updates.
 
-The headless rehearsal uses a disposable arm64 fixture, ad hoc signatures and simulated Apple responses. It checks rejection and mismatched receipts, mounts the DMG and verifies the restored ZIP and checksums. The first real hosted candidate still needs local notarization and clean Mac installation tests.
+The headless rehearsal uses a disposable arm64 fixture, ad hoc signatures and simulated Apple responses. It checks rejection and mismatched receipts, mounts the DMG and verifies the restored ZIP and checksums.
 
 ## Done when
 

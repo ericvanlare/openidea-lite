@@ -1,6 +1,6 @@
 # LITE-002 · Ship Apple Silicon nightlies
 
-**Status** Verifying the scanner on an encrypted candidate · [Roadmap](../ROADMAP.md) · [Engineering design](../../lite/RELEASES.md)
+**Status** Encrypted handoff verified · [Roadmap](../ROADMAP.md) · [Engineering design](../../lite/RELEASES.md)
 
 Build and verify an Apple Silicon candidate from the pinned Lite revision. A failed build or signing attempt must leave the last working download available.
 
@@ -30,6 +30,8 @@ Checks reject known home and runner paths, local file URLs in metadata, private 
 
 [Run 11](https://github.com/ericvanlare/openidea-lite/actions/runs/50356487851/job/155360774053) flagged a contiguous file URL before encryption. No executable was retained, so the exact match is unknown. A local arm64 rebuild of the same revision reproduced the failure in the executable. The apparent URL spanned five separate eight-byte constants. All five were present independently in the compiled inputs and public source. The agent and language server helpers now construct the same root URI from its parts. This keeps the scanner strict even when the linker changes the order of the constants.
 
+[Candidate 12](https://github.com/ericvanlare/openidea-lite/actions/runs/50445175683) passed the hosted privacy check on [the reviewed revision](https://github.com/ericvanlare/openidea-lite/commit/3dbb449dbb194fd6535c276d9970f172272c82f7). The run retained only an encrypted executable with its source record and a separate performance report. The local signer verified the archive digest, decrypted the candidate and confirmed its source, binary digest and arm64 architecture. The second privacy scan passed. The release job stayed off. [Scheduled run 13](https://github.com/ericvanlare/openidea-lite/actions/runs/50454723711) rebuilt the same revision and passed the scan again. It retained only the performance report.
+
 In **Check release privacy before artifact upload**, failures list fixed categories for the first failing block. A `(normalized)` label indicates a match after decoding or unescaping. Keep paths, matched bytes and filenames out of logs and tickets.
 
 ## Manual candidates
@@ -43,7 +45,7 @@ The [signer](../../lite/candidate.py) checks the successful run against the fork
 ## Next steps
 
 - Track Linux verification, Mac allocation attempts and completed builds separately for seven nights. Confirm the [retry workflow](../../.github/workflows/lite-retry.yml) retries only allocation failures and preserves the tested source tree.
-- Use the manual candidate run for verification and encrypted handoff. Require its hosted scan before upload and a fresh local scan before signing. Defer [publisher provisioning](../../lite/RELEASES.md#provision-once) and updater enrollment.
+- Confirm [Apple upload and receipt recovery](LITE-004-distribution.md#local-signing) for the signed candidate. Defer [publisher provisioning](../../lite/RELEASES.md#provision-once) and updater enrollment.
 - Rehearse a clean install, a signed upgrade and recovery from a failed release before unattended promotion.
 
 ## Rollout evidence
