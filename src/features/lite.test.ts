@@ -25,5 +25,7 @@ it("opts into each registration independently", () => {
   expect(enabledInLite("tools", servers)).toBe(false);
   expect(enabledInLite("tools", { ...servers, dependencyDiscovery: true })).toBe(true);
   expect(enabledInLite("build", { ...quiet, buildDiscovery: true })).toBe(true);
+  expect(enabledInLite("android-preview", servers)).toBe(false);
+  expect(enabledInLite("android-preview", { ...quiet, buildDiscovery: true })).toBe(true);
   expect(enabledInLite("libraries", { ...quiet, buildDiscovery: true })).toBe(false);
 });

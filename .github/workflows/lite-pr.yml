@@ -46,7 +46,13 @@ jobs:
         with: { version: 11.28.12 }
       - run: |
           pnpm install --frozen-lockfile
-          pnpm exec vitest run src/features/lite.test.ts src/features/todo/store.test.ts
+          pnpm exec vitest run \
+            src/features/lite.test.ts src/features/todo/store.test.ts \
+            src/features/vcs/__tests__/logPowerSave.test.tsx \
+            src/features/vcs/__tests__/logRefDownloads.test.tsx \
+            src/features/vcs/store.switch.test.ts \
+            src/features/viewers/markdown/richEditor/markdownCodec.test.ts \
+            src/features/viewers/markdown/richEditor/liveSource.test.ts
           pnpm build
       - name: Check Lite behavior when Rust changes
         env:
