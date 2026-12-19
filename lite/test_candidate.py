@@ -105,6 +105,50 @@ class Candidate(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(SystemExit, "contents"):
             c.download(self.home, Path(tmp), self.sha, 42)
 
+    @patch.dict(os.environ, LITE_NOTARY_PROFILE="fixture")
+    @patch.object(c, "run", return_value="notarytool")
+    @patch.object(c.subprocess, "run")
+    @patch("time.sleep")
+    def test_confirmed_upload_only(self, sleep, tool, _):
+        failed = subprocess.CompletedProcess([], 1, b"", b"abortedUpload: Connection reset by peer (private)")
+        ok = subprocess.CompletedProcess([], 0, b'{"id":"sample","message":"Successfully uploaded file"}', b"")
+        receipt = self.home / "submission.json"
+        (self.home / "source.json").write_text("{}")
+        with (self.home / "source.json").open("rb") as lock:
+            c.fcntl.flock(lock, c.fcntl.LOCK_EX)
+            with self.assertRaisesRegex(SystemExit, "already running"):
+                c.upload(self.home)
+            tool.assert_not_called()
+        for response in (subprocess.CompletedProcess([], -10, b"", b"private"),
+                         subprocess.CompletedProcess([], 1, b"", b"401 private"),
+                         subprocess.CompletedProcess([], 0, b"private", b""),
+                         subprocess.CompletedProcess([], 0, b'{"id":"reserved"}', b"")):
+            tool.reset_mock()
+            tool.return_value = response
+            with self.assertRaises(SystemExit) as error:
+                c.upload(self.home)
+            self.assertNotIn("private", str(error.exception))
+            self.assertEqual(tool.call_count, 1)
+            self.assertFalse(receipt.exists())
+        tool.reset_mock()
+        tool.return_value = failed
+        with self.assertRaises(SystemExit):
+            c.upload(self.home)
+        self.assertEqual(tool.call_count, 2)
+        sleep.assert_called_once_with(10)
+        self.assertFalse(receipt.exists())
+        tool.reset_mock()
+        tool.side_effect = [failed, ok]
+        c.upload(self.home)
+        self.assertEqual(json.loads(receipt.read_text())["id"], "sample")
+        with self.assertRaises(SystemExit):
+            c.upload(self.home)
+        self.assertEqual(tool.call_count, 2)
+        self.assertIn("--no-s3-acceleration", tool.call_args_list[0].args[0])
+        self.assertIn("--s3-acceleration", tool.call_args_list[1].args[0])
+        for call in tool.call_args_list:
+            self.assertIn(self.home / c.DMG, call.args[0])
+
     @unittest.skipUnless(sys.platform == "darwin", "macOS packaging tools required")
     def test_local_packages(self):
         subprocess.run(["xcrun", "clang", "-arch", "arm64", "-x", "c", "-", "-o", self.binary],
@@ -122,7 +166,7 @@ class Candidate(unittest.TestCase):
 
         def notary(mode, *args):
             if mode == "submit":
-                return {"id": "test"}
+                return {"id": "test", "message": "Successfully uploaded file"}
             return dict(status="Accepted", jobId="test", sha256=c.sha256(stage / c.DMG),
                         ticketContents=[dict(cdhash="fixture")])
 
@@ -130,7 +174,17 @@ class Candidate(unittest.TestCase):
         self.enterContext(patch.object(c, "run", local))
         self.enterContext(patch.object(c, "signed", return_value="fixture"))
         self.enterContext(patch.object(c, "notary", side_effect=notary))
-        c.submit(self.home, stage, self.sha, 42)
+        with patch.object(c, "notary", side_effect=SystemExit("interrupted")), self.assertRaises(SystemExit):
+            c.submit(self.home, stage, self.sha, 42)
+        digest = c.sha256(stage / c.DMG)
+        with patch.object(c, "submit", side_effect=AssertionError), patch.object(c, "download", side_effect=AssertionError):
+            with self.assertRaises(SystemExit):
+                c.retry(stage, self.sha, 43)
+            with patch.object(c, "verify_layout", side_effect=SystemExit("wrong app")), self.assertRaises(SystemExit):
+                c.retry(stage, self.sha, 42)
+            self.assertFalse((stage / "submission.json").exists())
+            c.retry(stage, self.sha, 42)
+            self.assertEqual(c.sha256(stage / c.DMG), digest)
         with patch.object(c, "notary", return_value={"status": "Invalid"}), self.assertRaises(SystemExit):
             c.finish(stage, self.sha, 42)
         wrong = dict(notary("log"), sha256="0" * 64)

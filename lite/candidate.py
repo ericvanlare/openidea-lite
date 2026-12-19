@@ -2,6 +2,7 @@
 
 import argparse
 import base64
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -155,8 +157,57 @@ def signed(path):
 def notary(*args):
     tool = run("/usr/bin/xcrun", "--find", "notarytool")
     prefix = ["/usr/bin/arch", "-x86_64"] if os.environ.get("LITE_NOTARY_ROSETTA") == "1" else []
-    return json.loads(run(*prefix, tool, *args, "--keychain-profile", os.environ["LITE_NOTARY_PROFILE"],
-                          "--keychain", Path.home() / "Library/Keychains/login.keychain-db", "-f", "json"))
+    cmd = [*prefix, tool, *args, "--keychain-profile", os.environ["LITE_NOTARY_PROFILE"],
+           "--keychain", Path.home() / "Library/Keychains/login.keychain-db", "-f", "json"]
+    # Errors can include private multipart upload data. Never forward the tool's output.
+    result = subprocess.run(cmd, capture_output=True)
+    if args[0] == "submit" and result.returncode > 0 and b"abortedUpload" in result.stderr and any(
+            reason in result.stderr for reason in (b"Connection reset by peer", b"timed out")):
+        raise ConnectionError("Transfer aborted")
+    check(result.returncode == 0, f"Apple {args[0]} failed ({result.returncode}). Check submission history.")
+    try:
+        return json.loads(result.stdout)
+    except ValueError:
+        raise SystemExit("Unrecognized Apple response. Check submission history.") from None
+
+
+def upload(stage):
+    receipt = stage / "submission.json"
+    with (stage / "source.json").open("rb") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit("Upload already running.") from None
+        check(not receipt.exists() and not receipt.is_symlink(), "Receipt already saved. Use finish.")
+        for route in ("--no-s3-acceleration", "--s3-acceleration"):
+            try:
+                result = notary("submit", stage / DMG, "--no-wait", "--no-progress", route)
+                break
+            except ConnectionError:
+                if route == "--s3-acceleration":
+                    raise SystemExit("Both Apple uploads aborted. Signed DMG preserved.") from None
+                print("Upload aborted. Retrying the same DMG with S3 acceleration.", flush=True)
+                time.sleep(10)
+        check(result.get("id") and result.get("message") in ("Successfully uploaded file", "Successfully uploaded file."),
+              "Upload unconfirmed. Check submission history before retrying.")
+        with receipt.open("x") as f:
+            json.dump({"id": result["id"]}, f)
+        print("Apple upload confirmed. Use finish with the same commit and run to resume.", flush=True)
+
+
+def retry(stage, sha, run_id):
+    app, dmg = stage / APP, stage / DMG
+    check(not any(path.is_symlink() for path in (stage, app, dmg, stage / "source.json")), "Unsafe staged paths")
+    source = json.loads((stage / "source.json").read_text())
+    check(source["lite"] == sha and source["run_id"] == run_id and
+          source["tree"] == run("git", "rev-parse", sha + "^{tree}"), "Wrong saved candidate")
+    signed(app)
+    signed(dmg)
+    expected = inspect_app(app)
+    check(expected[0] == source["version"], "Candidate version mismatch")
+    with mounted(dmg) as volume:
+        verify_layout(volume, expected, disk=True)
+    upload(stage)
 
 
 def submit(home, stage, sha, run_id):
@@ -186,9 +237,7 @@ def submit(home, stage, sha, run_id):
         os.umask(0o077)
         (ready / "source.json").write_text(json.dumps(source) + "\n")
         ready.rename(stage)
-    result = notary("submit", stage / DMG, "--no-wait", "--no-progress")
-    (stage / "submission.json").write_text(json.dumps(result))
-    print("Submitted to Apple. Use finish with the same commit and run to resume.", flush=True)
+    upload(stage)
 
 
 def finish(stage, sha, run_id):
@@ -241,7 +290,7 @@ def main():
     os.umask(0o077)
     os.chdir(ROOT)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["seal", "request", "sign", "finish"])
+    parser.add_argument("mode", choices=["seal", "request", "sign", "retry", "finish"])
     parser.add_argument("sha", nargs="?")
     parser.add_argument("run_id", nargs="?", type=int)
     args = parser.parse_args()
@@ -250,8 +299,13 @@ def main():
     check(sys.platform == "darwin" and not os.environ.get("CI") and not os.environ.get("GITHUB_ACTIONS"), "Local Mac only")
     os.environ["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
     os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"
-    check(args.sha == run("git", "rev-parse", "HEAD") and not run("git", "status", "--porcelain"),
-          "Use a clean checkout of the full reviewed SHA")
+    check(re.fullmatch("[0-9a-f]{40}", args.sha or "") and not run("git", "status", "--porcelain"),
+          "Use a clean checkout and the full reviewed SHA")
+    if args.mode in ("retry", "finish"):
+        # A newer reviewed uploader can resume a candidate already signed from an earlier revision.
+        run("git", "merge-base", "--is-ancestor", args.sha, "HEAD")
+    else:
+        check(args.sha == run("git", "rev-parse", "HEAD"), "Check out the reviewed SHA")
     home = STORE / args.sha
     home.mkdir(parents=True, mode=0o700, exist_ok=True)
     for path in (home, home / "transfer.key", home / "recipient.pem"):
@@ -266,6 +320,8 @@ def main():
     check(not (stage / "packages").exists(), "Already packaged")
     if args.mode == "sign":
         submit(home, stage, args.sha, args.run_id)
+    elif args.mode == "retry":
+        retry(stage, args.sha, args.run_id)
     finish(stage, args.sha, args.run_id)
 
 
