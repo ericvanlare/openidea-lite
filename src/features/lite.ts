@@ -20,6 +20,7 @@ export function enabledInLite(name: string, policy: LiteSettings): boolean {
     case "unity":
     case "aspnet":
     case "logcat":
+    case "android-preview":
       return policy.buildDiscovery === true;
     case "dependencies":
     case "libraries":

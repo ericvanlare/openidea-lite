@@ -268,6 +268,11 @@ mod tests {
         }
     }
 
+    #[test]
+    fn lite_plugin_pages_keep_the_restricted_window_gate() {
+        assert_eq!(super::trust_of("plugin_web_page"), Some(super::TrustClass::OutsideRestricted));
+    }
+
     /// A plugin's settings page shows whether its secrets are stored in a window with no
     /// project too (the welcome and clone windows). Reading the flag and storing a value
     /// touch no project, so they are allowed there and still gated once a project is open.
