@@ -256,6 +256,11 @@ def submit(home, stage, sha, run_id):
     upload(stage)
 
 
+def stable_cask(version, archive):
+    url = f"{nightly.RELEASES}/download/lite-stable-{version}/{ZIP}"
+    return preview_cask(version, url, sha256(archive))
+
+
 def finish(stage, sha, run_id):
     app, original = stage / APP, stage / DMG
     source = json.loads((stage / "source.json").read_text())
@@ -295,9 +300,8 @@ def finish(stage, sha, run_id):
         make_zip(work / APP, archive, work / "zip", inspect_app(work / APP))
         run("/usr/bin/xcrun", "stapler", "validate", work / "zip" / APP)
         run("/usr/sbin/spctl", "--assess", "--type", "execute", work / "zip" / APP)
-        url = f"{nightly.RELEASES}/download/lite-{expected[0]}/{DMG}"
         cask = result / "openidea-lite.rb"
-        cask.write_text(preview_cask(expected[0], url, sha256(dmg)))
+        cask.write_text(stable_cask(expected[0], archive))
         record_file = result / "source.json"
         record_file.write_text(json.dumps(source) + "\n")
         sums = result / "SHA256SUMS"

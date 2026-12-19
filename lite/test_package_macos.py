@@ -55,8 +55,9 @@ class PackagingTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "local path"):
             scan(self.output / "openidea-lite.rb")
         subprocess.run(["hdiutil", "verify", "-quiet", dmg], check=True)
-        self.assertIn(f'url "{dmg.resolve().as_uri()}"', cask)
-        self.assertIn(f'sha256 "{hashlib.sha256(dmg.read_bytes()).hexdigest()}"', cask)
+        archive = self.output / mac.ZIP
+        self.assertIn(f'url "{archive.resolve().as_uri()}"', cask)
+        self.assertIn(f'sha256 "{hashlib.sha256(archive.read_bytes()).hexdigest()}"', cask)
         self.assertIn('version "1.2.3"', cask)
         self.assertIn('depends_on arch: :arm64', cask)
         self.assertNotIn("binary ", cask)
@@ -69,7 +70,7 @@ require "digest"
 cask = Cask::CaskLoader.from_content(File.read("openidea-lite.rb"))
 path = URI::DEFAULT_PARSER.unescape(URI.parse(cask.url.to_s).path)
 abort unless cask.token == "openidea-lite" && cask.version.to_s == "1.2.3"
-abort unless File.identical?(path, "OpenIDEA-Lite-Preview.dmg")
+abort unless File.identical?(path, "OpenIDEA-Lite-Preview.zip")
 abort unless Digest::SHA256.file(path).hexdigest == cask.sha256.to_s
 """], cwd=self.output, env=dict(os.environ, HOMEBREW_NO_AUTO_UPDATE="1", HOMEBREW_NO_ANALYTICS="1"), check=True)
 

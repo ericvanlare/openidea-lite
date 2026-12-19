@@ -251,5 +251,7 @@ class Candidate(unittest.TestCase):
         c.finish(stage, self.sha, 42)
         result = stage / "packages"
         self.assertEqual(json.loads((result / "source.json").read_bytes())["lite"], self.sha)
-        self.assertIn(c.sha256(result / c.DMG), (result / "openidea-lite.rb").read_text())
+        cask = (result / "openidea-lite.rb").read_text()
+        self.assertIn(f'url "{c.nightly.RELEASES}/download/lite-stable-1.0.9/OpenIDEA-Lite.zip"', cask)
+        self.assertIn(f'sha256 "{c.sha256(result / c.ZIP)}"', cask)
         subprocess.run(["shasum", "-a", "256", "-c", "SHA256SUMS"], cwd=result, check=True)
