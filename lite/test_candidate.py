@@ -1,5 +1,6 @@
 """Offline candidate round trip. No production keys, network, or application launch."""
 
+import base64
 import json
 import os
 from pathlib import Path
@@ -7,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 import zipfile
 
 from lite import candidate as c
@@ -24,7 +25,7 @@ class Candidate(unittest.TestCase):
                         head_repository={"full_name": c.REPO})
         self.artifact = dict(id=12, name="lite-candidate-2", expired=False, size_in_bytes=100)
         self.enterContext(patch.object(c, "api", side_effect=self.api))
-        self.enterContext(patch.dict(os.environ, PUBLISH="false", GITHUB_EVENT_NAME="workflow_dispatch",
+        self.enterContext(patch.dict(os.environ, PUBLISH="false", LITE_NOTARY_API="0", GITHUB_EVENT_NAME="workflow_dispatch",
                                     GITHUB_REPOSITORY=c.REPO, GITHUB_REF="refs/heads/lite", GITHUB_SHA=self.sha,
                                     GITHUB_RUN_NUMBER="9", GITHUB_RUN_ATTEMPT="2", GITHUB_RUN_ID="42",
                                     OPENIDEA_BUILD=c.run("git", "rev-parse", "HEAD^{tree}")))
@@ -105,7 +106,57 @@ class Candidate(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(SystemExit, "contents"):
             c.download(self.home, Path(tmp), self.sha, 42)
 
-    @patch.dict(os.environ, LITE_NOTARY_PROFILE="fixture")
+    @patch.dict(os.environ, LITE_NOTARY_API="1")
+    def test_single_upload(self):
+        directory = self.home / "notary-api"
+        directory.mkdir()
+        sid = "00000000-0000-4000-8000-000000000001"
+        (directory / "issuer.txt").write_text(sid)
+        key = directory / "AuthKey_FIXTURE001.p8"
+        key.write_text("fixture only")
+        (self.home / "source.json").write_text("{}")
+        self.binary.rename(self.home / c.DMG)
+        digest = c.sha256(self.home / c.DMG)
+        checksum = base64.b64encode(bytes.fromhex(digest)).decode()
+        apple, aws, jwt = MagicMock(), MagicMock(), MagicMock()
+        reply = apple.return_value.getresponse.return_value
+        reply.status = 200
+        attrs = dict(bucket="fixture", object="test.dmg", awsAccessKeyId="sample",
+                     awsSecretAccessKey="private", awsSessionToken="temporary")
+        reply.read.return_value = json.dumps(dict(data=dict(id=sid, attributes=attrs)))
+        s3 = aws.client.return_value
+        result = dict(ResponseMetadata=dict(HTTPStatusCode=200), ChecksumSHA256="wrong")
+        s3.put_object.return_value = result
+        self.enterContext(patch.dict(sys.modules, {"jwt": jwt, "boto3": aws, "botocore.config": MagicMock()}))
+        self.enterContext(patch("http.client.HTTPSConnection", apple))
+        self.enterContext(patch.object(c, "STORE", self.home / "candidates"))
+        info = self.enterContext(patch.object(c, "notary", return_value={"id": sid, "name": c.DMG}))
+        receipt = self.home / "submission.json"
+        pending = self.home / "api-reservation.json"
+        key.chmod(0o644)
+        with self.assertRaises(SystemExit):
+            c.upload(self.home)
+        apple.assert_not_called()
+        key.chmod(0o600)
+        with patch.object(c, "notary", return_value={"id": "other"}), self.assertRaises(SystemExit):
+            c.upload(self.home)
+        s3.put_object.assert_not_called()
+        pending.unlink()
+        with self.assertRaises(SystemExit):
+            c.upload(self.home)
+        self.assertFalse(receipt.exists())
+        self.assertEqual(json.loads(pending.read_text()), {"id": sid, "sha256": digest})
+        info.assert_called_once_with("info", sid)
+        self.assertEqual(s3.put_object.call_args.kwargs["ChecksumSHA256"], checksum)
+        with self.assertRaises(SystemExit):
+            c.upload(self.home)
+        s3.put_object.assert_called_once()
+        pending.unlink()
+        result["ChecksumSHA256"] = checksum
+        c.upload(self.home)
+        self.assertEqual(json.loads(receipt.read_text()), {"id": sid})
+
+    @patch.dict(os.environ, LITE_NOTARY_PROFILE="fixture", LITE_NOTARY_API="0")
     @patch.object(c, "run", return_value="notarytool")
     @patch.object(c.subprocess, "run")
     @patch("time.sleep")
@@ -191,6 +242,12 @@ class Candidate(unittest.TestCase):
         with patch.object(c, "notary", return_value=wrong), self.assertRaisesRegex(SystemExit, "ticket mismatch"):
             c.finish(stage, self.sha, 42)
         self.assertFalse((stage / "packages").exists())
+        (stage / "submission.json").unlink()
+        pending = stage / "api-reservation.json"
+        pending.write_text(json.dumps({"id": "test", "sha256": "0" * 64}))
+        with self.assertRaisesRegex(SystemExit, "matching API reservation"):
+            c.finish(stage, self.sha, 42)
+        pending.write_text(json.dumps({"id": "test", "sha256": digest}))
         c.finish(stage, self.sha, 42)
         result = stage / "packages"
         self.assertEqual(json.loads((result / "source.json").read_bytes())["lite"], self.sha)

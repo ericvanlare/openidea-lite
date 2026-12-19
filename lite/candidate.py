@@ -171,6 +171,32 @@ def notary(*args):
         raise SystemExit("Unrecognized Apple response. Check submission history.") from None
 
 
+def transfer(stage):
+    reservation = stage / "api-reservation.json"
+    check(not reservation.exists() and not reservation.is_symlink(), "Existing API request. Check Apple history.")
+    if os.environ.get("LITE_NOTARY_API") == "1":
+        from lite import notary_api
+        try:
+            return notary_api.send(stage / DMG, STORE.parent / "notary-api", reservation, notary)
+        except ImportError:
+            raise SystemExit("Install the optional Notary API dependencies in the signer environment.") from None
+        except Exception:
+            # SDK exceptions can include private upload details.
+            raise SystemExit("Notary API transfer failed. Check local configuration and Apple history.") from None
+    for route in ("--no-s3-acceleration", "--s3-acceleration"):
+        try:
+            result = notary("submit", stage / DMG, "--no-wait", "--no-progress", route)
+            break
+        except ConnectionError:
+            if route == "--s3-acceleration":
+                raise SystemExit("Both Apple uploads aborted. Signed DMG preserved.") from None
+            print("Upload aborted. Retrying the same DMG with S3 acceleration.", flush=True)
+            time.sleep(10)
+    check(result.get("id") and result.get("message") in ("Successfully uploaded file", "Successfully uploaded file."),
+          "Upload unconfirmed. Check submission history before retrying.")
+    return result["id"]
+
+
 def upload(stage):
     receipt = stage / "submission.json"
     with (stage / "source.json").open("rb") as lock:
@@ -179,19 +205,9 @@ def upload(stage):
         except BlockingIOError:
             raise SystemExit("Upload already running.") from None
         check(not receipt.exists() and not receipt.is_symlink(), "Receipt already saved. Use finish.")
-        for route in ("--no-s3-acceleration", "--s3-acceleration"):
-            try:
-                result = notary("submit", stage / DMG, "--no-wait", "--no-progress", route)
-                break
-            except ConnectionError:
-                if route == "--s3-acceleration":
-                    raise SystemExit("Both Apple uploads aborted. Signed DMG preserved.") from None
-                print("Upload aborted. Retrying the same DMG with S3 acceleration.", flush=True)
-                time.sleep(10)
-        check(result.get("id") and result.get("message") in ("Successfully uploaded file", "Successfully uploaded file."),
-              "Upload unconfirmed. Check submission history before retrying.")
+        sid = transfer(stage)
         with receipt.open("x") as f:
-            json.dump({"id": result["id"]}, f)
+            json.dump({"id": sid}, f)
         print("Apple upload confirmed. Use finish with the same commit and run to resume.", flush=True)
 
 
@@ -244,7 +260,13 @@ def finish(stage, sha, run_id):
     app, original = stage / APP, stage / DMG
     source = json.loads((stage / "source.json").read_text())
     check(source["lite"] == sha and source["run_id"] == run_id, "Wrong saved candidate")
-    submission = json.loads((stage / "submission.json").read_text())["id"]
+    receipt = stage / "submission.json"
+    if not receipt.exists():
+        # A transfer interrupted before confirmation may still have reached Apple.
+        receipt = stage / "api-reservation.json"
+        check(receipt.is_file() and not receipt.is_symlink() and
+              json.loads(receipt.read_text())["sha256"] == sha256(original), "No matching API reservation")
+    submission = json.loads(receipt.read_text())["id"]
     status = notary("wait", submission, "--timeout", "1h", "--no-progress")
     check(status["status"] == "Accepted", "Apple has not accepted this submission")
     log = notary("log", submission)
