@@ -132,9 +132,9 @@ def package(app, output):
         with mounted(dmg) as volume:
             verify_layout(volume, expected, disk=True)
 
-        digest = sha256(dmg)
-        (result / "SHA256SUMS").write_text(f"{digest}  {DMG}\n{sha256(archive)}  {ZIP}\n")
-        (result / "openidea-lite.rb").write_text(preview_cask(expected[0], (output.resolve() / DMG).as_uri(), digest))
+        digest = sha256(archive)
+        (result / "SHA256SUMS").write_text(f"{sha256(dmg)}  {DMG}\n{digest}  {ZIP}\n")
+        (result / "openidea-lite.rb").write_text(preview_cask(expected[0], (output.resolve() / ZIP).as_uri(), digest))
         # RENAME_EXCL prevents a racing install from replacing even an empty directory.
         rename = ctypes.CDLL(None, use_errno=True).renamex_np
         if rename(os.fsencode(result), os.fsencode(output), 0x04):

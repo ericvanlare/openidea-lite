@@ -42,6 +42,10 @@ cd openidea-lite
 
 The [installer](lite/install_macos.py) runs tests, builds the app, signs it locally, and verifies it. Open `OpenIDEA Lite.app` in `~/Applications`. Lite keeps its own settings and can run alongside OpenIDEA.
 
+Keep one copy of Lite. If you already have it in `/Applications`, quit it and move that copy out of Applications before building locally. If Homebrew owns it, use Homebrew to uninstall it first. Leave your settings in place.
+
+To open the current folder from Terminal without changing your `openidea` command, run `"$HOME/Applications/OpenIDEA Lite.app/Contents/Resources/bin/openidea" .`.
+
 **To update**, quit Lite, run `git pull --ff-only` in the checkout on the `lite` branch, and rerun the installer. Local builds keep your settings and don’t update automatically.
 
 ## Coming from JetBrains

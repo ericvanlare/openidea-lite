@@ -14,6 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = "OpenIDEA Lite.app"
+SYSTEM_APP = Path("/Applications") / APP
 OUTPUT = ROOT / "target/release/bundle/macos" / APP
 LSREGISTER = Path(
     "/System/Library/Frameworks/CoreServices.framework/Frameworks/"
@@ -31,6 +32,12 @@ def check_bundle(app):
 
 
 def check_destination(app):
+    try:
+        SYSTEM_APP.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        raise SystemExit(f"Found {SYSTEM_APP}. Keep one copy. Use its installer or move it aside before building locally.")
     state = app.parent / ".lite-update.noindex"
     if state.is_symlink():
         raise SystemExit(f"Refusing linked update state at {state}.")

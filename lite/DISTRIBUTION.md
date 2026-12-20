@@ -17,9 +17,9 @@ Start with a private packaging rehearsal on a Mac. Keep the installer, GitHub wo
 
 ## Homebrew and migration
 
-Prepare a Lite-only cask using the [upstream generator](../scripts/homebrew-cask.ts) as a reference. For rehearsal pin the actual DMG checksum and use a local file URL. Parse it locally without installing into the user's Applications folder or writing to an existing tap. For publication use a version-specific URL and the final approved Stable checksum. Restrict it to Apple Silicon macOS and install only the app. Homebrew owns upgrades of cask installations. Omit `auto_updates` and require [positive direct enrollment](UPDATES.md#one-owner-per-installation) for in-app replacement. A Nightly run cannot advance the cask.
+Prepare a Lite-only cask using the [upstream generator](../scripts/homebrew-cask.ts) as a reference. For rehearsal pin the ZIP checksum and use a local file URL. Homebrew can mount a DMG without first assessing its ticket. The ZIP carries the app’s own stapled ticket for offline assessment. Parse it locally without installing into the user's Applications folder or writing to an existing tap. For publication use a version-specific URL and the final approved Stable checksum. Restrict it to Apple Silicon macOS and install only the app. Homebrew owns upgrades of cask installations. Omit `auto_updates` and require [positive direct enrollment](UPDATES.md#one-owner-per-installation) for in-app replacement. A Nightly run cannot advance the cask.
 
-Offer the shell launcher separately. The [existing installer](../crates/ide-cli/src/install.rs) recognizes links to either product by suffix. Before promoting the CLI, test command conflicts and require confirmation or refuse to replace another app's link. Avoid automatic CLI installation, destructive uninstall rules and profile removal.
+Use the [bundled launcher](../src-tauri/cli/openidea) by absolute path. Lite [declines PATH changes](../src-tauri/src/cli.rs) so a separate `openidea` command remains intact. Avoid destructive uninstall rules and profile removal.
 
 For the public install guide, check both `/Applications` and `~/Applications` for Lite. Quit before replacement, keep one copy, preserve its bundle ID and settings, and leave OpenIDEA alone. Explain switching installation methods and moving from a local build. A DMG alone cannot resolve duplicates. Test this manually and evaluate a first-launch check before advertising migration support.
 
@@ -31,7 +31,7 @@ The current publisher reserves GitHub's latest release for a single feed. Resolv
 
 ## Design review
 
-[Review revision](https://github.com/ericvanlare/openidea-lite/commit/9bbc8186a177a5f799cda72cd8624cd44dbcf9d1) approved for private testing. Exercise failed detach separately. Have Homebrew parse the preview after cleanup and resolve its URL to the final DMG, including paths with spaces. Public promotion remains a separate decision.
+[Review revision](https://github.com/ericvanlare/openidea-lite/commit/9bbc8186a177a5f799cda72cd8624cd44dbcf9d1) approved for private testing. Exercise failed detach separately. Have Homebrew parse the preview after cleanup and resolve its URL to the final ZIP, including paths with spaces. Public promotion remains a separate decision.
 
 ## Evidence required
 

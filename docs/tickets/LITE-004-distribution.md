@@ -1,6 +1,6 @@
 # LITE-004 · Install Lite on macOS
 
-**Status** Private packages verified · Clean Mac tests next · [Design](../../lite/DISTRIBUTION.md) · [Roadmap](../ROADMAP.md) · [Release pipeline](LITE-002-nightlies.md) · [Updates](LITE-005-updates.md)
+**Status** Private install rehearsal · Public distribution pending · [Design](../../lite/DISTRIBUTION.md) · [Roadmap](../ROADMAP.md) · [Release pipeline](LITE-002-nightlies.md) · [Updates](LITE-005-updates.md)
 
 Someone with a clean Apple Silicon Mac should be able to open Lite from a Finder download or a Homebrew install without cloning the repository, installing developer tools or signing in to GitHub.
 
@@ -16,7 +16,7 @@ python3 -B -m lite.package_macos "$HOME/Applications/OpenIDEA Lite.app" "target/
 
 A disposable signed fixture and an ad hoc signed arm64 build of Lite 0.1.60 passed. The real build produced a 124 MiB DMG and a 112 MiB ZIP. Both restored copies matched the input file hashes, executable bits and signature checks. The DMG mounted read-only with an Applications link. Both checksums, disk image verification and ZIP integrity passed.
 
-Homebrew parsed the local cask after staging cleanup. Its URL resolved to the final DMG in a directory containing spaces and a `#`. Its checksum and arm64 restriction matched. The tests also cover invalid bundles, output collisions, verification failure and a simulated failure to detach the disk image.
+Homebrew parses the local cask after staging cleanup. The test checks its final ZIP path, checksum and arm64 restriction in a directory containing spaces and a `#`. The tests also cover invalid bundles, output collisions, verification failure and a simulated failure to detach the disk image.
 
 Keep the output private. The preview cask includes a local file URL.
 
@@ -71,12 +71,26 @@ After Apple acceptance, ticket matching, stapling, Gatekeeper and privacy checks
 
 The headless rehearsal uses a disposable arm64 fixture, ad hoc signatures and simulated Apple responses. It covers interrupted transfers, duplicate submissions, mismatched tickets and rejection, mounts the DMG and verifies the restored ZIP and checksums.
 
+## Install rehearsal on macOS 26.6.2
+
+Version 1.0.12 ran in disposable Apple Silicon guests with no previous Lite installation. Safari quarantined both downloads. Finder installation from the DMG and extraction from the ZIP passed Gatekeeper offline. Both saved an edit. Relaunch from the ZIP restored the session. Spotlight indexed one app but its window showed no results. Launch Services worked.
+
+Homebrew installed the DMG but Gatekeeper twice rejected the installed app offline. The image carried a ticket while the app inside lacked its own stapled ticket. [Apple describes why opening a disk image in Finder can change that result](https://developer.apple.com/forums/thread/741219). In a fresh guest the cask using the ZIP passed offline assessment, launch, editing, session restoration and uninstall. The document survived. Both cask generators now pin the ZIP. The versioned draft targets the future Stable tag. Homebrew owns its updates.
+
+A repeat test used the generated Stable cask with only its URL redirected to loopback. Homebrew cached the exact signed ZIP. Gatekeeper and the distribution check passed. The bundled launcher opened a project in Restricted Mode without calling or altering an existing `openidea` on PATH. Relaunch restored the project, tab, saved text and trust mode. Uninstall removed the app, receipt and registration and preserved the document and command.
+
+On a separate Mac with SIP enabled, both archives passed headless signature and ticket checks and the extracted app passed `syspolicy_check distribution`. These guests had developer tools, Gatekeeper enabled and System Integrity Protection (SIP) off. They used private loopback downloads. Before release, repeat the browser path on a stock Mac with SIP on and no developer tools. Verify Spotlight launch and test the published tap separately.
+
+## Switching installations
+
+Check both `~/Applications` and `/Applications` for `OpenIDEA Lite.app`. Quit Lite and keep your profile. Replace a manual copy in place, or move it aside before switching to Homebrew. Use Homebrew to remove a cask installation before switching back. The source installer stops if it finds the system copy before or during a build. Use the [bundled launcher](../../README.md#install-on-macos) directly to leave any existing `openidea` command alone.
+
 ## Done when
 
 - [ ] The README links to a signed, notarized Apple Silicon DMG with an Applications shortcut. Each release also offers a ZIP, checksums, source revisions, release notes and links to previous versions.
-- [ ] A versioned Lite Homebrew cask installs the same Stable app and declares its self-update behavior. Adapt the [upstream cask generator](../../scripts/homebrew-cask.ts) without touching the upstream tap.
+- [ ] The dedicated Lite tap installs the tested Stable ZIP by version and checksum. Homebrew manages upgrades. Leave the upstream tap alone.
 - [ ] A user can replace a local Lite build and keep settings and sessions. Detect an existing copy in either Applications folder and explain how to avoid duplicates. Leave upstream OpenIDEA and existing shell commands alone.
-- [ ] A user can opt into the [command-line launcher](../../src/features/app/cliCommand.ts) and open a project from the terminal. Handle an existing `openidea` command without silently replacing it.
+- [x] A user can invoke the [bundled launcher](../../src-tauri/cli/openidea) and open a project from the terminal. Handle an existing `openidea` command without silently replacing it.
 
 ## Verification
 

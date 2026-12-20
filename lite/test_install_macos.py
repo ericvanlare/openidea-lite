@@ -33,6 +33,8 @@ class InstallerTests(unittest.TestCase):
         self.root = Path(tmp.name)
         self.apps = self.root / "Applications"
         self.installed = self.apps / installer.APP
+        self.system = self.root / "system" / installer.APP
+        self.enterContext(patch.object(installer, "SYSTEM_APP", self.system))
         self.output = self.root / "build directory" / installer.APP
         for key, value in (("OUTPUT", self.output), ("LSREGISTER", self.root / "unused")):
             self.enterContext(patch.object(installer, key, value))
@@ -61,6 +63,23 @@ class InstallerTests(unittest.TestCase):
         installer.install(self.apps)
         self.assertNotEqual(previous, self.installed.stat().st_ino)
         self.assertEqual(list(self.root.rglob("*.app")), [self.installed])
+
+    def test_system_copy_blocks_a_second_install_before_and_during_build(self):
+        self.system.mkdir(parents=True)
+        with self.assertRaisesRegex(SystemExit, "one copy"):
+            installer.install(self.apps)
+        self.build.assert_not_called()
+        self.system.rmdir()
+
+        def competing_install():
+            self.bundle()
+            self.system.mkdir()
+
+        self.build.side_effect = competing_install
+        with self.assertRaisesRegex(SystemExit, "one copy"):
+            installer.install(self.apps)
+        self.assertTrue(self.system.is_dir())
+        self.assertFalse(self.installed.exists())
 
     def test_rebuild_leaves_direct_install_and_recovery_alone(self):
         installer.install(self.apps)
