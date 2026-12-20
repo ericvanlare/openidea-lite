@@ -28,6 +28,9 @@ fn lite_global_policy_is_stable_across_roots_and_saves() {
     assert!(policy.markdown_formatting_toolbar);
     assert!(!policy.markdown_syntax_reveal);
     freeze_desktop_policy(dir);
+    assert_eq!(store.reload().languages.typescript.version, "bundled");
+    store.set(SettingsScope::Global, "languages.typescript.version", json!("auto")).unwrap();
+    assert_eq!(store.reload().languages.typescript.version, "auto");
     let file = store.file(SettingsScope::Project).unwrap();
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(file, "[lite]\nbackgroundIndexing=true\nnotifications=false\nmarkdownFormattingToolbar=false\n")

@@ -649,6 +649,10 @@ impl Shared {
 
     fn full_scan(&self, found: Option<Vec<Found>>, guard: SystemTime) -> Option<ScanCounts> {
         let counts = self.scan(None, &[], found, guard);
+        self.data.write().shrink();
+        if let Some(store) = &self.store {
+            store.release_db();
+        }
         // Parsing every file churns through far more memory than the index keeps.
         ide_core::memory::release_free_pages();
         counts
@@ -705,9 +709,9 @@ impl Shared {
                 found.iter().filter_map(|f| prev_hash_if_stale(&d, f).map(|h| (f, h))).collect();
             let stale: Vec<PathBuf> = d
                 .paths()
-                .filter(|p| stale_roots.contains(p.as_path()))
-                .filter(|p| !seen.contains(p.as_path()))
-                .cloned()
+                .filter(|p| stale_roots.contains(p))
+                .filter(|p| !seen.contains(p))
+                .map(Path::to_path_buf)
                 .collect();
             (todo, stale)
         };
@@ -1038,6 +1042,9 @@ impl Shared {
             Err(e) => tracing::warn!("index snapshot: {e}"),
         }
         *self.snapshot_saved.lock() = Some((Instant::now(), snapshot_gap(cost)));
+        if store.release_db() {
+            ide_core::memory::release_free_pages_soon();
+        }
     }
 
     /// Reconciles the folders the watcher reported since the last snapshot, then refreshes it.
@@ -1187,7 +1194,7 @@ impl Shared {
         self.pending_dirs.lock().retain(|d| !filter.is_excluded(d));
         let excluded: Vec<PathBuf> = {
             let d = self.data.read();
-            d.paths().filter(|p| filter.is_excluded(p)).cloned().collect()
+            d.paths().filter(|p| filter.is_excluded(p)).map(Path::to_path_buf).collect()
         };
         if !excluded.is_empty() {
             {
@@ -1442,7 +1449,7 @@ impl Shared {
                     .filter(|p| before.detect(p, None) != self.languages.detect(p, None))
                     .filter_map(|p| {
                         let e = d.get(p)?;
-                        Some((Found { path: p.clone(), mtime: e.mtime, size: e.size, ignored: e.ignored }, None))
+                        Some((Found { path: p.to_path_buf(), mtime: e.mtime, size: e.size, ignored: e.ignored }, None))
                     })
                     .collect()
             };

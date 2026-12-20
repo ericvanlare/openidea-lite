@@ -294,6 +294,7 @@ describe("appearance & behavior settings", () => {
       balloons: true,
       sound: false,
       systemNotifications: true,
+      flashTaskbarOnAgentRequest: true,
       terminalCompletion: "longRunning",
       terminalThresholdSeconds: 10,
       groups: { vcs: { display: "balloon", log: false } },

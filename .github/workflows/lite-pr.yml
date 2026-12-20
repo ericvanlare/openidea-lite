@@ -51,7 +51,7 @@ jobs:
             src/features/http-client/endpointsWindow/preload.test.ts \
             src/features/vcs/__tests__/logPowerSave.test.tsx \
             src/features/vcs/__tests__/logRefDownloads.test.tsx \
-            src/features/vcs/store.switch.test.ts \
+            src/features/vcs/store.switch.test.ts src/features/vcs/__tests__/incoming.test.ts \
             src/features/viewers/markdown/richEditor/markdownCodec.test.ts \
             src/features/viewers/markdown/richEditor/liveSource.test.ts
           pnpm build

@@ -99,8 +99,10 @@ export interface ValidSettings extends WorkflowSettings {
   /** Languages & Frameworks › JSON Schema Mappings. */
   jsonSchemas: JsonSchemaMappingValid[];
   fileColors: FileColorSettings;
-  /** Database › Query Execution. */
+  /** Database › Data Editor and Viewer and Query Execution. */
   database: ReturnType<typeof validateSqlDialectSettings> & {
+    /** Data grids shade every second row (IDEA's Data Editor and Viewer › Alternate row colors). */
+    alternateRowColors: boolean;
     inEditorResults: boolean;
     outputDestination: "databaseOutput" | "services";
     resolutionScopes: Array<{ path: string; dataSource: string; schema: string }>;
@@ -246,6 +248,7 @@ type SettingsSyncValid = NonNullable<Settings["settingsSync"]>;
 const DEFAULT_SETTINGS_SYNC: SettingsSyncValid = {
   backend: "git",
   repository: "",
+  repositoryFolder: "",
   webdavUrl: "",
   webdavUsername: "",
   webdavPassword: "",
@@ -267,6 +270,7 @@ export const DEFAULT_SETTINGS: ValidSettings = {
   jsonSchemas: [],
   fileColors: DEFAULT_FILE_COLORS,
   database: {
+    alternateRowColors: false,
     inEditorResults: false,
     outputDestination: "databaseOutput",
     resolutionScopes: [],
@@ -372,6 +376,11 @@ const stringMap = (v: unknown): Record<string, string> =>
 /** Agent id → option id → value, keeping only string values. */
 function agentDefaults(v: unknown): Record<string, Record<string, string>> {
   return Object.fromEntries(Object.entries(obj(v)).map(([agent, options]) => [agent, stringMap(options)]));
+}
+
+/** Agent id → model IDs typed in for it. */
+function agentCustomModels(v: unknown): Record<string, string[]> {
+  return Object.fromEntries(Object.entries(obj(v)).map(([agent, models]) => [agent, stringList(models)]));
 }
 
 function agentMcpServers(v: unknown): Required<AgentSettings>["mcpServers"] {
@@ -556,6 +565,7 @@ export function validateSettings(raw: Settings | unknown): ValidSettings {
     fileColors: validateFileColors(root.fileColors),
     database: {
       ...validateSqlDialectSettings(root.database),
+      alternateRowColors: bool(obj(root.database).alternateRowColors, d.database.alternateRowColors),
       inEditorResults: bool(obj(root.database).inEditorResults, d.database.inEditorResults),
       outputDestination:
         obj(root.database).outputDestination === "services" ? "services" : d.database.outputDestination,
@@ -692,6 +702,7 @@ export function validateSettings(raw: Settings | unknown): ValidSettings {
       expandToolOutput: bool(agents.expandToolOutput, d.agents.expandToolOutput),
       sendWith: oneOf(agents.sendWith, ["enter", "modEnter"] as const, d.agents.sendWith),
       whileRunning: oneOf(agents.whileRunning, ["queue", "steer"] as const, d.agents.whileRunning),
+      attachOpenFile: bool(agents.attachOpenFile, d.agents.attachOpenFile),
       newTaskApprovals: oneOf(agents.newTaskApprovals, ["bypass", "ask"] as const, d.agents.newTaskApprovals),
       networkRetryWindow: oneOf(
         agents.networkRetryWindow,
@@ -706,6 +717,7 @@ export function validateSettings(raw: Settings | unknown): ValidSettings {
       confirmTerminateOnClose: bool(agents.confirmTerminateOnClose, d.agents.confirmTerminateOnClose),
       idleReleaseMinutes: num(agents.idleReleaseMinutes, d.agents.idleReleaseMinutes, AGENT_IDLE_RELEASE_LIMITS, true),
       defaults: agentDefaults(agents.defaults),
+      customModels: agentCustomModels(agents.customModels),
       mcpServers: agentMcpServers(agents.mcpServers),
       mcpRegistryUrl: typeof agents.mcpRegistryUrl === "string" ? agents.mcpRegistryUrl.trim() : "",
       skills: agentSkillPolicies(agents.skills),
