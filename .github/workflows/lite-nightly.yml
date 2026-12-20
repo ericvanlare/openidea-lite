@@ -15,10 +15,6 @@ on:
         description: Rebuild inputs already shipped
         type: boolean
         default: false
-      verify_only:
-        description: Prevent publishing, including on candidate runs
-        type: boolean
-        default: true
       candidate_recipient:
         description: Optional public encryption certificate from lite/candidate.py request (never a secret)
         type: string
@@ -30,7 +26,7 @@ concurrency:
   group: lite-nightly
   cancel-in-progress: false
 env:
-  PUBLISH: ${{ vars.LITE_PUBLISH == 'true' && inputs.verify_only != true && !inputs.candidate_recipient }}
+  PUBLISH: "false"
   CARGO_INCREMENTAL: 0
 
 jobs:
@@ -131,8 +127,6 @@ jobs:
       ${{ (inputs.macos == 'macos-latest' || (!inputs.macos && github.run_attempt == '2')) && 'macos-latest' ||
           (inputs.macos == 'macos-15' || (!inputs.macos && github.run_attempt == '4')) && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 360
-    outputs:
-      binary: ${{ steps.upload.outputs.artifact-id }}
     env: *candidate
     steps:
       - *checkout
@@ -149,7 +143,9 @@ jobs:
       - *pnpm
       - *rust
       - name: Prepare candidate encryption
-        if: &candidate-only ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_recipient != '' }}
+        if: &candidate-only >-
+          ${{ (github.event_name == 'workflow_dispatch' && inputs.candidate_recipient != '') ||
+              (github.event_name == 'schedule' && vars.LITE_CANDIDATE_RECIPIENT != '') }}
         run: test -x "$(brew --prefix openssl@3)/bin/openssl" || brew install openssl@3
       - *prepare
       - name: Compile without release credentials
@@ -159,13 +155,14 @@ jobs:
           test "$(lipo -archs target/aarch64-apple-darwin/release/openidea)" = arm64
       - name: Check release privacy before artifact upload
         run: python3 -B -m lite.privacy target/aarch64-apple-darwin/release/openidea
-      - name: Encrypt manual candidate for the local signer
+      - name: Encrypt candidate for the local signer
+        id: seal
         if: *candidate-only
         env:
-          RECIPIENT: ${{ inputs.candidate_recipient }}
+          RECIPIENT: ${{ github.event_name == 'schedule' && vars.LITE_CANDIDATE_RECIPIENT || inputs.candidate_recipient }}
         run: python3 -I -B lite/candidate.py seal
       - name: Retain encrypted candidate
-        if: *candidate-only
+        if: steps.seal.outputs.encrypted == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: lite-candidate-${{ github.run_attempt }}
@@ -175,71 +172,3 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 3
-      - id: upload
-        if: env.PUBLISH == 'true' && !inputs.candidate_recipient
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: lite-binary-${{ github.run_attempt }}
-          path: target/aarch64-apple-darwin/release/openidea
-          if-no-files-found: error
-          retention-days: 3
-
-  release:
-    needs: [plan, build]
-    if: needs.build.outputs.binary != '' && vars.LITE_PUBLISH == 'true' && inputs.verify_only != true && !inputs.candidate_recipient
-    runs-on: macos-latest
-    timeout-minutes: 90
-    environment: lite-release
-    permissions:
-      contents: write
-    steps:
-      # Fresh trusted checkout. The only input from candidate code is a Mach-O file.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with: { persist-credentials: false }
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with: { node-version: 22.23.5, package-manager-cache: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
-        with: { version: 11.28.12 }
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
-        with: { toolchain: 1.100.0 }
-      - run: |
-          pnpm install --frozen-lockfile --ignore-scripts
-          python3 lite/nightly.py prepare
-          brew install minisign
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          artifact-ids: ${{ needs.build.outputs.binary }}
-          path: ${{ runner.temp }}/input
-          merge-multiple: true
-      - name: Validate the input without executing it
-        run: |
-          binary="$RUNNER_TEMP/input/openidea"
-          test -f "$binary" && test ! -L "$binary" || exit 1
-          test "$(lipo -archs "$binary")" = arm64
-          python3 -B -m lite.privacy "$binary"
-          LC_ALL=C grep -aFq "$(cat lite/updater.pub)" "$binary"
-          mkdir -p target/release
-          install -m 755 "$binary" target/release/openidea
-      - name: Bundle, sign and notarize
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.LITE_APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.LITE_APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.LITE_APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.LITE_APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.LITE_APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.LITE_APPLE_TEAM_ID }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.LITE_TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.LITE_TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: |
-          : "${APPLE_CERTIFICATE:?}" "${APPLE_SIGNING_IDENTITY:?}" "${APPLE_TEAM_ID:?}"
-          : "${APPLE_ID:?}" "${APPLE_PASSWORD:?}" "${TAURI_SIGNING_PRIVATE_KEY:?}"
-          node_modules/.bin/tauri bundle --ci --bundles app --config "$PWD/target/lite.json"
-      - name: Verify the shipped app and create the initial download
-        env:
-          APPLE_TEAM_ID: ${{ secrets.LITE_APPLE_TEAM_ID }}
-        run: bash lite/verify_macos.sh
-      - name: Verify updater signature and publish through a draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TREE: ${{ needs.plan.outputs.tree }}
-        run: python3 lite/nightly.py publish

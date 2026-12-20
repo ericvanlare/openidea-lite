@@ -1,7 +1,8 @@
-"""Manual Lite candidates. Run python3 -I -B lite/candidate.py from a reviewed checkout."""
+"""Private Lite candidates. Run python3 -I -B lite/candidate.py from a reviewed checkout."""
 
 import argparse
 import base64
+from contextlib import contextmanager
 import fcntl
 import json
 import os
@@ -15,6 +16,7 @@ import sys
 import tempfile
 import time
 import zipfile
+from uuid import UUID
 
 ROOT = Path(__file__).resolve().parents[1]
 if __name__ == "__main__":
@@ -27,6 +29,7 @@ from lite.package_macos import APP, inspect_app, make_image, make_zip, mounted, 
 WORKFLOW = ".github/workflows/lite-nightly.yml"
 STORE = Path.home() / "Library/Application Support/OpenIDEA Lite Release.noindex/candidates"
 LIMIT = 768 * 1024 * 1024
+WEEK = 7 * 86400
 DMG = "OpenIDEA-Lite.dmg"
 ZIP = "OpenIDEA-Lite.zip"
 
@@ -40,16 +43,40 @@ def api(path):
     return json.loads(run("gh", "api", "--hostname", "github.com", f"repos/{REPO}/{path}"))
 
 
+@contextmanager
+def exclusive(path):
+    with path.open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit("Candidate operation already running.") from None
+        yield
+
+
+def recipient(home, days):
+    private_store(home)
+    with exclusive(home / "recipient.lock"):
+        return transfer_certificate(home, days)
+
+
+def transfer_certificate(home, days):
+    key, cert = home / "transfer.key", home / "recipient.pem"
+    if not key.exists() and not cert.exists():
+        openssl("req", "-x509", "-newkey", "rsa:3072", "-noenc", "-keyout", key, "-out", cert,
+                "-subj", "/CN=Lite candidate", "-days", str(days))
+    check(key.is_file() and cert.is_file(), "Incomplete transfer pair")
+    openssl("x509", "-in", cert, "-noout", "-checkend", "0")
+    check(openssl("x509", "-in", cert, "-pubkey", "-noout") == openssl("pkey", "-in", key, "-pubout"),
+          "Transfer key mismatch")
+    return base64.b64encode(openssl("x509", "-in", cert, "-outform", "DER")).decode()
+
+
 def request(home, sha):
     check(api("commits/lite")["sha"] == sha, "Review the current lite commit before dispatch")
-    key, cert = home / "transfer.key", home / "recipient.pem"
-    if not key.exists():
-        openssl("req", "-x509", "-newkey", "rsa:3072", "-noenc", "-keyout", key, "-out", cert,
-                "-subj", "/CN=Lite candidate", "-days", "7")
-    public = openssl("x509", "-in", cert, "-outform", "DER")
+    public = recipient(home, 7)
     subprocess.run(["gh", "workflow", "run", Path(WORKFLOW).name, "-R", "github.com/" + REPO, "--ref", "lite",
-                    "-f", "verify_only=true", "-f", "force=true",
-                    "-f", "candidate_recipient=" + base64.b64encode(public).decode()], check=True)
+                    "-f", "force=true",
+                    "-f", "candidate_recipient=" + public], check=True)
 
 
 def record(sha, tree, number, attempt, run_id, binary):
@@ -59,27 +86,48 @@ def record(sha, tree, number, attempt, run_id, binary):
 
 def seal(binary, output):
     env = os.environ
-    check(env["PUBLISH"] == "false" and env["GITHUB_EVENT_NAME"] == "workflow_dispatch"
+    check(env["PUBLISH"] == "false" and env["GITHUB_EVENT_NAME"] in ("workflow_dispatch", "schedule")
           and env["GITHUB_REPOSITORY"] == REPO and env["GITHUB_REF"] == "refs/heads/lite", "Wrong candidate mode")
+    public = env["RECIPIENT"]
+    if env["GITHUB_EVENT_NAME"] == "schedule":
+        deadline, _, public = public.partition(":")
+        now = int(time.time())
+        check(public and re.fullmatch(r"[1-9][0-9]{9}", deadline) and int(deadline) <= now + WEEK,
+              "Invalid scheduled retention deadline")
+        if now >= int(deadline):
+            print("Scheduled retention expired. Verification only.")
+            return False
     output.mkdir()
     cert = output / "recipient.pem"
-    cert.write_text(ssl.DER_cert_to_PEM_cert(base64.b64decode(env["RECIPIENT"], validate=True)))
+    cert.write_text(ssl.DER_cert_to_PEM_cert(base64.b64decode(public, validate=True)))
+    openssl("x509", "-in", cert, "-noout", "-checkend", "0")
     openssl("cms", "-encrypt", "-binary", "-aes-256-gcm", "-in", binary, "-outform", "DER",
             "-out", output / "openidea.cms", "-recip", cert, "-keyopt", "rsa_padding_mode:oaep",
             "-keyopt", "rsa_oaep_md:sha256")
     source = record(env["GITHUB_SHA"], env["OPENIDEA_BUILD"], int(env["GITHUB_RUN_NUMBER"]),
                     int(env["GITHUB_RUN_ATTEMPT"]), int(env["GITHUB_RUN_ID"]), binary)
     (output / "source.json").write_text(json.dumps(source) + "\n")
+    return True
 
 
-def download(home, work, sha, run_id):
+def current_run(sha, run_id, attempt):
     endpoint = f"actions/runs/{run_id}"
     job = api(endpoint)
     check(job["id"] == run_id and job["status"] == "completed"
           and job["repository"]["full_name"] == job["head_repository"]["full_name"] == REPO
-          and job["path"] == WORKFLOW and job["event"] == "workflow_dispatch" and job["conclusion"] == "success"
+          and job["path"] == WORKFLOW and job["event"] in ("workflow_dispatch", "schedule") and job["conclusion"] == "success"
           and job["head_branch"] == "lite" and job["head_sha"] == sha, "Unexpected candidate run")
-    attempt = job["run_attempt"]
+    check(job["run_attempt"] == attempt, "Run attempt changed since review")
+    check(api("commits/lite")["sha"] == sha, "Lite moved since review")
+    return job
+
+
+def download(home, work, sha, run_id, attempt):
+    job = current_run(sha, run_id, attempt)
+    endpoint = f"actions/runs/{run_id}"
+    if job["event"] == "schedule":
+        home = STORE / "scheduled"
+    private_store(home)
     matches = [a for a in api(endpoint + "/artifacts?per_page=100")["artifacts"]
                if a["name"] == f"lite-candidate-{attempt}"]
     check(len(matches) == 1 and not matches[0]["expired"] and matches[0]["size_in_bytes"] <= LIMIT,
@@ -172,6 +220,8 @@ def notary(*args):
 
 
 def transfer(stage):
+    intent = stage / "native-pending"
+    check(not intent.exists() and not intent.is_symlink(), "Unconfirmed native upload. Reconcile Apple history.")
     reservation = stage / "api-reservation.json"
     check(not reservation.exists() and not reservation.is_symlink(), "Existing API request. Check Apple history.")
     if os.environ.get("LITE_NOTARY_API") == "1":
@@ -183,12 +233,14 @@ def transfer(stage):
         except Exception:
             # SDK exceptions can include private upload details.
             raise SystemExit("Notary API transfer failed. Check local configuration and Apple history.") from None
+    intent.touch(exist_ok=False)
     for route in ("--no-s3-acceleration", "--s3-acceleration"):
         try:
             result = notary("submit", stage / DMG, "--no-wait", "--no-progress", route)
             break
         except ConnectionError:
             if route == "--s3-acceleration":
+                intent.unlink()
                 raise SystemExit("Both Apple uploads aborted. Signed DMG preserved.") from None
             print("Upload aborted. Retrying the same DMG with S3 acceleration.", flush=True)
             time.sleep(10)
@@ -206,18 +258,30 @@ def upload(stage):
             raise SystemExit("Upload already running.") from None
         check(not receipt.exists() and not receipt.is_symlink(), "Receipt already saved. Use finish.")
         sid = transfer(stage)
-        with receipt.open("x") as f:
+        with tempfile.NamedTemporaryFile(mode="w", dir=stage) as f:
             json.dump({"id": sid}, f)
+            f.flush()
+            os.fsync(f.fileno())
+            os.link(f.name, receipt)  # Expose the complete receipt without overwriting another.
         print("Apple upload confirmed. Use finish with the same commit and run to resume.", flush=True)
+
+
+def saved_source(stage, sha, run_id):
+    proof = stage / "verified.json"
+    names = (stage, proof, stage / APP, stage / DMG, stage / "source.json")
+    check(not any(p.is_symlink() for p in names) and proof.is_file(), "Missing or unsafe signing record")
+    source = json.loads((stage / "source.json").read_bytes())
+    check(source["lite"] == sha and source["run_id"] == run_id and
+          source["tree"] == run("git", "rev-parse", sha + "^{tree}"), "Wrong saved candidate")
+    check(json.loads(proof.read_bytes()) == dict(source=source, app=signed(stage / APP), dmg=sha256(stage / DMG)),
+          "Signed candidate changed")
+    return source
 
 
 def retry(stage, sha, run_id):
     app, dmg = stage / APP, stage / DMG
-    check(not any(path.is_symlink() for path in (stage, app, dmg, stage / "source.json")), "Unsafe staged paths")
-    source = json.loads((stage / "source.json").read_text())
-    check(source["lite"] == sha and source["run_id"] == run_id and
-          source["tree"] == run("git", "rev-parse", sha + "^{tree}"), "Wrong saved candidate")
-    signed(app)
+    source = saved_source(stage, sha, run_id)
+    current_run(sha, run_id, source["attempt"])
     signed(dmg)
     expected = inspect_app(app)
     check(expected[0] == source["version"], "Candidate version mismatch")
@@ -226,14 +290,14 @@ def retry(stage, sha, run_id):
     upload(stage)
 
 
-def submit(home, stage, sha, run_id):
+def submit(home, stage, sha, run_id, attempt):
     identity = os.environ["LITE_SIGN_IDENTITY"]
     check(re.fullmatch("[0-9A-Fa-f]{40}", identity), "Expected Developer ID certificate fingerprint")
     check(not stage.exists(), "Submission already staged. Inspect it before retrying or use finish")
     sign = ["/usr/bin/codesign", "--force", "--sign", identity, "--timestamp"]
     with tempfile.TemporaryDirectory(dir=home, suffix=".noindex") as tmp:
         work = Path(tmp)
-        source = download(home, work, sha, run_id)
+        source = download(home, work, sha, run_id, attempt)
         ready = work / "ready"
         ready.mkdir()
         app, dmg = ready / APP, ready / DMG
@@ -242,8 +306,9 @@ def submit(home, stage, sha, run_id):
         assemble(work / "openidea", app, source["version"], sha)
         entitlements = work / "Entitlements.plist"
         entitlements.write_bytes(asset(sha, "Entitlements.plist"))
+        current_run(sha, run_id, attempt)
         run(*sign, "--options", "runtime", "--entitlements", entitlements, app)
-        signed(app)
+        cdhash = signed(app)
         expected = inspect_app(app)
         make_image(app, work / "image", dmg)
         run(*sign, "--identifier", "local.openidea.lite.dmg", dmg)
@@ -252,6 +317,8 @@ def submit(home, stage, sha, run_id):
             verify_layout(volume, expected, disk=True)
         os.umask(0o077)
         (ready / "source.json").write_text(json.dumps(source) + "\n")
+        proof = dict(source=source, app=cdhash, dmg=sha256(dmg))
+        (ready / "verified.json").write_text(json.dumps(proof))
         ready.rename(stage)
     upload(stage)
 
@@ -261,17 +328,21 @@ def stable_cask(version, archive):
     return preview_cask(version, url, sha256(archive))
 
 
-def finish(stage, sha, run_id):
+def finish(stage, sha, run_id, recovered=None):
     app, original = stage / APP, stage / DMG
-    source = json.loads((stage / "source.json").read_text())
-    check(source["lite"] == sha and source["run_id"] == run_id, "Wrong saved candidate")
+    source = saved_source(stage, sha, run_id)
     receipt = stage / "submission.json"
-    if not receipt.exists():
+    check(not receipt.is_symlink(), "Unsafe receipt")
+    if recovered:
+        check(not receipt.exists() and (stage / "native-pending").is_file(), "No ambiguous native submission")
+        submission = str(UUID(recovered))
+    elif not receipt.exists():
         # A transfer interrupted before confirmation may still have reached Apple.
         receipt = stage / "api-reservation.json"
         check(receipt.is_file() and not receipt.is_symlink() and
               json.loads(receipt.read_text())["sha256"] == sha256(original), "No matching API reservation")
-    submission = json.loads(receipt.read_text())["id"]
+    if not recovered:
+        submission = json.loads(receipt.read_text())["id"]
     status = notary("wait", submission, "--timeout", "1h", "--no-progress")
     check(status["status"] == "Accepted", "Apple has not accepted this submission")
     log = notary("log", submission)
@@ -308,20 +379,52 @@ def finish(stage, sha, run_id):
         sums.write_text("".join(f"{sha256(p)}  {p.name}\n" for p in (dmg, archive, cask, record_file)))
         for file in (cask, record_file, sums):
             privacy.scan(file)
+        fingerprint = sha256(sums)
+        (stage / "packages.sha256").write_text(fingerprint + "\n")
         result.rename(stage / "packages")
-    print("Verified private packages in", stage / "packages")
+    print("Private SHA256SUMS digest:", fingerprint)
+
+
+def check_packages(stage, sha, run_id, digest):
+    source = saved_source(stage, sha, run_id)
+    job = current_run(sha, run_id, source["attempt"])
+    packages = stage / "packages"
+    names = (DMG, ZIP, "openidea-lite.rb", "source.json")
+    check(not packages.is_symlink() and {p.name for p in packages.iterdir()} == {*names, "SHA256SUMS"}
+          and all(p.is_file() and not p.is_symlink() and p.stat().st_nlink == 1 for p in packages.iterdir()),
+          "Unexpected package set")
+    sums = packages / "SHA256SUMS"
+    check(sha256(sums) == digest == (stage / "packages.sha256").read_text().strip() and sums.read_bytes() ==
+          "".join(f"{sha256(packages / name)}  {name}\n" for name in names).encode(), "Package digest mismatch")
+    check(source["version"] == f'1.0.{job["run_number"]}' and json.loads((packages / "source.json").read_bytes()) == source
+          and (packages / "openidea-lite.rb").read_bytes() == stable_cask(source["version"], packages / ZIP).encode(),
+          "Package metadata mismatch")
+    print("Verified private handoff", source["version"], digest)
+
+
+def private_store(home):
+    for path in (home, home / "transfer.key", home / "recipient.pem"):
+        check(not path.is_symlink() and (not path.exists() or
+              (path.stat().st_uid == os.getuid() and not path.stat().st_mode & 0o077)), "Unsafe candidate storage")
 
 
 def main():
     os.umask(0o077)
     os.chdir(ROOT)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["seal", "request", "sign", "retry", "finish"])
+    parser.add_argument("mode", choices=["seal", "recipient", "request", "sign", "retry", "finish", "check"])
     parser.add_argument("sha", nargs="?")
     parser.add_argument("run_id", nargs="?", type=int)
+    parser.add_argument("attempt", nargs="?", type=int)
+    parser.add_argument("--digest")
+    parser.add_argument("--submission")
     args = parser.parse_args()
+    check(not args.submission or args.mode == "finish", "Use --submission only with finish")
     if args.mode == "seal":
-        return seal(Path("target/aarch64-apple-darwin/release/openidea"), Path(os.environ["RUNNER_TEMP"]) / "candidate")
+        if seal(Path("target/aarch64-apple-darwin/release/openidea"), Path(os.environ["RUNNER_TEMP"]) / "candidate"):
+            with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                print("encrypted=true", file=output)
+        return
     check(sys.platform == "darwin" and not os.environ.get("CI") and not os.environ.get("GITHUB_ACTIONS"), "Local Mac only")
     os.environ["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
     os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"
@@ -332,23 +435,28 @@ def main():
         run("git", "merge-base", "--is-ancestor", args.sha, "HEAD")
     else:
         check(args.sha == run("git", "rev-parse", "HEAD"), "Check out the reviewed SHA")
-    home = STORE / args.sha
+    home = STORE / ("scheduled" if args.mode == "recipient" else args.sha)
     home.mkdir(parents=True, mode=0o700, exist_ok=True)
-    for path in (home, home / "transfer.key", home / "recipient.pem"):
-        check(not path.is_symlink() and (not path.exists() or
-              (path.stat().st_uid == os.getuid() and not path.stat().st_mode & 0o077)), "Unsafe candidate storage")
+    private_store(home)
+    if args.mode == "recipient":
+        return print(f"{int(time.time()) + WEEK}:{recipient(home, 90)}")
     if args.mode == "request":
         return request(home, args.sha)
     check(args.run_id and args.run_id > 0, "Expected a GitHub run ID")
-    check(re.fullmatch("[A-Z0-9]{10}", os.environ["LITE_TEAM_ID"]) and os.environ["LITE_NOTARY_PROFILE"],
-          "Configure the local signing team and Keychain profile")
     stage = home / str(args.run_id)
-    check(not (stage / "packages").exists(), "Already packaged")
-    if args.mode == "sign":
-        submit(home, stage, args.sha, args.run_id)
-    elif args.mode == "retry":
-        retry(stage, args.sha, args.run_id)
-    finish(stage, args.sha, args.run_id)
+    with exclusive(home / f"{args.run_id}.lock"):
+        check(re.fullmatch("[A-Z0-9]{10}", os.environ.get("LITE_TEAM_ID", "")), "Configure the local signing team")
+        if args.mode == "check":
+            check(re.fullmatch("[0-9a-f]{64}", args.digest or ""), "Expected independent SHA256SUMS digest")
+            return check_packages(stage, args.sha, args.run_id, args.digest)
+        check(os.environ.get("LITE_NOTARY_PROFILE"), "Configure the Keychain profile")
+        check(not (stage / "packages").exists(), "Already packaged")
+        if args.mode == "sign":
+            check(args.attempt and args.attempt > 0, "Provide the reviewed attempt")
+            submit(home, stage, args.sha, args.run_id, args.attempt)
+        elif args.mode == "retry":
+            retry(stage, args.sha, args.run_id)
+        finish(stage, args.sha, args.run_id, args.submission)
 
 
 if __name__ == "__main__":

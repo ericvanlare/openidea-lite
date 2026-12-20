@@ -6,7 +6,7 @@
 
 One Apple Silicon app should reach users through a drag-to-Applications DMG, a ZIP or a versioned Homebrew cask. People should be able to verify the download, open a project and keep one Lite installation. The upstream app, shell commands and profile can coexist with Lite.
 
-Start with a private packaging rehearsal on a Mac. Keep the installer, GitHub workflows, release credentials, tap and updater untouched. The [current verification build](../.github/workflows/lite-nightly.yml) ends at compilation. It produces no download. The [protected release job](verify_macos.sh) already verifies a signed app from the updater archive and makes a ZIP. Retain that gate until public distribution is tested.
+The [private pipeline](RELEASES.md) uses the local signer for both manual and scheduled candidates. Verification alone retains no executable. No public release or automatic update is enabled.
 
 ## One input, two archives
 
@@ -25,9 +25,9 @@ For the public install guide, check both `/Applications` and `~/Applications` fo
 
 ## Public release boundary
 
-In a later reviewed change, feed the protected job's verified app into packaging. Preserve the [Apple checks](verify_macos.sh) and updater signature verification. Sign, notarize and staple the final disk image and verify it before hashing. Keep the notarized, stapled app in the ZIP. Follow [Apple's distribution guidance](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution). Recheck the shipped bytes after stapling. Include release notes, source revisions and checksums. Validate the GitHub draft assets before promotion and retain the previous release on failure.
+Use the verified private package set. Preserve the Apple checks and require updater signature verification before promotion. Sign, notarize and staple the final disk image and verify it before hashing. Keep the notarized, stapled app in the ZIP. Follow [Apple's distribution guidance](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution). Recheck the shipped bytes after stapling. Include release notes, source revisions and checksums. Validate the GitHub draft assets before promotion and retain the previous release on failure.
 
-The current publisher reserves GitHub's latest release for a single feed. Resolve Stable promotion, version ordering and channel isolation with LITE-002 and LITE-005 before exposing public update links. Update a dedicated Lite tap only after Stable promotion. A failed tap update can retry against the same immutable release. Keep the current README build instructions until browser and Homebrew installation work on a clean Mac.
+Follow the [promotion contract](RELEASES.md#promotion-contract-for-the-next-stage) before exposing public update links. Update a dedicated Lite tap only after Stable promotion. A failed tap update can retry against the same immutable release. Keep the current README build instructions until browser and Homebrew installation work on a clean Mac.
 
 ## Design review
 

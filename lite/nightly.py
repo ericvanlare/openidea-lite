@@ -1,4 +1,4 @@
-"""Fork-only nightly preparation and promotion. Run from the repository root."""
+"""Fork-only nightly verification. Run from the repository root."""
 
 import base64
 import hashlib
@@ -16,8 +16,7 @@ CONFIG = "src-tauri/tauri.conf.json"
 KEY = Path("lite/updater.pub")
 ARCHIVE = "OpenIDEA-Lite.app.tar.gz"
 ZIP = "OpenIDEA-Lite.zip"
-OUT = Path("target/lite-release")
-PREFIX = "lite-nightly-"
+PREFIX = "lite-stable-"
 
 
 def run(*args):
@@ -66,7 +65,7 @@ def previous():
     if not releases:
         return None
     tag = next((r["tagName"] for r in releases if r["isLatest"]), "")
-    check(re.fullmatch(r"lite-nightly-1\.0\.\d+", tag), "Latest must be a Lite release")
+    check(re.fullmatch(r"lite-stable-1\.0\.\d+", tag), "Latest must be a Lite release")
     record = json.loads(run("gh", "release", "download", tag, "-R", REPO, "-p", "source.json", "-O", "-"))
     check(PREFIX + record["version"] == tag and record["key_sha256"], "Invalid published source record")
     return record
@@ -95,7 +94,7 @@ def plan():
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
         print(f"Lite `{lite}`", file=summary)
         record = source(tree)
-        check(os.environ["PUBLISH"] != "true" or record["key_sha256"], "Commit lite/updater.pub first")
+        check(os.environ["PUBLISH"] == "false", "Publishing is disabled")
         build = should_build(record, previous(), os.environ["FORCE"] == "true")
         print(f"\nTree `{tree}` · " + (version() if build else "already shipped"), file=summary)
         with open(os.environ["GITHUB_OUTPUT"], "a") as out:
@@ -103,8 +102,8 @@ def plan():
 
 
 def prepare():
-    key = KEY.read_text().strip() if os.environ["PUBLISH"] == "true" else None
-    config = overlay(key)
+    check(os.environ["PUBLISH"] == "false", "Publishing is disabled")
+    config = overlay(None)
     subprocess.run(["node", "scripts/release-prepare.ts", version()], check=True)
     Path("target").mkdir(exist_ok=True)
     Path("target/lite.json").write_text(json.dumps(config))
@@ -130,51 +129,7 @@ def verify_signature(archive, signature, key, expected):
     check(versions == ["version:" + expected], "Missing or wrong signed version")
 
 
-def manifest(ver, signature):
-    url = f"{RELEASES}/download/{PREFIX}{ver}/{ARCHIVE}"
-    return {"version": ver, "notes": f"OpenIDEA Lite nightly {ver}",
-            "platforms": {"darwin-aarch64": {"url": url, "signature": signature}}}
-
-
-def publish():
-    from privacy import scan
-
-    check(os.environ["PUBLISH"] == "true", "Publishing is disabled")
-    record = source(os.environ["TREE"])
-    tag = PREFIX + version()
-    signature = (OUT / (ARCHIVE + ".sig")).read_text().strip()
-    verify_signature(OUT / ARCHIVE, signature, KEY.read_text().strip(), version())
-    (OUT / "latest.json").write_text(json.dumps(manifest(version(), signature)) + "\n")
-    (OUT / "source.json").write_text(json.dumps(record) + "\n")
-    assets = [OUT / name for name in (ZIP, ARCHIVE, ARCHIVE + ".sig", "latest.json", "source.json")]
-    hashes = {a.name: sha(a.read_bytes()) for a in assets}
-    sums = OUT / "SHA256SUMS"
-    sums.write_text("".join(f"{digest}  {name}\n" for name, digest in hashes.items()))
-    hashes[sums.name] = sha(sums.read_bytes())
-    for asset in [*assets, sums]:
-        scan(asset)
-    check_head()
-    should_build(record, previous(), force=True)
-    check(not run("git", "ls-remote", f"https://github.com/{REPO}.git", f"refs/tags/{tag}"), "Tag already exists")
-    api = f"repos/{REPO}/releases"
-    draft = json.loads(run("gh", "api", api, "-F", "draft=true", "-f", f"tag_name={tag}",
-                           "-f", f"target_commitish={record['lite']}", "-f", f"name=OpenIDEA Lite {version()}",
-                           "-f", f"body=Apple Silicon macOS · Lite {record['lite']} · tree {record['tree']}"))
-    url = f"{api}/{draft['id']}"
-    run("gh", "release", "upload", tag, "-R", REPO, *assets, sums)
-    staged = json.loads(run("gh", "api", url))
-    check(staged["draft"] and staged["tag_name"] == tag and staged["target_commitish"] == record["lite"]
-          and {a["name"]: a["digest"] for a in staged["assets"]} == {k: f"sha256:{v}" for k, v in hashes.items()},
-          "Draft does not match the verified artifacts")
-    should_build(record, previous(), force=True)
-    check_head()
-    run("gh", "api", url, "--method", "PATCH", "-F", "draft=false", "-f", "make_latest=true")
-    return f"{RELEASES}/tag/{tag}"
-
-
 if __name__ == "__main__":
     check(os.environ.get("GITHUB_REPOSITORY") == REPO and os.environ.get("GITHUB_REF") == "refs/heads/lite",
           "Only run the nightly workflow on the fork's lite branch")
-    result = {"plan": plan, "prepare": prepare, "build": build, "publish": publish}[sys.argv[1]]()
-    if result:
-        print(result)
+    {"plan": plan, "prepare": prepare, "build": build}[sys.argv[1]]()

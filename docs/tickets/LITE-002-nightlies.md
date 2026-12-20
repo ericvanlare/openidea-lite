@@ -1,6 +1,6 @@
 # LITE-002 · Ship Apple Silicon nightlies
 
-**Status** Encrypted handoff verified · [Roadmap](../ROADMAP.md) · [Engineering design](../../lite/RELEASES.md)
+**Status** Private pipeline · Scheduled handoff pending · [Roadmap](../ROADMAP.md) · [Engineering design](../../lite/RELEASES.md)
 
 Build and verify an Apple Silicon candidate from the pinned Lite revision. A failed build or signing attempt must leave the last working download available.
 
@@ -8,7 +8,7 @@ Build and verify an Apple Silicon candidate from the pinned Lite revision. A fai
 
 This ticket owns the build, signing, notarization and publication pipeline. [LITE-004](LITE-004-distribution.md) covers what people download and how they install it. [LITE-005](LITE-005-updates.md) covers the update controls and what happens when Lite quits.
 
-The [current design](../../lite/RELEASES.md#update-and-trust-boundaries) uses one feed tied to GitHub’s latest regular release. Before enabling automatic updates, define separate Stable and Nightly feeds and version ordering in LITE-005. A successful nightly must never advance Stable automatically.
+The [unified pipeline](../../lite/RELEASES.md#one-run) ends at a verified private package set. The hosted workflow cannot publish. [Future promotion](../../lite/RELEASES.md#promotion-contract-for-the-next-stage) requires separate Stable and Nightly feeds and keys. Only Stable can advance the latest regular release or Homebrew.
 
 ## Done when
 
@@ -36,7 +36,7 @@ In **Check release privacy before artifact upload**, failures list fixed categor
 
 ## Manual candidates
 
-Use the [local signing instructions](LITE-004-distribution.md#local-signing) to request a manual build. Scheduled and ordinary verification runs retain no executable. A candidate uses the same tests, arm64 compile and privacy scan. Its public encryption certificate forces publishing off even if someone clears `verify_only`. Leave `LITE_PUBLISH` unset.
+Use the [local signing instructions](LITE-004-distribution.md#local-signing) to request a manual build. The same checks and arm64 build run on schedule. By default verification discards the executable. To keep the nightly as a private candidate, [configure a dedicated public recipient](../../lite/RELEASES.md#provision-once) before the build. The seven-day trial uses an absolute deadline. At or after that deadline even delayed scheduled retries discard the executable. Manual builds ignore that variable. Neither event can upload a plaintext executable through this workflow.
 
 [Signed-in readers can download Actions artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts). For three days GitHub retains the encrypted executable and public `source.json` with the revision, tree, run ID, attempt, version and binary SHA-256. The Mac holds the separate decryption key. Apple credentials and updater keys stay out of this workflow.
 
@@ -45,10 +45,12 @@ The [signer](../../lite/candidate.py) checks the successful run against the fork
 ## Next steps
 
 - Track Linux verification, Mac allocation attempts and completed builds separately for seven nights. Confirm the [retry workflow](../../.github/workflows/lite-retry.yml) retries only allocation failures and preserves the tested source tree.
-- Confirm [Apple upload and receipt recovery](LITE-004-distribution.md#local-signing) for the signed candidate. Defer [publisher provisioning](../../lite/RELEASES.md#provision-once) and updater enrollment.
+- Rehearse a scheduled encrypted handoff and [check its final inventory](LITE-004-distribution.md#local-signing) without a second build. Keep updater enrollment and publication off.
 - Rehearse a clean install, a signed upgrade and recovery from a failed release before unattended promotion.
 
 ## Rollout evidence
+
+The unified design passed its second review after requiring the reviewed run attempt and a signer-side record for recovery. The first implementation replaces the unused hosted publisher. The historical release tests below describe the prior design.
 
 - [Offline tests](../../lite/test_candidate.py) use disposable keys and simulated GitHub responses. They cover successful decryption, wrong runs, changed digests and ciphertext, extra archive entries and private paths.
 - [Design review](https://github.com/ericvanlare/openidea-lite/commit/4d3fa5bbeed985b3a9beb1f87a0f01a54e7c1ffa) accepted after adding key continuity, mandatory signed versions and per-run routing and packaging checks.
