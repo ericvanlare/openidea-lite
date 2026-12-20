@@ -3,9 +3,12 @@
 import argparse
 import hashlib
 import json
+import posixpath
 import re
 import subprocess
 import tomllib
+from functools import cache
+from io import BytesIO
 from pathlib import Path
 
 from nightly import CONFIG, REPO, check, run
@@ -21,11 +24,9 @@ BRAND = re.compile(
 REVIEW = re.compile(
     r"^(\.(github|agents|claude|cargo|gitmodules|gitattributes|npmrc|pnpmfile)|lite/|scripts/|patches/|"
     r"src-tauri/(?!src/|tests/)|src-tauri/src/commands/window\.rs|"
-    r"pnpm-workspace|vite\.|mise\.toml)|(^|/)(AGENTS\.md|CLAUDE\.md|package\.json|Cargo\.toml|build\.rs)$|"
+    r"pnpm-workspace|vite\.|mise\.toml)|(^|/)(AGENTS\.md|CLAUDE\.md|package\.json|Cargo\.toml)$|"
     r"trust|sandbox|capabilit|permission|install|update|signing|publish|release[-_./]|auth|credential", re.I
 )
-# A host application module, not a Cargo build script.
-HOST_BUILD = "crates/ide-host/src/ops/build.rs"
 COMMANDS = "src-tauri/tests/commands.snap"
 HOST_TESTS = {"crates/ide-host/tests/lite.rs", "crates/ide-workspace/tests/lite.rs"}
 UI_TESTS = {
@@ -39,7 +40,7 @@ UI_TESTS = {
 
 # Clean upstream application files whose names also match infrastructure hints.
 APP_FILES = {
-    HOST_BUILD, "src-tauri/src/commands/window.rs", "crates/ide-host/tests/integration/trust_vcs_sweep.rs",
+    "src-tauri/src/commands/window.rs", "crates/ide-host/tests/integration/trust_vcs_sweep.rs",
     "docs/en/plugins/capabilities.mdx", "docs/zh/plugins/capabilities.mdx",
     "src/features/agents/permission.ts", "src/features/agents/permission.test.ts",
     "src/features/run/applicationUpdate.ts", "src/features/run/applicationUpdate.test.ts",
@@ -60,6 +61,48 @@ def blob(ref, path):
 
 def regular(ref, path):
     return run("git", "--literal-pathspecs", "ls-tree", ref, "--", path).startswith("100644 blob ")
+
+
+@cache
+def cargo_scripts(tree):
+    # Read Git objects only. A different package can select a script via ../.
+    manifests, names = {}, {}
+    for entry in subprocess.check_output(["git", "ls-tree", "-rz", tree]).split(b"\0")[:-1]:
+        meta, name = entry.decode().split("\t", 1)
+        root, _, filename = name.rpartition("/")
+        if filename.casefold() == "cargo.toml":
+            check(filename == "Cargo.toml" and meta.startswith("100644 blob "), "Review unusual Cargo manifest")
+            manifests[root] = meta.split()[2]
+        elif filename.casefold() == "build.rs":
+            names[name] = meta.startswith("100644 blob ")
+
+    # One batch for all manifests, including packages outside the workspace.
+    request = "".join(oid + "\n" for oid in manifests.values()).encode()
+    blobs = BytesIO(subprocess.check_output(["git", "cat-file", "--batch"], input=request))
+    scripts, packages = set(), set()
+    for root in manifests:
+        size = int(blobs.readline().split()[2])
+        data = tomllib.loads(blobs.read(size).decode())
+        blobs.read(1)  # newline after each blob
+        pkg = data.get("package", data.get("project"))
+        if pkg is None:
+            continue
+        packages.add(root)
+        build = pkg.get("build", True)
+        if build is not False:
+            target = "build.rs" if build is True else build.replace("\\", "/")
+            scripts.add(posixpath.normpath(posixpath.join(root, target)).casefold())
+    # Keep ambiguous locations and mode changes under review.
+    sources = tuple(posixpath.join(root, "src/") for root in packages)
+    for name, plain in names.items():
+        if not plain or (posixpath.dirname(name) not in packages and not name.startswith(sources)):
+            scripts.add(name.casefold())
+    return scripts
+
+
+def script_changes(paths, *refs):
+    scripts = set().union(*(cargo_scripts(run("git", "rev-parse", ref + "^{tree}")) for ref in refs))
+    return {p for p in paths if p.casefold() in scripts}
 
 
 def hunks(lite, end, path):
@@ -282,6 +325,8 @@ def check_recovery(base, lite, upstream, merge, head, incoming, tree, conflicts)
 
 def check_preserved(lite, upstream, merge, incoming, tree, conflicts, recovery=False):
     landed = changes(lite, merge)
+    scripts = script_changes(landed, lite, upstream, merge)
+    check(not scripts, f"Maintainer review required for build scripts {sorted(scripts)!r}")
     changed = changes(tree, merge)
     kept = incoming - landed
     # Retaining a whole path means identical Git entries, including absence and mode.
@@ -387,7 +432,7 @@ def check_correction(merge, candidate, incoming):
           "Correct one or two incoming sources and add hosted regression tests")
     rust = tests <= HOST_TESTS
     check(rust or tests <= UI_TESTS, "Use matching hosted suites")
-    check(all(p == HOST_BUILD or not REVIEW.search(p) for p in sources), "Sensitive correction")
+    check(not any(map(REVIEW.search, sources)) and not script_changes(paths, merge, candidate), "Sensitive correction")
     source = r"(?:crates/[\w-]+/src|src-tauri/src)/[\w/-]+\.rs" if rust else r"src/[\w/-]+\.tsx?"
     check(all(re.fullmatch(source, p) for p in sources), "Unexpected correction source or test suite")
     for rev in (merge, candidate):
@@ -415,16 +460,17 @@ def check_correction(merge, candidate, incoming):
                 fields = a.split()
                 check(len(fields) >= 3 and fields[1] in (b"always", b"outside_restricted")
                       and b.split() == [fields[0], b"trusted", *fields[2:]], "Only tighten command trust")
-    return sources
 
 
-def check_auto(base, upstream, lite, merge, corrected=()):
+def check_auto(base, upstream, lite, merge):
     # Inspect both sides. A conflict resolution must not conceal a sensitive upstream edit.
     landed = changes(lite, merge)
     kept = changes(base, upstream, "--diff-filter=M") - landed
     for start, end, paths in ((base, upstream, changes(base, upstream)), (lite, merge, landed)):
+        scripts = script_changes(paths, start, end)
+        check(not scripts, f"Maintainer review required for build scripts {sorted(scripts)!r}")
         for path in sorted(paths):
-            if (BRAND.fullmatch(path) and path in kept) or (path == HOST_BUILD and path in corrected):
+            if BRAND.fullmatch(path) and path in kept:
                 continue
             if BRAND.fullmatch(path) or REVIEW.search(path):
                 check(version_only(start, end, path), f"Maintainer review required for {path!r}")
@@ -518,9 +564,11 @@ def sync(prepare_merge=False, verify=None, auto=False, report=False, recovery=Fa
     branch = f"sync/{lite[:12]}-{upstream[:12]}"
     paths = changes(base, upstream)
     print(branch, run("git", "rev-list", "--count", f"{lite}..{upstream}"), "new commits")
-    review = {p for p in paths if REVIEW.search(p)}
+    review = {p for p in paths if REVIEW.search(p)} | script_changes(paths, base, upstream, lite)
     if verify:
-        review.update(p for p in changes(lite, verify) if REVIEW.search(p))
+        landed = changes(lite, verify)
+        review.update(p for p in landed if REVIEW.search(p))
+        review.update(script_changes(landed, lite, verify))
     for path in sorted((changes(base, lite) & paths) | review):
         print("Review" if REVIEW.search(path) else "Both edited", repr(path))
     tree, conflicts = merge_tree(lite, upstream)
@@ -548,15 +596,14 @@ def sync(prepare_merge=False, verify=None, auto=False, report=False, recovery=Fa
             check_preserved(lite, upstream, merge, paths, tree, set(conflicts))
         else:
             check(conflicts or actual == tree, "Merge differs from the clean merge tree.")
-        corrected = set()
         if merge != verify:
-            corrected = check_correction(merge, verify, paths & changes(lite, merge))
+            check_correction(merge, verify, paths & changes(lite, merge))
             print("Review correction", merge, "to", verify)
         if auto:
             check_access(lite, verify)
         if auto and not preserve:
             check(changes(tree, actual) <= set(conflicts), "Edits outside conflicted paths")
-            check_auto(base, upstream, lite, merge, corrected)
+            check_auto(base, upstream, lite, merge)
         print("Verified parents. Review the resolution and test evidence for tree",
               run("git", "rev-parse", verify + "^{tree}"))
 
