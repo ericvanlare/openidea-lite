@@ -48,4 +48,8 @@ Use a full clone, Python 3.11 or newer and a recent Git with `merge-tree --write
 
 ## Replay
 
+The December 19 snapshot stopped before review because the Unix terminal fix moved `anyhow = "1"` from Windows to all platforms. After [the policy change](https://github.com/ericvanlare/openidea-lite/pull/25), a local replay of the four-file patch from `0359cca88` passed `--check-auto` with the preservation trailer. The ordinary policy still stopped on the manifest. Offline notification tests kept four technical deferrals quiet, grouped repeats of one decision and allowed a distinct decision through.
+
+[The full 138-commit snapshot](https://github.com/ericvanlare/openidea-lite/pull/26) needed a separate review. The merge preserves the Lite updater, paired file access and bundled desktop TypeScript default. Review caught an invalid async command signature and a Dock request that ignored quiet mode. The same reviewer cleared the correction. [Hosted checks](https://github.com/ericvanlare/openidea-lite/actions/runs/50609727192) passed six Unix terminal tests, five TypeScript SDK tests, the Lite integration suite and 122 frontend tests with one skipped. This was a manual integration. Confirm the first unattended merge separately.
+
 For [the 0.1.61 integration](https://github.com/ericvanlare/openidea-lite/commit/2f6dea749546b585cb88b24c912b16f2b7383ec8) the helper handled 32 branding conflicts and the version bump. The remaining three files covered Markdown layout, toolbar visibility and notification tests. Applying just those three resolutions reproduced the reviewed tree exactly. The frontend build, 42 Chromium checks and 19 WebKit checks passed.

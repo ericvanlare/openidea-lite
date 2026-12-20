@@ -1,6 +1,6 @@
 # LITE-002 · Ship Apple Silicon nightlies
 
-**Status** Private pipeline · Scheduled handoff pending · [Roadmap](../ROADMAP.md) · [Engineering design](../../lite/RELEASES.md)
+**Status** Private pipeline · Scheduled handoff verified · [Roadmap](../ROADMAP.md) · [Engineering design](../../lite/RELEASES.md)
 
 Build and verify an Apple Silicon candidate from the pinned Lite revision. A failed build or signing attempt must leave the last working download available.
 
@@ -45,10 +45,12 @@ The [signer](../../lite/candidate.py) checks the successful run against the fork
 ## Next steps
 
 - Track Linux verification, Mac allocation attempts and completed builds separately for seven nights. Confirm the [retry workflow](../../.github/workflows/lite-retry.yml) retries only allocation failures and preserves the tested source tree.
-- Rehearse a scheduled encrypted handoff and [check its final inventory](LITE-004-distribution.md#local-signing) without a second build. Keep updater enrollment and publication off.
+- Confirm scheduled retention stops after the trial. Keep updater enrollment and publication off.
 - Rehearse a clean install, a signed upgrade and recovery from a failed release before unattended promotion.
 
 ## Rollout evidence
+
+[Scheduled run 14](https://github.com/ericvanlare/openidea-lite/actions/runs/50591647468) passed on the first attempt at `d2c4e4932`. Linux verification took 19 minutes and the macOS job took 147 minutes. The privacy check passed before encryption. The signer reused the retained executable without rebuilding, obtained Apple acceptance and [verified the final inventory](LITE-004-distribution.md#local-signing) for the [private 1.0.14 upgrade](LITE-005-updates.md#signed-upgrade-from-1012-to-1014).
 
 The unified design passed its second review after requiring the reviewed run attempt and a signer-side record for recovery. The first implementation replaces the unused hosted publisher. The historical release tests below describe the prior design.
 
