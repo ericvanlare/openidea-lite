@@ -77,7 +77,9 @@ Version 1.0.12 ran in disposable Apple Silicon guests with no previous Lite inst
 
 Homebrew installed the DMG but Gatekeeper twice rejected the installed app offline. The image carried a ticket while the app inside lacked its own stapled ticket. [Apple describes why opening a disk image in Finder can change that result](https://developer.apple.com/forums/thread/741219). In a fresh guest the cask using the ZIP passed offline assessment, launch, editing, session restoration and uninstall. The document survived. Both cask generators now pin the ZIP. The versioned draft targets the future Stable tag. Homebrew owns its updates.
 
-These guests had developer tools, Gatekeeper enabled and System Integrity Protection (SIP) off. They used private loopback downloads. Before release, repeat the browser path on a stock Mac with SIP on and no developer tools. Verify Spotlight launch and test the published tap separately.
+A repeat test used the generated Stable cask with only its URL redirected to loopback. Homebrew cached the exact signed ZIP. Gatekeeper and the distribution check passed. The bundled launcher opened a project in Restricted Mode without calling or altering an existing `openidea` on PATH. Relaunch restored the project, tab, saved text and trust mode. Uninstall removed the app, receipt and registration and preserved the document and command.
+
+On a separate Mac with SIP enabled, both archives passed headless signature and ticket checks and the extracted app passed `syspolicy_check distribution`. These guests had developer tools, Gatekeeper enabled and System Integrity Protection (SIP) off. They used private loopback downloads. Before release, repeat the browser path on a stock Mac with SIP on and no developer tools. Verify Spotlight launch and test the published tap separately.
 
 ## Switching installations
 
@@ -88,7 +90,7 @@ Check both `~/Applications` and `/Applications` for `OpenIDEA Lite.app`. Quit Li
 - [ ] The README links to a signed, notarized Apple Silicon DMG with an Applications shortcut. Each release also offers a ZIP, checksums, source revisions, release notes and links to previous versions.
 - [ ] The dedicated Lite tap installs the tested Stable ZIP by version and checksum. Homebrew manages upgrades. Leave the upstream tap alone.
 - [ ] A user can replace a local Lite build and keep settings and sessions. Detect an existing copy in either Applications folder and explain how to avoid duplicates. Leave upstream OpenIDEA and existing shell commands alone.
-- [ ] A user can invoke the [bundled launcher](../../src-tauri/cli/openidea) and open a project from the terminal. Handle an existing `openidea` command without silently replacing it.
+- [x] A user can invoke the [bundled launcher](../../src-tauri/cli/openidea) and open a project from the terminal. Handle an existing `openidea` command without silently replacing it.
 
 ## Verification
 
