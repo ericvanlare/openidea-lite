@@ -8,7 +8,7 @@ import { LogView } from "../GitLog";
 import { DEFAULT_LOG_OPTIONS, useLogOptions } from "../logOptions";
 import { emptyFilters, loadMore, PAGE, reloadLog, useGitLog } from "../logStore";
 import { commitKey, type RepoCommit } from "../multiRoot";
-import { branchLines, useVcs } from "../store";
+import { branchLines, clearGitRefCaches, knownGitBranches, useVcs } from "../store";
 import { useBranchWorktrees } from "../worktrees";
 import { WorktreesPanel } from "../WorktreesPanel";
 
@@ -220,6 +220,7 @@ it.runIf(process.env.LITE_GIT_LOG_BENCH === "1")(
   "compares the same log on generated Git roots",
   async () => {
     const { spawn } = await import("node:child_process");
+    const { appendFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const { createInterface } = await import("node:readline");
     const { setTimeout: delay } = await import("node:timers/promises");
@@ -258,6 +259,8 @@ it.runIf(process.env.LITE_GIT_LOG_BENCH === "1")(
     let expected: string | undefined;
     const run = async (powerSaveMode: boolean, round: number) => {
       useProject.setState({ settings: { general: { powerSaveMode } } });
+      clearGitRefCaches();
+      useVcs.setState({ branchesLoaded: false, branches: [] });
       useGitLog.setState({
         commits: [],
         done: false,
@@ -286,12 +289,31 @@ it.runIf(process.env.LITE_GIT_LOG_BENCH === "1")(
         }
         const stats = await send("end");
         const rows = useGitLog.getState().commits as RepoCommit[];
-        expect(useGitLog.getState().error).toBeNull();
+        // The fixture interleaves 15 histories by timestamp. Root 15 follows root 0 on ties.
+        const ordered = rows.every((c, i) => {
+          const repo = i % 16 === 15 ? 15 : 14 - (i % 16);
+          return c.repo === selected[repo] && c.summary === `Commit ${95 - Math.floor(i / 16)} repository ${repo % 15}`;
+        });
+        // Power Save can leave refBranches lazy. Compare the branches visible to the commit menu.
+        const visible = JSON.stringify(
+          rows.map((c) => ({
+            ...c,
+            refBranches:
+              c.refBranches ??
+              knownGitBranches(c.repo ?? null)?.filter((b) => b.commit === c.id && c.refs.includes(b.name)) ??
+              [],
+          })),
+        );
+        expected ??= visible;
+        const matches = useGitLog.getState().error === null && visible === expected;
+        const unique = new Set(rows.map(commitKey)).size;
+        const result = { round, powerSaveMode, stats, peak, counts, rows: rows.length, unique, ordered, matches };
+        if (process.env.LITE_GIT_LOG_REPORT)
+          appendFileSync(process.env.LITE_GIT_LOG_REPORT, JSON.stringify(result) + "\n");
         expect(rows).toHaveLength(PAGE * 2);
-        expect(new Set(rows.map((c) => c.repo))).toEqual(new Set(selected));
-        expected ??= JSON.stringify(rows);
-        expect(JSON.stringify(rows) === expected).toBe(true);
-        console.log("RESULT", JSON.stringify({ round, powerSaveMode, stats, peak, counts, rows: rows.length }));
+        expect(unique).toBe(rows.length);
+        expect(ordered && matches).toBe(true);
+        console.log("RESULT", JSON.stringify(result));
       } finally {
         view.unmount();
       }
@@ -308,5 +330,6 @@ it.runIf(process.env.LITE_GIT_LOG_BENCH === "1")(
       await done;
     }
   },
-  45000,
+  // Allow for fixture setup and 14 trials on shared runners. Each load still has a 10 s deadline.
+  180_000,
 );

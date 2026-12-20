@@ -56,6 +56,8 @@ jobs:
     permissions:
       contents: read
       actions: read
+    outputs:
+      git_history: ${{ steps.git_history.outputs.reports }}
     env: &candidate
       OPENIDEA_BUILD: ${{ needs.plan.outputs.tree }}
     steps:
@@ -73,12 +75,30 @@ jobs:
             gh run download "$id" -R "$GITHUB_REPOSITORY" -n lite-perf -D "$RUNNER_TEMP/history/$index" ||
               echo "No report for run $id"
           done
+      - name: Fetch earlier Git Log reports
+        continue-on-error: true
+        timeout-minutes: 2
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run list -R "$GITHUB_REPOSITORY" --workflow lite-nightly.yml --branch lite --status success \
+            --limit 100 --json databaseId,number | jq -r 'map(select(.number < (env.GITHUB_RUN_NUMBER | tonumber)))
+              | sort_by(.number) | reverse | .[:12][] | "\(.number) \(.databaseId)"' |
+          while read -r number id; do
+            gh run download "$id" -R "$GITHUB_REPOSITORY" -n lite-git-log -D "$RUNNER_TEMP/git-log/$number" ||
+              echo "No Git Log report for run $id"
+          done
       - *checkout
       - &verify-tree
         name: Verify the planned Lite checkout
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git write-tree)" = "$OPENIDEA_BUILD"
+      - name: Select Git Log medians
+        id: git_history
+        continue-on-error: true
+        run: python3 -B lite/git_log_benchmark.py --history "$RUNNER_TEMP/git-log" >> "$GITHUB_OUTPUT"
       - &node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with: { node-version: 22.23.5, package-manager-cache: false }
@@ -131,9 +151,11 @@ jobs:
     steps:
       - *checkout
       - name: Check build host
+        id: host
         env:
           MAC_HOST: *mac-host
         run: |
+          echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
           case "$MAC_HOST" in
             macos-15-intel) test "$(uname -m)" = x86_64 ;;
             *) test "$(uname -m)" = arm64 ;;
@@ -172,3 +194,41 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 3
+
+      - name: Measure Git Log on the native Mac after the build
+        id: git_log
+        continue-on-error: true
+        timeout-minutes: 25
+        shell: bash
+        env:
+          STARTED: ${{ steps.host.outputs.started }}
+          GIT_LOG_HISTORY: ${{ needs.verify.outputs.git_history }}
+          CARGO_TARGET_DIR: ${{ runner.temp }}/git-log-target
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
+          LITE_GIT_LOG_REPORT: ${{ runner.temp }}/git-log.jsonl
+        run: |
+          if (( $(date +%s) - STARTED > 325 * 60 )); then
+            echo "Git Log measurement skipped near the job timeout." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          failed=""
+          if ! cargo build --locked --release -p ide-vcs --example lite_git_log ||
+             ! LITE_GIT_LOG_BENCH=1 pnpm exec vitest run --maxWorkers=1 --silent=false \
+               src/features/vcs/__tests__/logPowerSave.test.tsx -t 'generated Git'; then
+            failed=--failed
+          fi
+          python3 -B lite/git_log_benchmark.py --samples "$LITE_GIT_LOG_REPORT" \
+            --output "$RUNNER_TEMP/lite-git-log.json" $failed
+          if [[ -f "$RUNNER_TEMP/lite-git-log.json" ]]; then echo "report=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Retain Git Log measurements
+        if: steps.git_log.outputs.report == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        continue-on-error: true
+        timeout-minutes: 2
+        with:
+          name: lite-git-log
+          path: ${{ runner.temp }}/lite-git-log.json
+          if-no-files-found: error
+          overwrite: true
