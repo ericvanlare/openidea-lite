@@ -72,6 +72,8 @@ Use a full clone, Python 3.11 or newer and a recent Git with `merge-tree --write
 
 ## Replay
 
+On December 20, a disposable merge of Lite `f37284463` and upstream `71464ce92` included the 35 incoming commits. Rebuilding without `795bd2b75` changed exactly its 51 paths. The direct reversal conflicted in the endpoint store. The independently filtered merge restored Lite's indexing guard there. The exclusion check passed and rejected a different omission, edits inside and outside the affected files, a stale upstream tip and submission through the ordinary route. These checks exercised the verifier offline. The actual sync still needs independent review and hosted CI.
+
 On December 20, `d80997828` changed MCP help and its test. The previous policy blocked the module by name. The ordinary check now accepts the isolated commit. Preservation and recovery both retained the exact upstream file in a disposable 35-commit replay of `9bb04305c` and `71464ce92`. The fixture kept Lite's workflow and eight conflicted files unchanged to isolate the policy check. It did not resolve or publish the scheduled sync.
 
 To repeat the headless recovery exercise, isolate Lite `d2c4e4932` and upstream `377662887` with their ancestors only. Pin today's trusted controls outside the checkout. Give a fresh operator the runbook above without this section or later history. Use local Git refs for the two tips, a separate reviewer and simulated GitHub and notification services. Do not run candidate code or publish a replay.
