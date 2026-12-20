@@ -278,9 +278,13 @@ def check_repairs(start, end, paths, incoming):
               (path in {COMMANDS, WINDOW} or (app and not REVIEW.search(path)))),
               f"Unrelated or sensitive recovery edit in {path!r}")
         check(regular(start, path) and regular(end, path), f"Expected existing regular file {path!r}")
-    stats = run("git", "--literal-pathspecs", "diff", "--numstat", "--no-renames", start, end, "--", *paths)
-    counts = [n for row in stats.splitlines() for n in row.split("\t")[:2]]
-    check(all(n.isdecimal() for n in counts) and sum(map(int, counts)) <= 120, "Binary or oversized recovery")
+    for scope, group in (("application", paths - RECOVERY_TESTS), ("test", paths & RECOVERY_TESTS)):
+        if not group:
+            continue
+        stats = run("git", "--literal-pathspecs", "diff", "--numstat", "--no-renames", start, end, "--", *group)
+        counts = [n for row in stats.splitlines() for n in row.split("\t")[:2]]
+        check(all(n.isdecimal() for n in counts) and sum(map(int, counts)) <= 120,
+              f"Binary or oversized recovery {scope} edits")
 
 
 def trailers(rev, key):
