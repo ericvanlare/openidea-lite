@@ -1,19 +1,18 @@
 //! The MDX language server (Volar) refuses to start without `typescript.tsdk`.
 
-use crate::apply::{merge_init_options, setting_path, tsdk_in, workspace_tsdk_in};
-use crate::npm::{own_typescript, package_dir};
+use crate::apply::{fallback_tsdk, merge_init_options, server_tsdk, setting_path, tsdk_in};
+use crate::npm::package_dir;
 use ide_core::settings::Settings;
-use ide_core::tool_path::{find_command, search_path};
+use ide_core::tool_path::find_command;
 use ide_language::LanguageServerConfig;
 use serde_json::json;
-use std::ffi::OsString;
 use std::path::Path;
 
 pub(crate) const SERVER: &str = "mdx-language-server";
 
 /// The TypeScript vtsls runs with: the selected version (including the project's
 /// `node_modules/typescript` by default in trusted projects), else vtsls' bundled one.
-/// Without vtsls, the one installed with the server, then the project's (when trusted).
+/// Without vtsls, the one installed with the server, then the project's when permitted.
 pub(crate) fn configure(
     cfg: &mut LanguageServerConfig,
     root: &Path,
@@ -30,10 +29,11 @@ pub(crate) fn configure(
     {
         return;
     }
-    let search = cfg.env.get("PATH").map_or_else(search_path, OsString::from);
+    let search = crate::apply::framework_search_path(cfg, server_root, s);
     // Missing servers keep the normal install hint.
-    let Some(bin) = find_command(&cfg.command, &search, server_root) else { return };
-    let bundled = |command: &Path, package: &str| own_typescript(&package_dir(command, package)?);
+    let Some(bin) = crate::apply::server_binary(cfg, server_root, s) else { return };
+    let bundled =
+        |command: &Path, package: &str| server_tsdk(&package_dir(command, package)?, ts_root, server_root, s, trusted);
     let vtsls = s
         .tool_path("vtsls")
         .and_then(|p| setting_path(root, p))
@@ -41,7 +41,7 @@ pub(crate) fn configure(
     let lib = tsdk_in(root, ts_root, server_root, s, trusted)
         .or_else(|| bundled(vtsls.as_deref()?, "@vtsls/language-server"))
         .or_else(|| bundled(&bin, "@mdx-js/language-server"))
-        .or_else(|| trusted.then(|| workspace_tsdk_in(ts_root, server_root)).flatten());
+        .or_else(|| fallback_tsdk(ts_root, server_root, s, trusted));
     match lib {
         Some(lib) => merge_init_options(cfg, json!({ "typescript": { "tsdk": lib.to_string_lossy() } })),
         None => {

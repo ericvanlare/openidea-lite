@@ -212,3 +212,87 @@ async fn lite_pdf_opening_preserves_explicit_associations_and_checks_the_externa
     }
     host.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lite_revoking_nested_trust_restarts_vtsls_without_project_typescript() {
+    check_sdk_revocation(false).await;
+    check_sdk_revocation(true).await;
+}
+
+async fn check_sdk_revocation(parent_server: bool) {
+    use ide_core::event::ServerStatus;
+    use ide_jsonrpc::{Handler, Peer};
+    use serde_json::{Value, json};
+    use std::path::PathBuf;
+
+    // Observe the SDK sent on the wire, without starting Node or loading any project code.
+    #[derive(Default)]
+    struct Probe(Mutex<Vec<Option<PathBuf>>>);
+    impl Handler for Probe {
+        fn on_notification(&self, _: &str, _: Value) {}
+        fn on_request(&self, method: &str, params: Value) -> Result<Value, (i64, String)> {
+            if method == "initialize" {
+                let sdk = params.pointer("/initializationOptions/typescript/tsdk").and_then(Value::as_str);
+                self.0.lock().unwrap().push(sdk.map(PathBuf::from));
+                return Ok(json!({"capabilities":{"textDocumentSync":1}}));
+            }
+            Ok(Value::Null)
+        }
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let base = dunce::canonicalize(tmp.path()).unwrap();
+    let root = base.join("project");
+    let web = root.join("web");
+    let lib = web.join("node_modules/typescript/lib");
+    fs::create_dir_all(&lib).unwrap();
+    fs::write(lib.join("tsserver.js"), "").unwrap();
+    fs::write(lib.join("typescript.js"), "").unwrap();
+    let (server_root, version) =
+        if parent_server { (&root, "web/node_modules/typescript/lib") } else { (&web, "auto") };
+    fs::write(server_root.join("package.json"), "{}").unwrap();
+    let file = web.join("main.ts");
+    fs::write(&file, "").unwrap();
+    let host = Arc::new(Host::new(common::host_config(&base)));
+    host.set_project_trust(&root, true, false).await.unwrap();
+    let main = ops::project::open(&host, "main", &root).await.unwrap();
+    main.settings.set(SettingsScope::Project, "languages.typescript.version", json!(version)).unwrap();
+
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let probe = Arc::new(Probe::default());
+    let state = probe.clone();
+    let task = tokio::spawn(async move {
+        let mut peers = Vec::new();
+        while let Ok((stream, _)) = listener.accept().await {
+            let (r, w) = stream.into_split();
+            peers.push(Peer::connect(r, w, state.clone()));
+        }
+    });
+    let cfg: ide_language::LanguageServerConfig = toml::from_str(&format!(
+        "name='vtsls'\ncommand='no-process-required'\nconnect='{addr}'\nroot-markers=['package.json']"
+    ))
+    .unwrap();
+    main.lsp.set_servers_hook(Box::new(move |_, _| vec![cfg.clone()]));
+    main.lsp.set_execution_allowed(true);
+    main.lsp.did_open(ide_core::DocId::next(), &file, &ide_core::LanguageId::new("typescript"), 1, "");
+    let ready = async |count: usize| {
+        tokio::time::timeout(Duration::from_secs(15), async {
+            while probe.0.lock().unwrap().len() < count
+                || !main.lsp.servers().iter().any(|s| s.root.0 == *server_root && s.status == ServerStatus::Ready)
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("nested vtsls did not become ready");
+    };
+    ready(1).await;
+    assert_eq!(probe.0.lock().unwrap().last(), Some(&Some(lib)));
+    ops::project::project_trust_set(&host, web.clone(), false, false).await.unwrap();
+    assert!(host.trust.window_trusted(&root).unwrap());
+    ready(2).await;
+    assert_eq!(probe.0.lock().unwrap().last(), Some(&None));
+    host.shutdown().await;
+    task.abort();
+}

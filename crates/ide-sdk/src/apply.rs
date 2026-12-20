@@ -1002,8 +1002,36 @@ fn nearest_workspace_ts(boundary: &Path, server_root: &Path) -> Option<Workspace
     })
 }
 
-/// Nearest `node_modules/typescript/lib` (with `tsserver.js`) walking from `server_root` up to `boundary`.
-pub(crate) fn workspace_tsdk_in(boundary: &Path, server_root: &Path) -> Option<PathBuf> {
+fn allows_project_ts(s: &Settings, trusted: bool) -> bool {
+    trusted && s.languages.typescript.version.trim() != "bundled"
+}
+
+/// A server installed in a project can resolve the project's hoisted TypeScript as its own.
+/// In bundled mode only accept an SDK outside the project, including through symlinks.
+pub(crate) fn server_tsdk(
+    package: &Path,
+    boundary: &Path,
+    server_root: &Path,
+    s: &Settings,
+    trusted: bool,
+) -> Option<PathBuf> {
+    let lib = own_typescript(package)?;
+    if !allows_project_ts(s, trusted) {
+        let resolved = dunce::canonicalize(lib.join("typescript.js")).ok()?;
+        for root in [boundary, server_root] {
+            if lib.starts_with(root) || resolved.starts_with(dunce::canonicalize(root).ok()?) {
+                return None;
+            }
+        }
+    }
+    Some(lib)
+}
+
+/// A framework server missing its own JS API must still honor the bundled selection.
+pub(crate) fn fallback_tsdk(boundary: &Path, server_root: &Path, s: &Settings, trusted: bool) -> Option<PathBuf> {
+    if !allows_project_ts(s, trusted) {
+        return None;
+    }
     walk_up_to(boundary, server_root, workspace_tsdk)
 }
 
@@ -1808,10 +1836,6 @@ pub fn configure_server_with_trust(
         paths.extend(crate::path_aliases::paths(server_root));
         cfg.tsserver_project_extras.paths = paths;
     }
-    if name == vue::SERVER {
-        configure_vue_typescript(cfg, root, ts_root, server_root, s, trusted);
-    }
-
     // Intelephense reads it as `intelephense.environment.phpVersion` (`workspace/configuration`).
     if name == "intelephense"
         && let Some(level) = crate::php::language_level(root, s)
@@ -1856,7 +1880,10 @@ pub fn configure_server_with_trust(
         cfg.env.insert("PATH".into(), path_with(&dirs));
     }
 
-    // Last: it finds the server on the `PATH` set above.
+    // Resolve framework servers after toolchain adjustments to PATH.
+    if name == vue::SERVER {
+        configure_vue_typescript(cfg, root, ts_root, server_root, s, trusted);
+    }
     if name == angular::SERVER {
         configure_angular(cfg, root, ts_root, server_root, s, trusted);
     }
@@ -2158,9 +2185,80 @@ pub fn server_protocol_overrides(cfg: &mut LanguageServerConfig, s: &Settings) {
     }
 }
 
+/// Match the launcher's search path, including overrides applied later by server_protocol_overrides.
+pub(crate) fn framework_search_path(cfg: &LanguageServerConfig, server_root: &Path, s: &Settings) -> OsString {
+    s.language_servers
+        .get(&cfg.name)
+        .and_then(|ls| ls.env.get("PATH"))
+        .or_else(|| cfg.env.get("PATH"))
+        .map_or_else(|| ide_core::tool_path::search_path_in(server_root), OsString::from)
+}
+
+pub(crate) fn server_binary(cfg: &LanguageServerConfig, server_root: &Path, s: &Settings) -> Option<PathBuf> {
+    if let Some(pin) = &cfg.pinned {
+        return Some(pin.path.clone());
+    }
+    if Path::new(&cfg.command).is_absolute() {
+        return Some(PathBuf::from(&cfg.command));
+    }
+    ide_core::tool_path::find_command(&cfg.command, &framework_search_path(cfg, server_root, s), server_root)
+}
+
+pub fn uses_typescript_sdk(name: &str) -> bool {
+    matches!(name, "vtsls" | "typescript-language-server" | vue::SERVER | crate::mdx::SERVER)
+}
+
+/// Apply explicit restrictions to the final SDK, after server-specific overrides.
+/// Fall back to the default server library where possible. A native executable or a
+/// framework that requires the rejected library must not start.
+pub fn enforce_typescript_trust(
+    cfg: &mut LanguageServerConfig,
+    server_root: &Path,
+    s: &Settings,
+    allowed: impl Fn(&Path) -> bool,
+) {
+    if !uses_typescript_sdk(&cfg.name) {
+        return;
+    }
+    let denied = |raw: &str| setting_path(server_root, raw).is_some_and(|p| !allowed(&p));
+    let (section, key) =
+        if cfg.name == "typescript-language-server" { ("tsserver", "path") } else { ("typescript", "tsdk") };
+    let mut blocked = cfg.settings.as_ref().and_then(|v| v.get(section)?.get(key)?.as_str()).is_some_and(denied);
+    if let Some(options) = &mut cfg.initialization_options
+        && let Some(table) = options.get_mut(section).and_then(toml::Value::as_table_mut)
+        && table.get(key).and_then(toml::Value::as_str).is_some_and(denied)
+    {
+        table.remove(key);
+        if let Some(vtsls) = options.get_mut("vtsls").and_then(toml::Value::as_table_mut) {
+            vtsls.remove("autoUseWorkspaceTsdk");
+        }
+        blocked |= cfg.name == crate::mdx::SERVER;
+    }
+    let binary = server_binary(cfg, server_root, s);
+    if cfg.name == vue::SERVER {
+        let mut explicit = false;
+        let mut args = cfg.args.iter().map(String::as_str);
+        while let Some(arg) = args.next() {
+            if let Some(path) = if arg == "--tsdk" { args.next() } else { arg.strip_prefix("--tsdk=") } {
+                explicit = true;
+                blocked |= denied(path);
+            }
+        }
+        if !explicit && let Some(bin) = &binary {
+            blocked |= crate::npm::package_dir(bin, vue::PACKAGE)
+                .as_deref()
+                .and_then(own_typescript)
+                .is_some_and(|lib| !allowed(&lib));
+        }
+    }
+    if blocked || binary.as_deref().is_some_and(|bin| !allowed(bin)) {
+        cfg.launch_error = Some("The selected TypeScript SDK or server is in a restricted project.".into());
+    }
+}
+
 /// vue-language-server loads TypeScript as a library (`--tsdk`, else its own
 /// `require('typescript')`): the selected version, else its own, else the
-/// project's — whichever still has the language-service API.
+/// project's when permitted. The library needs the language-service API.
 fn configure_vue_typescript(
     cfg: &mut LanguageServerConfig,
     root: &Path,
@@ -2170,13 +2268,12 @@ fn configure_vue_typescript(
     trusted: bool,
 ) {
     let selected = tsdk_in(root, ts_root, server_root, s, trusted).filter(|l| has_ts_api(l));
-    let package = vue::server_package(&cfg.command, &search_path());
-    let own = package.as_deref().and_then(own_typescript);
-    let workspace = || trusted.then(|| workspace_tsdk_in(ts_root, server_root)).flatten().filter(|l| has_ts_api(l));
+    let package = server_binary(cfg, server_root, s).and_then(|bin| crate::npm::package_dir(&bin, vue::PACKAGE));
+    let own = package.as_deref().and_then(|p| server_tsdk(p, ts_root, server_root, s, trusted));
     let lib = match selected {
         Some(lib) => Some(lib),
         None if own.is_some() => None,
-        None => workspace(),
+        None => fallback_tsdk(ts_root, server_root, s, trusted).filter(|l| has_ts_api(l)),
     };
     match lib {
         Some(lib) => cfg.args.push(format!("--tsdk={}", lib.to_string_lossy())),

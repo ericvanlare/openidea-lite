@@ -10,7 +10,7 @@ use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 pub(crate) const SERVER: &str = "vue-language-server";
-const PACKAGE: &str = "@vue/language-server";
+pub(crate) const PACKAGE: &str = "@vue/language-server";
 pub(crate) const PLUGIN: &str = "@vue/typescript-plugin";
 /// The companion plugin's package name under the IDE's data dir.
 pub(crate) const MODULE_RESOLUTION_PLUGIN: &str = "openidea-vue-module-resolution";
