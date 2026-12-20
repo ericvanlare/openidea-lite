@@ -85,7 +85,17 @@ def manifest(path, lite, merge):
         old = before.pop("dependencies", {})
         return before == after and old.items() <= deps.items() and all(
             re.fullmatch(r"[\^~]?\d+\.\d+\.\d+", deps[k]) for k in deps.keys() - old.keys())
-    if not re.fullmatch(r"(?:(?:mobile|crates/ide-[\w-]+)/)?Cargo\.toml", path):
+    fixture = re.fullmatch(r"crates/ide-plugin/tests/fixtures/([a-z0-9-]+)/Cargo\.toml", path)
+    if fixture and not run("git", "ls-tree", lite, "--", path):
+        # Standalone test plugins use the same local SDK and release profile.
+        template = "crates/ide-plugin/tests/fixtures/commit/Cargo.toml"
+        expected = tomllib.loads(blob(lite, template).decode())
+        actual = tomllib.loads(blob(merge, path).decode())
+        name = actual.get("package", {}).get("name", "")
+        expected["package"]["name"] = name
+        return name in {"openidea-" + kind + fixture[1] for kind in ("test-", "plugin-")} and actual == expected
+    desktop = path == "src-tauri/Cargo.toml"
+    if not desktop and not re.fullmatch(r"(?:(?:mobile|crates/ide-[\w-]+)/)?Cargo\.toml", path):
         return False
     after = tomllib.loads(blob(merge, path).decode())
     if regular(lite, path):
@@ -111,14 +121,29 @@ def manifest(path, lite, merge):
         return result
 
     old, new = dependencies(before), dependencies(after)
-    if before != after or not old.keys() <= new.keys():
+    if before != after:
         return False
+    if desktop and old.keys() != new.keys():
+        return False
+    # Moving the same registry version out of a platform table keeps that
+    # platform covered. Never treat a deletion or source change as a move.
+    for scope, section, name in old.keys() - new.keys():
+        dep = old[scope, section, name]
+        if not (scope.startswith("target.") and section == "dependencies" and isinstance(dep, str)
+                and re.fullmatch(r"\d+(?:\.\d+){0,2}", dep) and ("", section, name) not in old
+                and new.get(("", section, name)) == dep):
+            return False
     for key, dep in new.items():
         if key in old:
             if dep != old[key]:
                 # Permit enabling features on an existing dependency.
                 if not isinstance(dep, dict) or not isinstance(old[key], dict):
                     return False
+                if desktop:
+                    allowed = {"tauri": {"image-png"}, "objc2-app-kit": {"NSMenu", "NSMenuItem"}}
+                    added = set(dep.get("features", [])) - set(old[key].get("features", []))
+                    if not added or not added <= allowed.get(key[2], set()):
+                        return False
                 if old[key] | {"features": dep.get("features")} != dep or not set(
                         old[key].get("features", [])) <= set(dep["features"]):
                     return False

@@ -345,6 +345,53 @@ class Sync(unittest.TestCase):
             with self.subTest(edit=edit), self.assertRaisesRegex(SystemExit, "dispatcher"):
                 sync.check_access(baseline, change(**{mobile: edit}))
 
+    def test_promote_target_registry_dependency_without_changing_it(self):
+        path = "crates/ide-core/Cargo.toml"
+        old = change(**{path: """[target.'cfg(windows)'.dependencies]
+anyhow = "1" """})
+        for spec in ('"1"', '"2"', '{ git = "remote" }', '{ path = "../anyhow" }'):
+            head = change(**{path: f'[dependencies]\nanyhow = {spec}'})
+            self.assertEqual(sync.manifest(path, old, head), spec == '"1"')
+        for section in ("dev-dependencies", "workspace.dependencies", "target.'cfg(unix)'.dependencies"):
+            self.assertFalse(sync.manifest(path, old, change(**{path: f'[{section}]\nanyhow = "1"'})))
+        self.assertFalse(sync.manifest(path, old, change(**{path: '[dependencies]'})))
+
+    def test_new_plugin_fixture_has_only_the_existing_sdk_and_profile(self):
+        root = "crates/ide-plugin/tests/fixtures/"
+        path = root + "demo/Cargo.toml"
+        template = """[package]
+name = "openidea-test-commit"
+version = "0.1.0"
+edition = "2024"
+publish = false
+[workspace]
+[lib]
+crate-type = ["cdylib", "rlib"]
+[dependencies]
+openidea-plugin = { path = "../../../../../sdk/rust/openidea-plugin" }
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort" """
+        old = change(**{root + "commit/Cargo.toml": template})
+        good = template.replace("test-commit", "plugin-demo")
+        self.assertTrue(sync.manifest(path, old, change(**{path: good})))
+        for bad in (template, good.replace("sdk/rust", "other"), good.replace("false", "true"),
+                    good + '\n[build-dependencies]\nx = "1"', good + '\n[patch.crates-io]\nx = "1"'):
+            self.assertFalse(sync.manifest(path, old, change(**{path: bad})))
+
+    def test_desktop_only_allows_reviewed_ui_features(self):
+        path = "src-tauri/Cargo.toml"
+        original = '[dependencies]\ntauri = { version = "2.13", features = ["tray-icon"] }'
+        old = change(**{path: original})
+        good = original.replace('"tray-icon"', '"image-png", "tray-icon"')
+        self.assertTrue(sync.manifest(path, old, change(**{path: good})))
+        for bad in (good.replace("image-png", "devtools"), good.replace("2.13", "2.14"),
+                    good + '\nx = "1"', good + '\n[build-dependencies]\nx = "1"'):
+            self.assertFalse(sync.manifest(path, old, change(**{path: bad})))
+
     def test_mobile_path_dependency_must_be_in_crates(self):
         manifest = "mobile/Cargo.toml"
         baseline = change(**{manifest: "[dependencies]"})
