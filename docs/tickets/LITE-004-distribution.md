@@ -1,6 +1,6 @@
 # LITE-004 · Install Lite on macOS
 
-**Status** Private install rehearsal · Public distribution pending · [Design](../../lite/DISTRIBUTION.md) · [Roadmap](../ROADMAP.md) · [Release pipeline](LITE-002-nightlies.md) · [Updates](LITE-005-updates.md)
+**Status** Private install checks passed · Stock Mac and public distribution pending · [Design](../../lite/DISTRIBUTION.md) · [Roadmap](../ROADMAP.md) · [Release pipeline](LITE-002-nightlies.md) · [Updates](LITE-005-updates.md)
 
 Someone with a clean Apple Silicon Mac should be able to open Lite from a Finder download or a Homebrew install without cloning the repository, installing developer tools or signing in to GitHub.
 
@@ -74,13 +74,15 @@ The headless rehearsal uses a disposable arm64 fixture, ad hoc signatures and si
 
 ## Install rehearsal on macOS 26.6.2
 
-Version 1.0.12 ran in disposable Apple Silicon guests with no previous Lite installation. Safari quarantined both downloads. Finder installation from the DMG and extraction from the ZIP passed Gatekeeper offline. Both saved an edit. Relaunch from the ZIP restored the session. Spotlight indexed one app but its window showed no results. Launch Services worked.
+Version 1.0.12 ran in disposable Apple Silicon guests with no previous Lite installation. Safari quarantined both downloads. Finder installation from the DMG and extraction from the ZIP passed Gatekeeper offline. Both saved an edit. Relaunch from the ZIP restored the session. Spotlight’s window was blank in the first guest. In a fresh guest with indexing enabled before installation, Spotlight found one copy and relaunched the DMG installation from Applications.
 
 Homebrew installed the DMG but Gatekeeper twice rejected the installed app offline. The image carried a ticket while the app inside lacked its own stapled ticket. [Apple describes why opening a disk image in Finder can change that result](https://developer.apple.com/forums/thread/741219). In a fresh guest the cask using the ZIP passed offline assessment, launch, editing, session restoration and uninstall. The document survived. Both cask generators now pin the ZIP. The versioned draft targets the future Stable tag. Homebrew owns its updates.
 
 A repeat test used the generated Stable cask with only its URL redirected to loopback. Homebrew cached the exact signed ZIP. Gatekeeper and the distribution check passed. The bundled launcher opened a project in Restricted Mode without calling or altering an existing `openidea` on PATH. Relaunch restored the project, tab, saved text and trust mode. Uninstall removed the app, receipt and registration and preserved the document and command.
 
-On a separate Mac with SIP enabled, both archives passed headless signature and ticket checks and the extracted app passed `syspolicy_check distribution`. These guests had developer tools, Gatekeeper enabled and System Integrity Protection (SIP) off. They used private loopback downloads. Before release, repeat the browser path on a stock Mac with SIP on and no developer tools. Verify Spotlight launch and test the published tap separately.
+A fresh Safari ZIP install retained quarantine. After changing the accent and quitting, Finder replaced the executable with a second extraction of 1.0.12. One app remained registered. Lite reopened with the chosen accent. Spotlight indexed one app but its search window stayed blank in the ZIP guest. Launch Services restored the project and saved file with a matching disk hash. This exercised same-version replacement. A migration from a source build and a higher-version upgrade still need verification.
+
+The guests used private loopback downloads and had developer tools, Gatekeeper enabled and System Integrity Protection (SIP) off. A separate Mac with SIP on passed headless signature and ticket checks for both archives and `syspolicy_check distribution` for the extracted app. Repeat first launch on a stock Mac with SIP on and no developer tools before public distribution.
 
 ## Switching installations
 
