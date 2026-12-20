@@ -166,6 +166,15 @@ impl TrustStore {
                 || self.inherited.lock().contains(&root)))
     }
 
+    /// A trusted window or member must not lend its trust to a restricted package
+    /// or a server root that resolves outside its boundary.
+    pub(crate) fn permits_server_root(&self, boundary: &Path, server: &Path) -> IdeResult<bool> {
+        let boundary = project_folder(boundary)?;
+        let server = project_folder(server)?;
+        Ok(server.starts_with(&boundary)
+            && !self.decisions()?.restricted.iter().any(|path| path.starts_with(&boundary) && server.starts_with(path)))
+    }
+
     /// Nearest trusted root enclosing `path` (`projects`, `inherited`, then `locations`),
     /// returning `None` if `path` or any intermediate ancestor is explicitly restricted.
     /// For a `locations` match, returns `canon` itself so workspace tool lookups stay inside
@@ -405,9 +414,12 @@ impl crate::Host {
                 }
             }
             if previous == trusted {
-                // Reconfigure running LSP servers when an attached member or external content
-                // root's trust may have flipped so servers switch between project and bundled SDKs.
-                if member_trust_changed || roots.iter().any(|r| r != &project.root) {
+                // A nested package can own a running server without being a workspace member
+                // or a content root. Re-evaluate its SDK even when the outer trust stayed put.
+                if member_trust_changed
+                    || roots.iter().any(|r| r != &project.root)
+                    || (trusted && project.lsp.servers().iter().any(|s| s.root.0 != project.root))
+                {
                     project.lsp.reconfigure().await;
                 }
                 continue;

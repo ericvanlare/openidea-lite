@@ -5757,6 +5757,7 @@ mod java_analyzer_library_tests {
 /// Resolves the TypeScript workspace trust boundary, trust decision, and settings layer for an
 /// LSP server launched at `server_root` inside a window opened on `window_root`.
 ///
+/// - Explicit restrictions between a trusted window or member and the server root take precedence.
 /// - For an attached workspace member (`member = Some(p)`), trust and settings belong to `p`;
 ///   an untrusted member never merges `p/.openidea/settings.toml` or loads `p/node_modules`.
 /// - For an external content root of a trusted non-workspace window (`member = None`,
@@ -5773,7 +5774,10 @@ fn resolve_lsp_server_context(
     config_dir: &Path,
     window_settings: &SettingsStore,
 ) -> (Option<PathBuf>, bool, ide_core::settings::Settings) {
-    if !window_trusted {
+    let boundary = member.or_else(|| server_root.starts_with(window_root).then_some(window_root));
+    if !window_trusted
+        || boundary.is_some_and(|root| !trust_store.permits_server_root(root, server_root).unwrap_or(false))
+    {
         return (None, false, SettingsStore::load(config_dir, None).effective());
     }
     if let Some(p) = member {
@@ -5830,7 +5834,7 @@ mod internal_exclude_tests {
     }
 
     #[test]
-    fn lsp_server_context_isolates_untrusted_members_and_external_roots() {
+    fn lite_lsp_server_context_isolates_untrusted_members_and_external_roots() {
         let tmp = tempfile::tempdir().unwrap();
         let cfg_dir = tmp.path().join("cfg");
         let data_dir = tmp.path().join("data");
@@ -5896,6 +5900,30 @@ mod internal_exclude_tests {
                     .and_then(|v| v.pointer("/typescript/tsdk").and_then(|p| p.as_str()).map(str::to_owned)),
             )
         };
+
+        for (parent, member) in [(&ws, None), (&trusted_member, Some(trusted_member.as_path()))] {
+            let child = parent.join("nested");
+            let package = child.join("pkg");
+            let lib = package.join("node_modules/typescript/lib");
+            std::fs::create_dir_all(&lib).unwrap();
+            for name in ["tsserver.js", "typescript.js"] {
+                std::fs::write(lib.join(name), "").unwrap();
+            }
+            assert_eq!(configure_vtsls(&package, member).2.as_deref(), lib.to_str());
+            trust.decide(&child, false, false).unwrap();
+            for root in [&child, &package] {
+                let (allowed, _, sdk) = configure_vtsls(root, member);
+                assert!(!allowed && sdk.is_none());
+            }
+        }
+
+        #[cfg(unix)]
+        {
+            let link = ws.join("outside");
+            std::os::unix::fs::symlink(&ext_untrusted, &link).unwrap();
+            let (allowed, _, sdk) = configure_vtsls(&link, None);
+            assert!(!allowed && sdk.is_none());
+        }
 
         let (ok, _, tsdk) = configure_vtsls(&trusted_member, Some(&trusted_member));
         assert!(ok);

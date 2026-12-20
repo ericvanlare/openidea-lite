@@ -1002,8 +1002,36 @@ fn nearest_workspace_ts(boundary: &Path, server_root: &Path) -> Option<Workspace
     })
 }
 
-/// Nearest `node_modules/typescript/lib` (with `tsserver.js`) walking from `server_root` up to `boundary`.
-pub(crate) fn workspace_tsdk_in(boundary: &Path, server_root: &Path) -> Option<PathBuf> {
+fn allows_project_ts(s: &Settings, trusted: bool) -> bool {
+    trusted && s.languages.typescript.version.trim() != "bundled"
+}
+
+/// A server installed in a project can resolve the project's hoisted TypeScript as its own.
+/// In bundled mode only accept an SDK outside the project, including through symlinks.
+pub(crate) fn server_tsdk(
+    package: &Path,
+    boundary: &Path,
+    server_root: &Path,
+    s: &Settings,
+    trusted: bool,
+) -> Option<PathBuf> {
+    let lib = own_typescript(package)?;
+    if !allows_project_ts(s, trusted) {
+        let resolved = dunce::canonicalize(lib.join("typescript.js")).ok()?;
+        for root in [boundary, server_root] {
+            if lib.starts_with(root) || resolved.starts_with(dunce::canonicalize(root).ok()?) {
+                return None;
+            }
+        }
+    }
+    Some(lib)
+}
+
+/// A framework server missing its own JS API must still honor the bundled selection.
+pub(crate) fn fallback_tsdk(boundary: &Path, server_root: &Path, s: &Settings, trusted: bool) -> Option<PathBuf> {
+    if !allows_project_ts(s, trusted) {
+        return None;
+    }
     walk_up_to(boundary, server_root, workspace_tsdk)
 }
 
@@ -2160,7 +2188,7 @@ pub fn server_protocol_overrides(cfg: &mut LanguageServerConfig, s: &Settings) {
 
 /// vue-language-server loads TypeScript as a library (`--tsdk`, else its own
 /// `require('typescript')`): the selected version, else its own, else the
-/// project's — whichever still has the language-service API.
+/// project's when permitted. The library needs the language-service API.
 fn configure_vue_typescript(
     cfg: &mut LanguageServerConfig,
     root: &Path,
@@ -2170,13 +2198,13 @@ fn configure_vue_typescript(
     trusted: bool,
 ) {
     let selected = tsdk_in(root, ts_root, server_root, s, trusted).filter(|l| has_ts_api(l));
-    let package = vue::server_package(&cfg.command, &search_path());
-    let own = package.as_deref().and_then(own_typescript);
-    let workspace = || trusted.then(|| workspace_tsdk_in(ts_root, server_root)).flatten().filter(|l| has_ts_api(l));
+    let search = cfg.env.get("PATH").map_or_else(search_path, OsString::from);
+    let package = vue::server_package(&cfg.command, &search);
+    let own = package.as_deref().and_then(|p| server_tsdk(p, ts_root, server_root, s, trusted));
     let lib = match selected {
         Some(lib) => Some(lib),
         None if own.is_some() => None,
-        None => workspace(),
+        None => fallback_tsdk(ts_root, server_root, s, trusted).filter(|l| has_ts_api(l)),
     };
     match lib {
         Some(lib) => cfg.args.push(format!("--tsdk={}", lib.to_string_lossy())),

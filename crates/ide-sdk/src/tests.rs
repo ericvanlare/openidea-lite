@@ -3094,20 +3094,18 @@ fn vue_language_server_gets_a_typescript_with_the_language_service_api() {
     let mut bundled = Settings::default();
     bundled.languages.typescript.version = "bundled".into();
     let cases = [
-        // (tools TypeScript, project TypeScript, expected --tsdk = project lib, launch error)
-        ("typescript.js", "typescript.js", false, false), // own TypeScript 5/6 works
-        ("tsc.js", "typescript.js", true, false),         // own TS 7: falls back to project's
-        ("tsc.js", "tsc.js", false, true),                // nothing usable: clear error
+        // (tools TypeScript, project TypeScript, launch error)
+        ("typescript.js", "typescript.js", false), // own TypeScript 5/6 works
+        ("tsc.js", "typescript.js", true),         // bundled never selects a project SDK
+        ("tsc.js", "tsc.js", true),                // nothing usable: clear error
     ];
-    for (tools_ts, project_ts, uses_project, error) in cases {
+    for (tools_ts, project_ts, error) in cases {
         let tmp = tempfile::tempdir().unwrap();
         let (tools, project) = vue_setup(tmp.path(), tools_ts, project_ts);
         let mut cfg = server("vue-language-server");
         cfg.command = tools.join(".bin/vue-language-server").to_string_lossy().into_owned();
         configure_server(&mut cfg, &project, &project, &bundled);
-        let tsdk = cfg.args.iter().find_map(|a| a.strip_prefix("--tsdk=")).map(std::path::PathBuf::from);
-        let project_lib = project.join("node_modules/typescript/lib");
-        assert_eq!(tsdk, uses_project.then_some(project_lib), "{tools_ts} / {project_ts}");
+        assert!(!cfg.args.iter().any(|a| a.starts_with("--tsdk=")), "{tools_ts} / {project_ts}");
         assert_eq!(cfg.launch_error.is_some(), error, "{tools_ts} / {project_ts}");
     }
 
