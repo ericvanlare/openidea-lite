@@ -1,13 +1,13 @@
 # OpenIDEA Lite roadmap
 
-**Next milestone** — Install Lite on a clean Apple Silicon Mac without a build toolchain. Today, [building from source](../README.md#install-on-macos) is the only supported install path. The nightly workflow verifies builds. Publishing is off.
+**Next milestone** — Install Lite on a clean Apple Silicon Mac without a build toolchain. Today, [building from source](../README.md#install-on-macos) is the only supported install path. The December 19–26 trial retains encrypted builds for three days each. Signing requires review. Publishing is off.
 
 ## Releases
 
 | Ticket                                                                          | Status          | Next step                                                                                                                                                                                         |
 | ------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [LITE-002 · Apple Silicon nightlies](tickets/LITE-002-nightlies.md)             | Private testing | [One pipeline](../lite/RELEASES.md) for manual and scheduled candidates. Rehearse an opt-in encrypted nightly through local signing and inventory verification. Publishing stays off.             |
-| [LITE-004 · Install Lite on macOS](tickets/LITE-004-distribution.md)            | Private testing | [1.0.12 install trials](tickets/LITE-004-distribution.md#install-rehearsal-on-macos-2662) favor Finder DMG and Homebrew ZIP. Verify Spotlight and a stock Mac with SIP on.                        |
+| [LITE-002 · Apple Silicon nightlies](tickets/LITE-002-nightlies.md)             | Private testing | [Unified pipeline](../lite/RELEASES.md) merged. Verify a scheduled handoff and confirm retention stops after the trial.                                                                           |
+| [LITE-004 · Install Lite on macOS](tickets/LITE-004-distribution.md)            | Tested in VM    | [1.0.12](tickets/LITE-004-distribution.md#install-rehearsal-on-macos-2662) passed Finder and Homebrew. Recheck Spotlight and migration from source on a stock Mac with SIP on.                    |
 | [LITE-005 · Update Lite without interrupting work](tickets/LITE-005-updates.md) | Private testing | [End-to-end macOS trial](tickets/LITE-005-updates.md#end-to-end-macos-trial). Private quit and relaunch exercised. Run the final desktop matrix and verify Developer ID, enrollment and recovery. |
 
 Packaging and update tests can start while nightlies run. Use the same signed, notarized app for direct downloads and Homebrew. The planned default is Stable, with Nightly available by opt-in. Each Stable release needs a separate promotion decision.
