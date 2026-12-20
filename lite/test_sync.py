@@ -50,6 +50,7 @@ class Sync(unittest.TestCase):
         git("config", "user.email", "test@example.invalid")
         git("config", "commit.gpgSign", "false")
         change(**{CONFIG: BASE, ICON: "old", "editor": "old", OPS: "old", SNAP: "hint always  async",
+                  "crates/ide-host/Cargo.toml": '[package]\nname = "ide-host"',
                   HOST_TEST: "// suite", TS: "old", TS_TEST: "// suite"})
         git("branch", "main")
         self.lite = change(**{CONFIG: LOCAL, ICON: "blink", "editor": "lite"})
@@ -123,8 +124,7 @@ class Sync(unittest.TestCase):
 
     def test_corrected_host_module_reuses_review_branch(self):
         merge = self.merged(**{OPS: "lookup"})
-        with self.assertRaisesRegex(SystemExit, "Maintainer review"):
-            sync.sync(verify=merge, auto=True)
+        sync.sync(verify=merge, auto=True)
         fix = change(**{OPS: "guarded lookup", SNAP: "hint trusted async",
                         HOST_TEST: "// suite\n#[test]\nfn lite_guard() { assert!(restricted()); }"})
         sync.sync(verify=fix, auto=True)
@@ -132,6 +132,42 @@ class Sync(unittest.TestCase):
         self.assertIn("Already prepared", self.output.getvalue())
         with self.assertRaisesRegex(SystemExit, "parents"):
             sync.sync(verify=change(**{OPS: "one more"}), auto=True)
+
+    def test_nested_build_module_passes_all_routes_without_an_exception(self):
+        module = "crates/ide-host/src/other/deep/build.rs"
+        head = self.merged(**{module: "application"})
+        sync.sync(verify=head, auto=True)
+        self.assertNotIn("Review " + repr(module), self.output.getvalue())
+        for trailer, recovery in (("Lite-Preserve: yes", False), ("Lite-Recovery: keep defaults", True)):
+            git("commit", "--amend", "-qm", "Review", "-m", trailer)
+            sync.sync(verify=git("rev-parse", "HEAD"), auto=True, recovery=recovery)
+
+    def test_build_scripts_follow_pinned_manifests(self):
+        pkg = "crates/ide-host/"
+        custom = pkg + "src/other/build.rs"
+        alternate = pkg + "src/generate.rs"
+        baseline = change(**{"crates/first/Cargo.toml": '[package]\nname="first"\nbuild="../ide-host/src/other/build.rs"',
+                             "crates/second/Cargo.toml": '[package]\nname="second"\nbuild="../ide-host/src/generate.rs"',
+                             pkg + "src/inner/Cargo.toml": '[package]\nname="inner"'})
+        for path in (pkg + "build.rs", pkg + "src/inner/build.rs", custom, alternate, pkg + "src/trust/build.rs"):
+            with self.subTest(path=path):
+                git("switch", "-q", "--detach", baseline)
+                current = change(**{path: "changed"})
+                git("switch", "-q", "--detach", self.lite)
+                with self.assertRaisesRegex(SystemExit, "Maintainer review"):
+                    sync.check_auto(baseline, current, baseline, current)
+                for recovery in (False, True):
+                    with self.assertRaisesRegex(SystemExit, "Maintainer review"):
+                        sync.check_preserved(baseline, current, current, {path}, current, set(), recovery)
+
+    def test_explicit_build_setting_and_old_tree_are_respected(self):
+        path = "crates/ide-host/build.rs"
+        manifest = "crates/ide-host/Cargo.toml"
+        start = change(**{path: "executable"})
+        disabled = change(**{manifest: '[package]\nname="ide-host"\nbuild=false'})
+        end = change(**{path: "inactive"})
+        sync.check_auto(disabled, end, disabled, end)
+        self.assertEqual(sync.script_changes({path}, start, end), {path})
 
     def test_correction_cannot_downgrade_trust_or_skip_test_registration(self):
         merge = self.merged(**{OPS: "lookup", SNAP: "hint trusted async"})
