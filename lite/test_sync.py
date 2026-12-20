@@ -226,6 +226,74 @@ class Sync(unittest.TestCase):
         git("commit", "-qm", "Keep Lite boundaries", "-m", "Lite-Preserve: yes")
         return git("rev-parse", "HEAD")
 
+    def recovery(self, *omit):
+        trailers = ["Lite-Recovery: preserve existing access"]
+        trailers.extend("Lite-Omit: " + sha + " would expand access" for sha in omit)
+        git("add", ".")
+        git("commit", "-qm", "Repair", "-m", "\n".join(trailers))
+        return git("rev-parse", "HEAD")
+
+    def test_recovery_reverses_a_whole_commit_and_binds_the_correction(self):
+        change(**{"Cargo.lock": "one", TS: "feature"})
+        omitted = change(**{"Cargo.lock": "one\ntwo", "peer.rs": "access"})
+        change(other="later")
+        self.detach()
+        sync.sync(True)
+        git("restore", "--source=" + omitted + "^", "--staged", "--worktree", "--", "Cargo.lock", "peer.rs")
+        merge = self.recovery(omitted)
+        with self.assertRaisesRegex(SystemExit, "separate recovery"):
+            sync.sync(verify=merge, auto=True)
+        sync.sync(verify=merge, recovery=True)
+        regression = '// suite\nit("keeps quiet", check)'
+        head = change(**{TS: "quiet", TS_TEST: regression})
+        sync.sync(verify=head, recovery=True)
+        self.assertEqual(git("rev-parse", "HEAD^"), merge)
+        for name, text in (("Cargo.lock", "different"), ("lite/sync.py", "new"), (TS, "x\n" * 121),
+                           (TS_TEST, 'it("replacement", check)')):
+            git("reset", "--hard", merge)
+            with self.subTest(name=name), self.assertRaises(SystemExit):
+                sync.sync(verify=change(**{TS: "fix", TS_TEST: regression, name: text}), recovery=True)
+        git("branch", "-f", "main", head)
+        with self.assertRaisesRegex(SystemExit, "parents"):
+            sync.sync(verify=head, recovery=True)
+
+    def test_recovery_rejects_foreign_omissions_and_manual_lock_or_ci_edits(self):
+        change(**{"Cargo.lock": "one", TS: "feature"})
+        self.detach()
+        sync.sync(True)
+        for name, text, omit in ((TS, "repair", [self.lite]), ("Cargo.lock", "other", []),
+                                 (".github/workflows/check.yml", "modified", []), (SNAP, "hint untrusted async", [])):
+            git("reset", "--hard", self.lite)
+            git("merge", "--no-commit", "--no-ff", self.upstream)
+            Path(name).parent.mkdir(parents=True, exist_ok=True)
+            Path(name).write_text(text)
+            with self.subTest(name=name), self.assertRaises(SystemExit):
+                sync.sync(verify=self.recovery(*omit), recovery=True)
+
+    def test_recovery_keeps_installer_and_existing_trust_decisions(self):
+        window = "settings\nuse ide_core::updates::UpdateInfo;\ninstall\nide_command::desktop_domain!(app_update);"
+        trust = "    pub fn allowed() {\n        check();\n    }"
+        helper = "    pub(crate) fn root(&self, p: &Path) -> IdeResult<Option<PathBuf>> {\n        Ok(None)\n    }\n"
+        change(**{sync.WINDOW: window, sync.TRUST: trust})
+        git("switch", "-q", "lite")
+        git("merge", "-q", "main")
+        self.lite = change(**{sync.WINDOW: "local " + window})
+        git("switch", "-q", "main")
+        change(**{sync.WINDOW: "incoming " + window, sync.TRUST: helper + trust})
+        self.detach()
+        with self.assertRaisesRegex(SystemExit, "Resolve manually"):
+            sync.sync(True)
+        Path(sync.WINDOW).write_text("async " + window + "\n")
+        merge = self.recovery()
+        sync.sync(verify=merge, recovery=True)
+        for path, text in ((sync.WINDOW, window.replace("install", "replace")),
+                           (sync.TRUST, trust.replace("check();", "grant();"))):
+            git("reset", "--hard", merge)
+            Path(path).write_text(text)
+            git("commit", "-qa", "--amend", "--no-edit")
+            with self.subTest(path=path), self.assertRaises(SystemExit):
+                sync.sync(verify=git("rev-parse", "HEAD"), recovery=True)
+
     def test_preserve_omits_infrastructure_and_resolves_an_application_conflict(self):
         workflow = ".github/workflows/check.yml"
         windows = "src-tauri/src/windows_update.rs"

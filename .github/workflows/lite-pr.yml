@@ -26,7 +26,11 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          test "$GITHUB_HEAD_REF" = "sync/$HEAD_SHA"
+          case "$GITHUB_HEAD_REF" in
+            "sync/$HEAD_SHA") mode=--check-auto ;;
+            "sync/recovery/$HEAD_SHA") mode=--check-recovery ;;
+            *) exit 1 ;;
+          esac
           merge="$HEAD_SHA"
           if ! git rev-parse --verify --quiet "$HEAD_SHA^2" >/dev/null; then
             merge=$(git rev-parse "$HEAD_SHA^1")
@@ -34,7 +38,7 @@ jobs:
           test "$(git rev-parse "$merge^1")" = "$BASE_SHA"
           test "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse "$HEAD_SHA^{tree}")"
           git archive "$BASE_SHA" lite/sync.py lite/nightly.py | tar -x -C "$RUNNER_TEMP"
-          python3 -E -s -B "$RUNNER_TEMP/lite/sync.py" --check-auto "$HEAD_SHA"
+          python3 -E -s -B "$RUNNER_TEMP/lite/sync.py" "$mode" "$HEAD_SHA"
       - name: Test sync, release and benchmark tooling
         run: |
           for suite in sync nightly benchmark candidate; do
