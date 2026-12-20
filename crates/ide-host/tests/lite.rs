@@ -127,9 +127,9 @@ async fn lite_mixed_project_warms_names_without_symbol_indexing() {
     for enabled in [true, false] {
         ops::project::set_settings(&host, "main", SettingsScope::Global, "lite.languageServers", &enabled.to_string())
             .unwrap();
-        assert_eq!(ops::project::settings_get_global(&host).lite.unwrap().language_servers, enabled);
-        assert!(!ops::project::settings_get(&host, "main").lite.unwrap().language_servers);
-        assert!(!ops::project::settings_get(&host, "third").lite.unwrap().language_servers);
+        assert_eq!(ops::project::settings_get_global(&host).await.lite.unwrap().language_servers, enabled);
+        assert!(!ops::project::settings_get(&host, "main").await.lite.unwrap().language_servers);
+        assert!(!ops::project::settings_get(&host, "third").await.lite.unwrap().language_servers);
     }
     host.close_project("second");
     host.shutdown().await;

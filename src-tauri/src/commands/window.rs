@@ -256,6 +256,16 @@ pub fn window_flash_taskbar(window: WebviewWindow, flash: bool) -> IdeResult<()>
         .map_err(|e| IdeError::internal(e.to_string()))
 }
 
+/// Asks for attention on this window's taskbar button (macOS: one bounce of the Dock icon) unless
+/// an OpenIDEA window is focused. `window_flash_taskbar(false)` stops it.
+#[desktop_command(trust = always)]
+#[tauri::command]
+#[specta::specta]
+pub fn window_request_attention(app: AppHandle, window: WebviewWindow) -> IdeResult<()> {
+    crate::events::flash_taskbar_unless_focused(&app, Some(window.label()));
+    Ok(())
+}
+
 /// Appearance › Smooth scrolling for this window's web view (Linux only)
 #[desktop_command(trust = always)]
 #[tauri::command]
@@ -308,14 +318,11 @@ pub struct SettingsWindowInit {
 #[desktop_command(trust = always)]
 #[tauri::command]
 #[specta::specta]
-pub fn window_take_settings_init(
-    app: AppHandle,
-    window: WebviewWindow,
-    windows: State<'_, WindowsState>,
-    state: State<'_, AppState>,
-) -> SettingsWindowInit {
+pub async fn window_take_settings_init(app: AppHandle, window: WebviewWindow) -> SettingsWindowInit {
+    use tauri::Manager;
+    let state = app.state::<AppState>();
     let owner = AppState::owner_window(window.label());
-    let launch = windows.take_launch(window.label());
+    let launch = app.state::<WindowsState>().take_launch(window.label());
     let (remote, project) = if let Some(c) = state.remote_dev.get(owner) {
         // Leave `project` empty on remote sessions: the Settings page tree renders immediately
         // from local client settings, and `projectCurrent()` fills in project-scoped settings
@@ -329,7 +336,7 @@ pub fn window_take_settings_init(
         launch,
         remote,
         project,
-        global_settings: ide_host::ops::project::settings_get_global(&state.host),
+        global_settings: ide_host::ops::project::settings_get_global(&state.host).await,
         updates: updates_configured(&app),
     }
 }
@@ -1276,6 +1283,7 @@ ide_command::desktop_domain!(
     window_open_remote,
     window_open_settings,
     window_ready_to_close,
+    window_request_attention,
     window_set_smooth_scrolling,
     window_set_titlebar_height,
     window_start_dictation,

@@ -13,6 +13,4 @@ for check in lite_mixed_project_warms_names_without_symbol_indexing \
              lite_update_routing; do
   grep -Fq "$check ... ok" "$RUNNER_TEMP/tests"
 done
-if [[ -f crates/ide-core/tests/pty_unix.rs ]]; then
-  cargo test --locked -p ide-core --test pty_unix
-fi
+cargo test --locked -p ide-core -p ide-sdk --test pty_unix --test typescript_auto_tsdk
