@@ -269,6 +269,51 @@ class Sync(unittest.TestCase):
         git("commit", "-qm", "Repair", "-m", "\n".join(trailers))
         return git("rev-parse", "HEAD")
 
+    def test_requested_exclusion_binds_pins_omission_and_entire_delta(self):
+        omitted = change(**{TS: "paired", "companion": "new"})
+        old = self.merged(**{"src/other.ts": "keep"})
+        note = f"Lite-Recovery: protect access\nLite-Resubmission: yes\nLite-Omit: {omitted} paired commands"
+
+        def rebuild(message=note, edits=None):
+            git("reset", "--hard", old)
+            git("restore", "--staged", "--worktree", "--source=" + omitted + "^", "--", TS, "companion")
+            for path, data in (edits or {}).items():
+                Path(path).write_text(data)
+            git("commit", "-qa", "--amend", "-m", "Review again", "-m", message)
+            return git("rev-parse", "HEAD")
+
+        new = rebuild()
+        sync.check_exclusion(old, new, omitted)
+        for before, after, drop, reason in (
+                (new, old, omitted, "marked"),
+                (old, rebuild(note.replace("yes", "no")), omitted, "marker"),
+                (old, rebuild(note + "\nLite-Resubmission: yes"), omitted, "marker"),
+                (old, new, self.upstream, "requested omission"),
+                (old, rebuild(note + f"\nLite-Omit: {self.upstream} unrelated"), omitted, "requested omission"),
+                (old, rebuild(edits={TS: "different"}), omitted, "reversal"),
+                (old, rebuild(edits={"src/other.ts": "unrelated"}), omitted, "requested change")):
+            with self.subTest(reason=reason), self.assertRaisesRegex(SystemExit, reason):
+                sync.check_exclusion(before, after, drop)
+        git("branch", "-f", "main", omitted)
+        with self.assertRaisesRegex(SystemExit, "parents"):
+            sync.check_exclusion(old, new, omitted)
+
+    def test_requested_exclusion_can_restore_a_conflicted_lite_guard(self):
+        omitted = change(editor="remote commands")
+        self.detach()
+        with self.assertRaisesRegex(SystemExit, "Resolve manually"):
+            sync.sync(True)
+        old = change(editor="Lite and remote commands")
+        note = f"Lite-Recovery: restore guard\nLite-Resubmission: yes\nLite-Omit: {omitted} access"
+        new = git("commit-tree", self.lite + "^{tree}", "-p", self.lite, "-p", omitted, "-m", f"Again\n\n{note}")
+        sync.check_exclusion(old, new, omitted)
+        git("switch", "-q", "--detach", new)
+        extra = change(editor="another attempt")
+        with self.assertRaisesRegex(SystemExit, "one review revision"):
+            sync.check_exclusion(old, extra, omitted)
+        with self.assertRaisesRegex(SystemExit, "single recovery merge"):
+            sync.sync(verify=extra, recovery=True)
+
     def test_recovery_reverses_a_whole_commit_and_binds_the_correction(self):
         change(**{"Cargo.lock": "one", TS: "feature"})
         omitted = change(**{"Cargo.lock": "one\ntwo", "peer.rs": "access"})

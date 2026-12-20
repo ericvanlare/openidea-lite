@@ -283,15 +283,49 @@ def check_repairs(start, end, paths, incoming):
     check(all(n.isdecimal() for n in counts) and sum(map(int, counts)) <= 120, "Binary or oversized recovery")
 
 
-def check_recovery(base, lite, upstream, merge, head, incoming, tree, conflicts):
-    def trailers(key):
-        return run("git", "show", "-s", f"--format=%(trailers:key=Lite-{key},valueonly)", merge).splitlines()
+def trailers(rev, key):
+    return run("git", "show", "-s", f"--format=%(trailers:key=Lite-{key},valueonly)", rev).splitlines()
 
-    check(len(trailers("Recovery")) == 1, "Explain the blocked gate in Lite-Recovery on the merge")
+
+def resubmission(rev):
+    marker = run("git", "show", "-s", "--format=%(trailers:key=Lite-Resubmission)", rev)
+    check(marker in ("", "Lite-Resubmission: yes"), "Expected one exact resubmission marker")
+    return bool(marker)
+
+
+def check_exclusion(old, new, omit):
+    # Only the private publisher has the original review and unpublished tree.
+    for rev in (old, new, omit):
+        check(re.fullmatch("[0-9a-f]{40}", rev) and run("git", "cat-file", "-t", rev) == "commit",
+              "Expected three full commit SHAs")
+    pair = heads()
+    check(merge_of(old, pair) == old and merge_of(new, pair) == new, "Exclusion uses the one review revision")
+    check(not resubmission(old) and resubmission(new), "Expected one marked resubmission")
+    before, after = trailers(old, "Omit"), trailers(new, "Omit")
+    kept = [line for line in after if not line.startswith(omit + " ")]
+    check(kept == before and len(after) == len(before) + 1, "Only add the requested omission")
+    sync(verify=old, auto=True, recovery=bool(trailers(old, "Recovery")))
+    filtered, conflicts = sync(verify=new, recovery=True)
+    # Reverse the named commit on the original resolution. For overlaps accept
+    # only a clean result from independently rebuilding the filtered merge.
+    reverse, overlaps = merge_tree(old, omit + "^", omit)
+    delta = changes(old, new)
+    check(delta and delta <= changes(omit + "^", omit), "Expected only the requested change")
+    check(changes(reverse, new) <= overlaps and overlaps.isdisjoint(conflicts | changes(filtered, new)),
+          "Resubmission differs from the requested reversal")
+    fresh(pair)
+    print("Verified exclusion. Return to the original reviewer:", new)
+
+
+def check_recovery(base, lite, upstream, merge, head, incoming, tree, conflicts):
+    check(len(trailers(merge, "Recovery")) == 1, "Explain the blocked gate in Lite-Recovery on the merge")
     # Reverse complete, independently reviewed commits in memory. Lockfiles,
     # generated code and companion hunks must follow that same subtraction.
     filtered = upstream
-    omitted = trailers("Omit")
+    omitted = trailers(merge, "Omit")
+    if resubmission(merge):
+        check(omitted and merge == head and not trailers(merge, "Preserve"),
+              "Expected a single recovery merge with an omission")
     if omitted:
         eligible = set(run("git", "rev-list", "--no-merges", "--first-parent", f"{lite}..{upstream}").splitlines())
         for entry in omitted:
@@ -321,6 +355,7 @@ def check_recovery(base, lite, upstream, merge, head, incoming, tree, conflicts)
     for candidate in dict.fromkeys((merge, head)):
         check_access(lite, candidate)
         check_preserved(lite, upstream, candidate, incoming, tree, conflicts, recovery=True)
+    return tree, conflicts
 
 
 def check_preserved(lite, upstream, merge, incoming, tree, conflicts, recovery=False):
@@ -583,12 +618,13 @@ def sync(prepare_merge=False, verify=None, auto=False, report=False, recovery=Fa
         prepare(pair, branch, None if conflicts else tree)
     if verify:
         if recovery:
-            check_recovery(base, lite, upstream, merge, verify, paths, tree, set(conflicts))
+            reference = check_recovery(base, lite, upstream, merge, verify, paths, tree, set(conflicts))
             fresh(pair)
             print("Verified recovery candidate", verify, "for independent review")
-            return
+            return reference
         if auto:
-            check(not run("git", "show", "-s", "--format=%(trailers:key=Lite-Recovery,key=Lite-Omit)", merge),
+            check(not run("git", "show", "-s",
+                          "--format=%(trailers:key=Lite-Recovery,key=Lite-Omit,key=Lite-Resubmission)", merge),
                   "Use the separate recovery review")
         actual = run("git", "rev-parse", merge + "^{tree}")
         preserve = run("git", "show", "-s", "--format=%(trailers:key=Lite-Preserve,valueonly)", merge) == "yes"
@@ -615,7 +651,12 @@ if __name__ == "__main__":
     modes.add_argument("--verify", metavar="HEAD", help="check the merge and optional correction against both tips")
     modes.add_argument("--check-auto", metavar="HEAD", help="also reject sensitive or unrelated edits")
     modes.add_argument("--check-recovery", metavar="HEAD", help="validate a separately reviewed repair")
+    modes.add_argument("--check-exclusion", nargs=3, metavar=("OLD", "NEW", "OMIT"),
+                       help="check one reviewer-requested exclusion before resubmission")
     modes.add_argument("--report", action="store_true", help="report expected conflicts without failing CI")
     args = parser.parse_args()
-    sync(args.prepare, args.verify or args.check_auto or args.check_recovery, args.check_auto is not None,
-         args.report, args.check_recovery is not None)
+    if args.check_exclusion:
+        check_exclusion(*args.check_exclusion)
+    else:
+        sync(args.prepare, args.verify or args.check_auto or args.check_recovery, args.check_auto is not None,
+             args.report, args.check_recovery is not None)
