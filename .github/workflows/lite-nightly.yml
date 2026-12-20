@@ -156,12 +156,13 @@ jobs:
       - name: Check release privacy before artifact upload
         run: python3 -B -m lite.privacy target/aarch64-apple-darwin/release/openidea
       - name: Encrypt candidate for the local signer
+        id: seal
         if: *candidate-only
         env:
           RECIPIENT: ${{ github.event_name == 'schedule' && vars.LITE_CANDIDATE_RECIPIENT || inputs.candidate_recipient }}
         run: python3 -I -B lite/candidate.py seal
       - name: Retain encrypted candidate
-        if: *candidate-only
+        if: steps.seal.outputs.encrypted == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: lite-candidate-${{ github.run_attempt }}

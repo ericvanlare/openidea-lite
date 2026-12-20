@@ -29,6 +29,7 @@ from lite.package_macos import APP, inspect_app, make_image, make_zip, mounted, 
 WORKFLOW = ".github/workflows/lite-nightly.yml"
 STORE = Path.home() / "Library/Application Support/OpenIDEA Lite Release.noindex/candidates"
 LIMIT = 768 * 1024 * 1024
+WEEK = 7 * 86400
 DMG = "OpenIDEA-Lite.dmg"
 ZIP = "OpenIDEA-Lite.zip"
 
@@ -87,9 +88,18 @@ def seal(binary, output):
     env = os.environ
     check(env["PUBLISH"] == "false" and env["GITHUB_EVENT_NAME"] in ("workflow_dispatch", "schedule")
           and env["GITHUB_REPOSITORY"] == REPO and env["GITHUB_REF"] == "refs/heads/lite", "Wrong candidate mode")
+    public = env["RECIPIENT"]
+    if env["GITHUB_EVENT_NAME"] == "schedule":
+        deadline, _, public = public.partition(":")
+        now = int(time.time())
+        check(public and re.fullmatch(r"[1-9][0-9]{9}", deadline) and int(deadline) <= now + WEEK,
+              "Invalid scheduled retention deadline")
+        if now >= int(deadline):
+            print("Scheduled retention expired. Verification only.")
+            return False
     output.mkdir()
     cert = output / "recipient.pem"
-    cert.write_text(ssl.DER_cert_to_PEM_cert(base64.b64decode(env["RECIPIENT"], validate=True)))
+    cert.write_text(ssl.DER_cert_to_PEM_cert(base64.b64decode(public, validate=True)))
     openssl("x509", "-in", cert, "-noout", "-checkend", "0")
     openssl("cms", "-encrypt", "-binary", "-aes-256-gcm", "-in", binary, "-outform", "DER",
             "-out", output / "openidea.cms", "-recip", cert, "-keyopt", "rsa_padding_mode:oaep",
@@ -97,6 +107,7 @@ def seal(binary, output):
     source = record(env["GITHUB_SHA"], env["OPENIDEA_BUILD"], int(env["GITHUB_RUN_NUMBER"]),
                     int(env["GITHUB_RUN_ATTEMPT"]), int(env["GITHUB_RUN_ID"]), binary)
     (output / "source.json").write_text(json.dumps(source) + "\n")
+    return True
 
 
 def current_run(sha, run_id, attempt):
@@ -410,7 +421,10 @@ def main():
     args = parser.parse_args()
     check(not args.submission or args.mode == "finish", "Use --submission only with finish")
     if args.mode == "seal":
-        return seal(Path("target/aarch64-apple-darwin/release/openidea"), Path(os.environ["RUNNER_TEMP"]) / "candidate")
+        if seal(Path("target/aarch64-apple-darwin/release/openidea"), Path(os.environ["RUNNER_TEMP"]) / "candidate"):
+            with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                print("encrypted=true", file=output)
+        return
     check(sys.platform == "darwin" and not os.environ.get("CI") and not os.environ.get("GITHUB_ACTIONS"), "Local Mac only")
     os.environ["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
     os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"
@@ -425,7 +439,7 @@ def main():
     home.mkdir(parents=True, mode=0o700, exist_ok=True)
     private_store(home)
     if args.mode == "recipient":
-        return print(recipient(home, 90))
+        return print(f"{int(time.time()) + WEEK}:{recipient(home, 90)}")
     if args.mode == "request":
         return request(home, args.sha)
     check(args.run_id and args.run_id > 0, "Expected a GitHub run ID")

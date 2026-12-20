@@ -56,7 +56,7 @@ class Candidate(unittest.TestCase):
             self.job["event"] = os.environ["GITHUB_EVENT_NAME"] = "schedule"
             self.enterContext(patch.object(c, "STORE", self.home))
             (self.home / "scheduled").mkdir()
-            os.environ["RECIPIENT"] = c.recipient(self.home / "scheduled", 90)
+            os.environ["RECIPIENT"] = f'{int(c.time.time()) + c.WEEK}:{c.recipient(self.home / "scheduled", 90)}'
         else:
             c.request(self.home, self.sha)
         keys = self.home / "scheduled" if scheduled else self.home
@@ -97,6 +97,19 @@ class Candidate(unittest.TestCase):
                 self.assertRaises(subprocess.CalledProcessError):
             c.seal(self.binary, self.home / "sealed")
         self.assertFalse((self.home / "sealed/openidea.cms").exists())
+
+    @patch.dict(os.environ, GITHUB_EVENT_NAME="schedule")
+    def test_scheduled_cutoff_is_absolute_across_retries(self):
+        output = self.home / "sealed"
+        deadline = 1800000000
+        with patch.object(c.time, "time", return_value=deadline):
+            for invalid in ("missing", "1800000000000:cert", "1900000000:cert", ":cert"):
+                with patch.dict(os.environ, RECIPIENT=invalid), self.assertRaisesRegex(SystemExit, "deadline"):
+                    c.seal(self.binary, output)
+            for cutoff in (deadline, deadline - 1):
+                with patch.dict(os.environ, RECIPIENT=f"{cutoff}:cert", GITHUB_RUN_ATTEMPT="4"):
+                    self.assertFalse(c.seal(self.binary, output))
+                    self.assertFalse(output.exists())
 
     def test_scheduled_handoff_is_separate_and_pins_review(self):
         self.prepare(scheduled=True)

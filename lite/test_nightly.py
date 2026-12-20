@@ -187,6 +187,7 @@ class Nightly(unittest.TestCase):
             self.assertNotIn(forbidden, workflow)
         self.assertIn('PUBLISH: "false"', workflow)
         self.assertIn("vars.LITE_CANDIDATE_RECIPIENT", workflow)
+        self.assertIn("if: steps.seal.outputs.encrypted == 'true'", workflow)
         self.assertFalse(hasattr(n, "publish"))
         with patch.dict(os.environ, PUBLISH="true"), self.assertRaisesRegex(SystemExit, "disabled"):
             n.prepare()

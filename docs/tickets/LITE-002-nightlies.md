@@ -36,7 +36,7 @@ In **Check release privacy before artifact upload**, failures list fixed categor
 
 ## Manual candidates
 
-Use the [local signing instructions](LITE-004-distribution.md#local-signing) to request a manual build. The same checks and arm64 build run on schedule. By default verification discards the executable. To keep the nightly as a private candidate, [configure a dedicated public recipient](../../lite/RELEASES.md#provision-once) before the build. Manual builds ignore that variable. Neither event can upload a plaintext executable through this workflow.
+Use the [local signing instructions](LITE-004-distribution.md#local-signing) to request a manual build. The same checks and arm64 build run on schedule. By default verification discards the executable. To keep the nightly as a private candidate, [configure a dedicated public recipient](../../lite/RELEASES.md#provision-once) before the build. The seven-day trial uses an absolute deadline. At or after that deadline even delayed scheduled retries discard the executable. Manual builds ignore that variable. Neither event can upload a plaintext executable through this workflow.
 
 [Signed-in readers can download Actions artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts). For three days GitHub retains the encrypted executable and public `source.json` with the revision, tree, run ID, attempt, version and binary SHA-256. The Mac holds the separate decryption key. Apple credentials and updater keys stay out of this workflow.
 
