@@ -1,6 +1,6 @@
 # LITE-005 · Update Lite without interrupting work
 
-**Status** Private end-to-end trial on the distribution branch · [Design](../../lite/UPDATES.md) · [Roadmap](../ROADMAP.md) · [Release pipeline](LITE-002-nightlies.md) · [Installation](LITE-004-distribution.md)
+**Status** Private upgrade testing on `lite` · [Design](../../lite/UPDATES.md) · [Roadmap](../ROADMAP.md) · [Release pipeline](LITE-002-nightlies.md) · [Installation](LITE-004-distribution.md)
 
 An update should be ready when the user finishes work. It must never quit the IDE, stop a running task or restart a session on its own.
 
@@ -80,11 +80,35 @@ Both ad hoc app signatures, both channel signatures and every archive member pas
 
 The two-window desktop run preceded review fixes that bind each vote to its project, enforce the order of decisions, check native agent activity, revalidate before saving and clear aborted quit intent. A follow-up run reached the unsaved-file prompt. Repeat the interactive matrix on the final build in a dedicated session, including save, discard, system quit and windowless quit. Keep production release gates open.
 
+## Signed upgrade from 1.0.12 to 1.0.14
+
+[Scheduled run 14](https://github.com/ericvanlare/openidea-lite/actions/runs/50591647468) supplied the encrypted arm64 executable. Both private versions used Developer ID signing and Apple notarization. The signer verified the retained candidate against the reviewed commit and run attempt, checked Apple's ticket, stapled the disk image and ZIP's app, and checked both packages with Gatekeeper. Before transfer, `lite/candidate.py check` matched the independently recorded digest of the final inventory.
+
+The digest in `source.json` identifies the executable **before** signing. Compare the installed executable with the signed copy from the signer. Verify each archive and generated cask against its own version's `SHA256SUMS`.
+
+### Replacement checks
+
+Use separate disposable Apple Silicon guests restored from the same clean checkpoint. Keep external networking disconnected and serve the original packages over loopback. Gatekeeper must reject an unsigned control and accept a system application. The CI image had SIP disabled, so a stock Mac with SIP enabled remains unverified.
+
+1. Install 1.0.12, open a restricted project, save a distinct marker in a document, change an appearance preference and quit.
+2. For each Finder test, download the same format again with Safari. Verify the archive and replace the old application with 1.0.14. For Homebrew, use a private tap with only the generated casks' URLs replaced. First serve the wrong ZIP with the genuine 1.0.14 checksum. Verify that 1.0.12 still launches, then serve the correct ZIP and run `brew upgrade --cask openidea-lite`.
+3. Check the installed version and signed executable, relaunch and compare the saved file with the original. Verify that the project stays restricted and the preference survives.
+
+| Path     | Result                                                                                                                                                                                            |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DMG      | Safari quarantined both downloads. Finder identified the newer app. Both images detached and the new app reopened twice with one installation and registration.                                   |
+| ZIP      | Both archive hashes matched. The replaced app relaunched with the same saved bytes, restriction and preference.                                                                                   |
+| Homebrew | The incorrect ZIP failed checksum validation. The old app still launched and saved a file. The correct ZIP upgraded the app with the project and preference intact. Uninstall preserved the file. |
+
+All 32 saved-file checks across four guests matched. The first Homebrew run replaced the app successfully but exited nonzero during a subsequent `pkgconf` lookup. The offline harness had set `HOMEBREW_NO_INSTALL_FROM_API=1` without a local core checkout. In a fresh guest, leaving that variable unset let Homebrew use its cached signed metadata. The wrong archive returned 1 and the standard upgrade returned 0. Both uninstalls left zero installs and registrations.
+
+The tested builds predate [the upstream integration](https://github.com/ericvanlare/openidea-lite/pull/26). Neither build has a live update feed. These tests cover replacement by the user or Homebrew. In-app updates, consent at quit and recovery still need a separate signed trial.
+
 ## Remaining work
 
 - Establish direct installation origin independently of the shared app bytes. Homebrew owns cask upgrades. A missing receipt or ambiguous origin must prevent automatic replacement. Test real enrollment and migration on a clean Mac.
 - A writer replacing the app before the last check wins. A writer replacing it **during** the exchange can still be displaced into the private recovery directory. Both bundles survived the test and further installation was blocked. [Atomic exchange](https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/man/man2/rename.2) provides no conditional comparison. Moving the old app aside first left a crash gap. Swapping only Contents modified a moved app and failed against an in-place writer. Keep unattended replacement disabled until supported installers coordinate safely.
-- Verify two Developer ID signed builds, notarization, protected channel signatures and installation on a clean Mac. The private tests cover process interruption, with power loss still to verify.
+- Verify protected channel signatures, enrollment and recovery on a stock Mac with SIP enabled. The private tests cover process interruption, with power loss still to verify.
 
 ## Done when
 

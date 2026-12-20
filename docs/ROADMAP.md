@@ -4,11 +4,11 @@
 
 ## Releases
 
-| Ticket                                                                          | Status          | Next step                                                                                                                                                                                         |
-| ------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [LITE-002 · Apple Silicon nightlies](tickets/LITE-002-nightlies.md)             | Private testing | [Unified pipeline](../lite/RELEASES.md) merged. Verify a scheduled handoff and confirm retention stops after the trial.                                                                           |
-| [LITE-004 · Install Lite on macOS](tickets/LITE-004-distribution.md)            | Tested in VM    | [1.0.12](tickets/LITE-004-distribution.md#install-rehearsal-on-macos-2662) passed Finder and Homebrew. Recheck Spotlight and migration from source on a stock Mac with SIP on.                    |
-| [LITE-005 · Update Lite without interrupting work](tickets/LITE-005-updates.md) | Private testing | [End-to-end macOS trial](tickets/LITE-005-updates.md#end-to-end-macos-trial). Private quit and relaunch exercised. Run the final desktop matrix and verify Developer ID, enrollment and recovery. |
+| Ticket                                                                          | Status          | Next step                                                                                                                                                                      |
+| ------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [LITE-002 · Apple Silicon nightlies](tickets/LITE-002-nightlies.md)             | Private testing | [Run 14](tickets/LITE-002-nightlies.md#rollout-evidence) passed the scheduled handoff without rebuilding. Confirm retention stops after the trial.                             |
+| [LITE-004 · Install Lite on macOS](tickets/LITE-004-distribution.md)            | Tested in VM    | [1.0.12](tickets/LITE-004-distribution.md#install-rehearsal-on-macos-2662) passed Finder and Homebrew. Recheck Spotlight and migration from source on a stock Mac with SIP on. |
+| [LITE-005 · Update Lite without interrupting work](tickets/LITE-005-updates.md) | Private testing | [Signed 1.0.12 to 1.0.14 replacement](tickets/LITE-005-updates.md#signed-upgrade-from-1012-to-1014) tested in a VM. Verify direct enrollment, in-app updates and recovery.     |
 
 Packaging and update tests can start while nightlies run. Use the same signed, notarized app for direct downloads and Homebrew. The planned default is Stable, with Nightly available by opt-in. Each Stable release needs a separate promotion decision.
 
@@ -22,7 +22,7 @@ Packaging and update tests can start while nightlies run. Use the same signed, n
 | ------------------------------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | [LITE-011 · Window close crash](tickets/LITE-011-window-close-crash.md)         | Waiting for repro | If it recurs, [compare the crash and close logs](tickets/LITE-011-window-close-crash.md#if-it-happens-again).                 |
 | [LITE-007 · Reproducible benchmarks](tickets/LITE-007-benchmarks.md)            | Verifying         | [Idle memory results](tickets/LITE-007-benchmarks.md#ten-minute-idle-memory). Check the first two compatible nightly reports. |
-| [LITE-008 · Upstream synchronization](tickets/LITE-008-upstream-sync.md)        | Verifying         | [Reviewed upstream PRs](tickets/LITE-008-upstream-sync.md). Verify the first unattended merge.                                |
+| [LITE-008 · Upstream synchronization](tickets/LITE-008-upstream-sync.md)        | Verifying         | [Terminal policy and alert replay](tickets/LITE-008-upstream-sync.md#replay) passed. Verify the first unattended merge.       |
 | [LITE-009 · Test isolation](tickets/LITE-009-test-isolation.md)                 | Planned           | Keep desktop prompts and relaunch tests in a dedicated macOS session.                                                         |
 | [LITE-010 · Upstream contributions](tickets/LITE-010-upstream-contributions.md) | Planned           | Evaluate duplicate Git reads and refreshes for an upstream fix.                                                               |
 
