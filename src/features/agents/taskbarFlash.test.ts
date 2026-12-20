@@ -115,6 +115,21 @@ it("asks for attention when a request arrives, with settings that lack the key",
   expect(backend.flash).not.toHaveBeenCalled();
 });
 
+it("respects Lite's quiet policy even when the taskbar setting is enabled", () => {
+  const lite = (notifications: boolean) =>
+    useProject.setState({
+      settings: { lite: { notifications }, notifications: { flashTaskbarOnAgentRequest: true } } as never,
+    });
+  lite(false);
+  ask("one");
+  expect(backend.request).not.toHaveBeenCalled();
+  lite(true);
+  ask("two");
+  expect(backend.request).toHaveBeenCalledTimes(1);
+  lite(false);
+  expect(backend.flash.mock.calls).toEqual([[false]]);
+});
+
 it("does not ask when a turn finishes or fails", () => {
   backend.emit(attention("one", "finished"));
   backend.emit(attention("one", "failed"));

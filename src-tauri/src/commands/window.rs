@@ -318,14 +318,11 @@ pub struct SettingsWindowInit {
 #[desktop_command(trust = always)]
 #[tauri::command]
 #[specta::specta]
-pub async fn window_take_settings_init(
-    app: AppHandle,
-    window: WebviewWindow,
-    windows: State<'_, WindowsState>,
-    state: State<'_, AppState>,
-) -> SettingsWindowInit {
+pub async fn window_take_settings_init(app: AppHandle, window: WebviewWindow) -> SettingsWindowInit {
+    use tauri::Manager;
+    let state = app.state::<AppState>();
     let owner = AppState::owner_window(window.label());
-    let launch = windows.take_launch(window.label());
+    let launch = app.state::<WindowsState>().take_launch(window.label());
     let (remote, project) = if let Some(c) = state.remote_dev.get(owner) {
         // Leave `project` empty on remote sessions: the Settings page tree renders immediately
         // from local client settings, and `projectCurrent()` fills in project-scoped settings

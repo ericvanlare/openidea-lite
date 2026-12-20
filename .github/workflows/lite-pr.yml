@@ -48,6 +48,7 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm exec vitest run \
             src/features/lite.test.ts src/features/todo/store.test.ts \
+            src/features/agents/taskbarFlash.test.ts src/features/settings/__tests__/settingsWindowOpen.test.ts \
             src/features/http-client/endpointsWindow/preload.test.ts \
             src/features/vcs/__tests__/logPowerSave.test.tsx \
             src/features/vcs/__tests__/logRefDownloads.test.tsx \

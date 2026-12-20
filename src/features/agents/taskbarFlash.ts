@@ -9,7 +9,9 @@ import { holdsTaskbarFlash, holdTaskbarFlash, releaseTaskbarFlash } from "@/work
 import { useAgents } from "./storeState";
 
 const wanted = () => {
-  if (useProject.getState().settings?.notifications?.flashTaskbarOnAgentRequest === false) return false;
+  const settings = useProject.getState().settings;
+  if (settings?.lite?.notifications === false || settings?.notifications?.flashTaskbarOnAgentRequest === false)
+    return false;
   const { tasks, quietTasks } = useAgents.getState();
   return [...tasks.values()].some((task) => task.status === "needsInput" && !quietTasks.has(task.id));
 };
