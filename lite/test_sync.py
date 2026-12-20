@@ -338,6 +338,25 @@ class Sync(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "parents"):
             sync.sync(verify=head, recovery=True)
 
+    def test_recovery_limits_application_and_hosted_tests_across_revisions(self):
+        change(**{TS: "feature", OPS: "upstream"})
+        self.detach()
+        sync.sync(True)
+        Path(OPS).write_text("upstream\n" + "repair\n" * 43)
+        Path(HOST_TEST).write_text("// suite\n" + "// coverage\n" * 77)
+        merge = self.recovery()
+        sync.sync(verify=merge, recovery=True)
+        app = "feature" + "\nfix" * 77
+        suite = '// suite\nit("covers repair", check)' + "\n// coverage" * 42
+        sync.sync(verify=change(**{TS: app, TS_TEST: suite}), recovery=True)
+
+        for extra, scope in (({TS: app + "\nextra"}, "application"),
+                             ({TS_TEST: suite + "\nextra"}, "test"),
+                             ({TS_TEST: "binary\0"}, "test")):
+            git("reset", "--hard", merge)
+            with self.subTest(scope=scope), self.assertRaisesRegex(SystemExit, "recovery " + scope):
+                sync.sync(verify=change(**({TS: app, TS_TEST: suite} | extra)), recovery=True)
+
     def test_recovery_rejects_foreign_omissions_and_manual_lock_or_ci_edits(self):
         change(**{"Cargo.lock": "one", TS: "feature"})
         self.detach()
