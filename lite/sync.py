@@ -47,6 +47,11 @@ APP_FILES = {
 }
 TRUST = "crates/ide-host/src/trust.rs"
 LITE = "src/features/lite.ts"
+WINDOW = "src-tauri/src/commands/window.rs"
+RECOVERY_TESTS = HOST_TESTS | UI_TESTS | {
+    "src/features/agents/taskbarFlash.test.ts", "src/features/settings/__tests__/settingsWindowOpen.test.ts",
+    "src/features/vcs/__tests__/incoming.test.ts",
+}
 
 
 def blob(ref, path):
@@ -189,12 +194,104 @@ def check_access(lite, head):
             check(current.get(name) in {trust, b"trusted"}, "Command removed or trust changed")
 
 
-def check_preserved(lite, upstream, merge, incoming, tree, conflicts):
+def updater(ref):
+    # Settings and installation share this module. Freeze the implementation
+    # and update references outside it, including command registrations.
+    data = blob(ref, WINDOW)
+    start, end = b"use ide_core::updates::UpdateInfo;", b"ide_command::desktop_domain!("
+    check(data.count(start) == data.count(end) == 1 and data.index(start) < data.index(end),
+          "Review window module layout")
+    return data[data.index(start):data.index(end)], [s for s in data.splitlines() if b"update" in s.lower()]
+
+
+def additive_trust(lite, merge):
+    # Only a clean upstream addition. No existing decision or authorization
+    # method may change. The reviewer checks lookup semantics and call sites.
+    before = blob(lite, TRUST).splitlines()
+    for pos, hunk in hunks(lite, merge, TRUST):
+        i = int(pos.split(b",")[0])
+        if not pos.endswith(b",0"):
+            return False
+        if i < len(before) and before[i].startswith(b"    pub fn ") and re.fullmatch(
+                rb"(?:\+    ///.*\n)*\+    pub\(crate\) fn \w+\(&self, \w+: &Path\) -> IdeResult<Option<PathBuf>> \{\n"
+                rb"(?:\+        .*\n|\+\n)*\+    \}\n(?:\+\n)?", hunk):
+            continue
+        # Only observe changes in the refresh handler, never edit a trust decision.
+        method = next((line for line in reversed(before[:i]) if line.startswith(b"    pub ")), b"")
+        if b"fn refresh_project_trust(" not in method or not re.fullmatch(
+                rb"\+ +(?:let mut member_trust_changed = false;|member_trust_changed = true;)\n|"
+                rb"(?:\+ +//.*\n)*\+ +if member_trust_changed \|\| roots\.iter\(\)\.any\(\|r\| r != &project\.root\) \{\n"
+                rb"\+ +project\.lsp\.reconfigure\(\)\.await;\n\+ +\}\n", hunk):
+            return False
+    return True
+
+
+def check_repairs(start, end, paths, incoming):
+    if not paths:
+        return
+    for path in paths:
+        app = re.fullmatch(r"src/[\w./-]+\.tsx?|(?:crates/[\w-]+|src-tauri)/src/[\w./-]+\.rs|docs/[\w./-]+\.mdx?", path)
+        check(path in RECOVERY_TESTS or (path in incoming and
+              (path in {COMMANDS, WINDOW} or (app and not REVIEW.search(path)))),
+              f"Unrelated or sensitive recovery edit in {path!r}")
+        check(regular(start, path) and regular(end, path), f"Expected existing regular file {path!r}")
+    stats = run("git", "--literal-pathspecs", "diff", "--numstat", "--no-renames", start, end, "--", *paths)
+    counts = [n for row in stats.splitlines() for n in row.split("\t")[:2]]
+    check(all(n.isdecimal() for n in counts) and sum(map(int, counts)) <= 120, "Binary or oversized recovery")
+
+
+def check_recovery(base, lite, upstream, merge, head, incoming, tree, conflicts):
+    def trailers(key):
+        return run("git", "show", "-s", f"--format=%(trailers:key=Lite-{key},valueonly)", merge).splitlines()
+
+    check(len(trailers("Recovery")) == 1, "Explain the blocked gate in Lite-Recovery on the merge")
+    # Reverse complete, independently reviewed commits in memory. Lockfiles,
+    # generated code and companion hunks must follow that same subtraction.
+    filtered = upstream
+    omitted = trailers("Omit")
+    if omitted:
+        eligible = set(run("git", "rev-list", "--no-merges", "--first-parent", f"{lite}..{upstream}").splitlines())
+        for entry in omitted:
+            rev, _, reason = entry.partition(" ")
+            check(rev in eligible and reason.strip(), "Expected a unique incoming Lite-Omit SHA and reason")
+            eligible.remove(rev)
+            result = subprocess.run(["git", "merge-tree", "--write-tree", "--no-messages",
+                                     "--merge-base=" + rev, filtered, rev + "^"], capture_output=True, text=True)
+            check(result.returncode == 0, f"Cannot cleanly omit {rev}")
+            filtered = result.stdout.strip()
+        check(changes(upstream, filtered) <= incoming, "Omission alters unrelated paths")
+        tree, conflicts = merge_tree(lite, filtered, base)
+        print("Recovery reference", tree)
+    if head != merge:
+        edits = changes(merge, head)
+        tests = edits & RECOVERY_TESTS
+        sources = edits - tests - {COMMANDS}
+        check(1 <= len(tests) <= 2 and 1 <= len(sources) <= 2 and all(
+              p.endswith((".rs", ".ts", ".tsx")) and ".test." not in p for p in sources),
+              "Include a hosted regression and one or two application repairs")
+        check_repairs(merge, head, edits, incoming & changes(lite, merge))
+        for test in tests:
+            pattern = rb"^\+#\[(?:tokio::)?test" if test in HOST_TESTS else rb"^\+ *(?:it|test)\("
+            patch = b"".join(h for _, h in hunks(merge, head, test))
+            check(not re.search(rb"^-", patch, re.M) and re.search(pattern, patch, re.M),
+                  "Add a regression without removing existing test lines")
+    for candidate in dict.fromkeys((merge, head)):
+        check_access(lite, candidate)
+        check_preserved(lite, upstream, candidate, incoming, tree, conflicts, recovery=True)
+
+
+def check_preserved(lite, upstream, merge, incoming, tree, conflicts, recovery=False):
     landed = changes(lite, merge)
     changed = changes(tree, merge)
     kept = incoming - landed
     # Retaining a whole path means identical Git entries, including absence and mode.
-    for path in sorted(changed - conflicts - kept):
+    edits = changed - conflicts - kept
+    if recovery:
+        check(not any(p.endswith(("Cargo.lock", "pnpm-lock.yaml")) for p in changed | conflicts),
+              "Lockfiles must follow the filtered merge")
+        check_repairs(tree, merge, edits, incoming)
+        edits = set()
+    for path in sorted(edits):
         check(path in incoming or path in {LITE, "src/features/lite.test.ts"},
               f"Unrelated merge edit in {path!r}")
         check(all(regular(r, path) for r in (lite, tree, merge)), f"Expected regular files in {path!r}")
@@ -221,11 +318,17 @@ def check_preserved(lite, upstream, merge, incoming, tree, conflicts):
             continue
         if version_only(lite, merge, path):
             continue
+        if recovery and path == WINDOW and path in incoming:
+            check(regular(lite, path) and regular(merge, path), "Expected regular window module")
+            check(updater(lite) == updater(merge), "Review installer changes")
+            continue
         check(path in incoming and path not in conflicts and regular(merge, path),
               f"Maintainer review required for {path!r}")
         if path in APP_FILES and path not in changed and regular(upstream, path):
             continue
         if path == TRUST and regular(lite, path):
+            if recovery and path not in changed and additive_trust(lite, merge):
+                continue
             # Keep the authorization logic intact. Permit upstream shutdown of
             # another project service in the existing trust revocation block.
             anchor = b"                self.processes.kill_project(&project.root);\n"
@@ -385,7 +488,19 @@ def prepare(pair, branch, expected):
     print("Review the staged merge before committing.", tree)
 
 
-def sync(prepare_merge=False, verify=None, auto=False, report=False):
+def merge_tree(lite, upstream, base=None):
+    options = ["--merge-base=" + base] if base else []
+    plan = subprocess.run(["git", "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z",
+                           *options, lite, upstream], stdout=subprocess.PIPE)
+    if plan.returncode not in (0, 1):
+        plan.check_returncode()
+    tree, *conflicts = plan.stdout.decode().rstrip("\0").split("\0")
+    check(bool(conflicts) == (plan.returncode == 1), "Unexpected merge-tree output")
+    return tree, set(conflicts)
+
+
+def sync(prepare_merge=False, verify=None, auto=False, report=False, recovery=False):
+    auto = auto or recovery
     check(not auto or re.fullmatch("[0-9a-f]{40}", verify or ""), "Expected the reviewed commit SHA")
     pair = lite, upstream = heads()
     print(f"Lite {lite}\nUpstream {upstream}", flush=True)
@@ -408,15 +523,10 @@ def sync(prepare_merge=False, verify=None, auto=False, report=False):
         review.update(p for p in changes(lite, verify) if REVIEW.search(p))
     for path in sorted((changes(base, lite) & paths) | review):
         print("Review" if REVIEW.search(path) else "Both edited", repr(path))
-    plan = subprocess.run(["git", "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z",
-                           lite, upstream], stdout=subprocess.PIPE)
-    if plan.returncode not in (0, 1):
-        plan.check_returncode()
-    tree, *conflicts = plan.stdout.decode().rstrip("\0").split("\0")
-    check(bool(conflicts) == (plan.returncode == 1), "Unexpected merge-tree output")
+    tree, conflicts = merge_tree(lite, upstream)
     fresh(pair)
     if conflicts:
-        message = "Resolve upstream conflicts\n" + "\n".join(repr(p) for p in conflicts)
+        message = "Resolve upstream conflicts\n" + "\n".join(repr(p) for p in sorted(conflicts))
         check(prepare_merge or verify or report, message)
         print(message)
     else:
@@ -424,6 +534,14 @@ def sync(prepare_merge=False, verify=None, auto=False, report=False):
     if prepare_merge:
         prepare(pair, branch, None if conflicts else tree)
     if verify:
+        if recovery:
+            check_recovery(base, lite, upstream, merge, verify, paths, tree, set(conflicts))
+            fresh(pair)
+            print("Verified recovery candidate", verify, "for independent review")
+            return
+        if auto:
+            check(not run("git", "show", "-s", "--format=%(trailers:key=Lite-Recovery,key=Lite-Omit)", merge),
+                  "Use the separate recovery review")
         actual = run("git", "rev-parse", merge + "^{tree}")
         preserve = run("git", "show", "-s", "--format=%(trailers:key=Lite-Preserve,valueonly)", merge) == "yes"
         if preserve:
@@ -449,6 +567,8 @@ if __name__ == "__main__":
     modes.add_argument("--prepare", action="store_true", help="stage a merge in this detached checkout")
     modes.add_argument("--verify", metavar="HEAD", help="check the merge and optional correction against both tips")
     modes.add_argument("--check-auto", metavar="HEAD", help="also reject sensitive or unrelated edits")
+    modes.add_argument("--check-recovery", metavar="HEAD", help="validate a separately reviewed repair")
     modes.add_argument("--report", action="store_true", help="report expected conflicts without failing CI")
     args = parser.parse_args()
-    sync(args.prepare, args.verify or args.check_auto, args.check_auto is not None, args.report)
+    sync(args.prepare, args.verify or args.check_auto or args.check_recovery, args.check_auto is not None,
+         args.report, args.check_recovery is not None)
