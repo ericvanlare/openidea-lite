@@ -692,6 +692,9 @@ impl Host {
                     set_groovy_classpath(cfg, classpath, &effective);
                 }
                 ide_sdk::apply::server_protocol_overrides(cfg, &effective);
+                ide_sdk::apply::enforce_typescript_trust(cfg, server_root, &effective, |path| {
+                    trust_store.permits_typescript(path)
+                });
                 #[cfg(unix)]
                 crate::android_env::kotlin::configure(cfg, root, server_root, &build_cache, &effective);
                 // After the overrides: the PHP version they may set decides the storage.
@@ -5891,6 +5894,9 @@ mod internal_exclude_tests {
             ide_sdk::apply::server_launch_overrides(&mut server, &effective);
             ide_sdk::apply::configure_server_with_trust(&mut server, root, server_root, &effective, workspace_trust);
             ide_sdk::apply::server_protocol_overrides(&mut server, &effective);
+            ide_sdk::apply::enforce_typescript_trust(&mut server, server_root, &effective, |path| {
+                trust.permits_typescript(path)
+            });
             (
                 is_trusted,
                 effective.languages.rust.check_command,
@@ -5923,6 +5929,16 @@ mod internal_exclude_tests {
             std::os::unix::fs::symlink(&ext_untrusted, &link).unwrap();
             let (allowed, _, sdk) = configure_vtsls(&link, None);
             assert!(!allowed && sdk.is_none());
+
+            // A parent-rooted server can discover a restricted SDK through a hoisted link.
+            let modules = ws.join("node_modules");
+            std::fs::rename(modules.join("typescript"), modules.join("saved")).unwrap();
+            std::os::unix::fs::symlink(ws.join("nested/pkg/node_modules/typescript"), modules.join("typescript"))
+                .unwrap();
+            let (allowed, _, sdk) = configure_vtsls(&ws, None);
+            assert!(allowed && sdk.is_none());
+            trust.decide(&ws.join("nested"), true, false).unwrap();
+            assert!(configure_vtsls(&ws, None).2.is_some());
         }
 
         let (ok, _, tsdk) = configure_vtsls(&trusted_member, Some(&trusted_member));

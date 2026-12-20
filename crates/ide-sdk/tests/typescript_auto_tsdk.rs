@@ -183,7 +183,7 @@ fn vue_and_mdx_honor_bundled_even_when_the_tools_lack_typescript() {
         let root = base.join("project");
         let project = install_project_ts(&root);
         let tools = base.join("tools");
-        let configure = |dir: &Path, version: &str, trust| {
+        let configure = |dir: &Path, version: &str, trust, relative: bool| {
             let modules = dir.join("node_modules");
             let bin = modules.join(".bin");
             fs::create_dir_all(&bin).unwrap();
@@ -196,9 +196,17 @@ fn vue_and_mdx_honor_bundled_even_when_the_tools_lack_typescript() {
 
             let mut s = Settings::default();
             s.languages.typescript.version = version.into();
+            let ls = s.language_servers.entry(name.into()).or_default();
+            if relative {
+                ls.command = command.strip_prefix(&root).unwrap().to_string_lossy().into_owned();
+            } else {
+                ls.env.insert("PATH".into(), bin.to_string_lossy().into_owned());
+            }
             let mut cfg = server(name);
-            cfg.env.insert("PATH".into(), bin.to_string_lossy().into_owned());
+            ide_sdk::apply::server_launch_overrides(&mut cfg, &s);
             configure_server_with_trust(&mut cfg, &root, &root, &s, trust);
+            ide_sdk::apply::server_protocol_overrides(&mut cfg, &s);
+            ide_sdk::apply::enforce_typescript_trust(&mut cfg, &root, &s, |_| true);
             let sdk = if name == "vue-language-server" {
                 cfg.args.iter().find_map(|arg| arg.strip_prefix("--tsdk="))
             } else {
@@ -208,21 +216,25 @@ fn vue_and_mdx_honor_bundled_even_when_the_tools_lack_typescript() {
         };
 
         // Exercise both the final fallback and a project-local server resolving hoisted TypeScript.
-        for dir in [&tools, &root] {
-            assert_eq!(configure(dir, "bundled", WorkspaceTrust::Trusted), (None, true), "{name}");
-            assert_eq!(configure(dir, "auto", WorkspaceTrust::Untrusted), (None, true), "{name}");
-            assert_eq!(configure(dir, "auto", WorkspaceTrust::Trusted), (Some(project.clone()), false), "{name}");
+        for (dir, relative) in [(&tools, false), (&root, false), (&root, true)] {
+            assert_eq!(configure(dir, "bundled", WorkspaceTrust::Trusted, relative), (None, true), "{name}");
+            assert_eq!(configure(dir, "auto", WorkspaceTrust::Untrusted, relative), (None, true), "{name}");
+            assert_eq!(
+                configure(dir, "auto", WorkspaceTrust::Trusted, relative),
+                (Some(project.clone()), false),
+                "{name}"
+            );
         }
         #[cfg(unix)]
         {
             let link = tools.join("node_modules/typescript");
             std::os::unix::fs::symlink(root.join("node_modules/typescript"), &link).unwrap();
-            assert_eq!(configure(&tools, "bundled", WorkspaceTrust::Trusted), (None, true), "{name}");
+            assert_eq!(configure(&tools, "bundled", WorkspaceTrust::Trusted, false), (None, true), "{name}");
             fs::remove_file(link).unwrap();
         }
         // Vue uses require('typescript') for its own SDK. MDX needs an explicit path.
         let own = install_project_ts(&tools);
         let expected = (name == "mdx-language-server").then_some(own);
-        assert_eq!(configure(&tools, "bundled", WorkspaceTrust::Trusted), (expected, false), "{name}");
+        assert_eq!(configure(&tools, "bundled", WorkspaceTrust::Trusted, false), (expected, false), "{name}");
     }
 }

@@ -3,10 +3,9 @@
 use crate::apply::{fallback_tsdk, merge_init_options, server_tsdk, setting_path, tsdk_in};
 use crate::npm::package_dir;
 use ide_core::settings::Settings;
-use ide_core::tool_path::{find_command, search_path};
+use ide_core::tool_path::find_command;
 use ide_language::LanguageServerConfig;
 use serde_json::json;
-use std::ffi::OsString;
 use std::path::Path;
 
 pub(crate) const SERVER: &str = "mdx-language-server";
@@ -30,9 +29,9 @@ pub(crate) fn configure(
     {
         return;
     }
-    let search = cfg.env.get("PATH").map_or_else(search_path, OsString::from);
+    let search = crate::apply::framework_search_path(cfg, server_root, s);
     // Missing servers keep the normal install hint.
-    let Some(bin) = find_command(&cfg.command, &search, server_root) else { return };
+    let Some(bin) = crate::apply::server_binary(cfg, server_root, s) else { return };
     let bundled =
         |command: &Path, package: &str| server_tsdk(&package_dir(command, package)?, ts_root, server_root, s, trusted);
     let vtsls = s

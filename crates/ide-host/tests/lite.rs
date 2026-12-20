@@ -215,6 +215,11 @@ async fn lite_pdf_opening_preserves_explicit_associations_and_checks_the_externa
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn lite_revoking_nested_trust_restarts_vtsls_without_project_typescript() {
+    check_sdk_revocation(false).await;
+    check_sdk_revocation(true).await;
+}
+
+async fn check_sdk_revocation(parent_server: bool) {
     use ide_core::event::ServerStatus;
     use ide_jsonrpc::{Handler, Peer};
     use serde_json::{Value, json};
@@ -243,13 +248,15 @@ async fn lite_revoking_nested_trust_restarts_vtsls_without_project_typescript() 
     fs::create_dir_all(&lib).unwrap();
     fs::write(lib.join("tsserver.js"), "").unwrap();
     fs::write(lib.join("typescript.js"), "").unwrap();
-    fs::write(web.join("package.json"), "{}").unwrap();
+    let (server_root, version) =
+        if parent_server { (&root, "web/node_modules/typescript/lib") } else { (&web, "auto") };
+    fs::write(server_root.join("package.json"), "{}").unwrap();
     let file = web.join("main.ts");
     fs::write(&file, "").unwrap();
     let host = Arc::new(Host::new(common::host_config(&base)));
     host.set_project_trust(&root, true, false).await.unwrap();
     let main = ops::project::open(&host, "main", &root).await.unwrap();
-    main.settings.set(SettingsScope::Project, "languages.typescript.version", json!("auto")).unwrap();
+    main.settings.set(SettingsScope::Project, "languages.typescript.version", json!(version)).unwrap();
 
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -272,7 +279,7 @@ async fn lite_revoking_nested_trust_restarts_vtsls_without_project_typescript() 
     let ready = async |count: usize| {
         tokio::time::timeout(Duration::from_secs(15), async {
             while probe.0.lock().unwrap().len() < count
-                || !main.lsp.servers().iter().any(|s| s.root.0 == web && s.status == ServerStatus::Ready)
+                || !main.lsp.servers().iter().any(|s| s.root.0 == *server_root && s.status == ServerStatus::Ready)
             {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
