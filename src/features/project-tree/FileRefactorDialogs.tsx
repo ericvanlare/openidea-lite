@@ -3,6 +3,7 @@
  * paste, ⌥ drag) dialogs for files and folders, with "Search for references"
  * and "Search in comments and strings".
  */
+import { isLiteDesktop } from "@/platform/lite";
 import { useEffect, useRef, useState, type Ref } from "react";
 import { create } from "zustand";
 import type { FileMove } from "@/bindings";
@@ -86,6 +87,11 @@ interface StoredOptions extends FileRefactorOptions {
 const DEFAULT_OPTIONS: StoredOptions = { references: true, textOccurrences: true, openInEditor: false };
 
 function loadOptions(kind: string): StoredOptions {
+  const options = storedOptions(kind);
+  return isLiteDesktop() ? { ...options, references: false, textOccurrences: false } : options;
+}
+
+function storedOptions(kind: string): StoredOptions {
   try {
     const raw = localStorage.getItem(`${OPTIONS_KEY}.${kind}`);
     return raw ? { ...DEFAULT_OPTIONS, ...(JSON.parse(raw) as Partial<StoredOptions>) } : DEFAULT_OPTIONS;
@@ -149,18 +155,23 @@ function Options({
 }) {
   return (
     <div className={move ? styles.options : styles.renameOptions}>
-      <Checkbox
-        label="Search for references"
-        checked={value.references}
-        disabled={disabled}
-        onChange={(references) => onChange({ ...value, references })}
-      />
-      <Checkbox
-        label="Search in comments and strings"
-        checked={value.textOccurrences}
-        disabled={disabled}
-        onChange={(textOccurrences) => onChange({ ...value, textOccurrences })}
-      />
+      {!isLiteDesktop() && (
+        <>
+          {" "}
+          <Checkbox
+            label="Search for references"
+            checked={value.references}
+            disabled={disabled}
+            onChange={(references) => onChange({ ...value, references })}
+          />
+          <Checkbox
+            label="Search in comments and strings"
+            checked={value.textOccurrences}
+            disabled={disabled}
+            onChange={(textOccurrences) => onChange({ ...value, textOccurrences })}
+          />
+        </>
+      )}
       {move && (
         <Checkbox
           label="Open moved files in editor"

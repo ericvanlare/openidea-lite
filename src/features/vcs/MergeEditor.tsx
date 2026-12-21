@@ -1,4 +1,5 @@
 /** Three-pane merge editor: Yours | Result | Theirs, after IntelliJ's merge tool. */
+import { isLiteDesktop } from "@/platform/lite";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { setDiagnostics } from "@codemirror/lint";
 import { LanguageSupport } from "@codemirror/language";
@@ -172,6 +173,7 @@ const resultDiagMarksField = StateField.define<readonly ProblemMark[]>({
  * without publishing to Problems or modifying the open document.
  */
 export function mergeResultDiagnostics(path: string, isJava: boolean, delay = RESULT_DIAGNOSTICS_DELAY): Extension {
+  if (isLiteDesktop()) return [];
   return [
     diagnosticsExtension(),
     resultDiagMarksField,

@@ -1,4 +1,5 @@
 /** Context menu and "New" popup of the project view. */
+import { isLiteDesktop } from "@/platform/lite";
 import { openCopyPathChooser } from "@/editor/api";
 import { argKeys, executeAction, getAction } from "@/platform/actions";
 import type { PathKind } from "@/platform/copyPath";
@@ -338,7 +339,8 @@ export function contextMenuItems(
   );
 
   push(
-    inWorkspace &&
+    !isLiteDesktop() &&
+      inWorkspace &&
       singleFile && {
         id: "findUsages",
         label: "Find Usages",
@@ -373,13 +375,14 @@ export function contextMenuItems(
         shortcut: keyLabel("project.copyElement"),
         run: () => openCopyDialog(nonRoot),
       },
-      nonRoot.length > 0 && { kind: "separator" },
-      nonRoot.length > 0 && {
-        id: "safeDelete",
-        label: "Safe Delete…",
-        shortcut: formatBinding(isMacHost() ? "Meta+Backspace" : "Delete"),
-        run: () => void deleteSelection(nodes),
-      },
+      !isLiteDesktop() && nonRoot.length > 0 && { kind: "separator" },
+      !isLiteDesktop() &&
+        nonRoot.length > 0 && {
+          id: "safeDelete",
+          label: "Safe Delete…",
+          shortcut: formatBinding(isMacHost() ? "Meta+Backspace" : "Delete"),
+          run: () => void deleteSelection(nodes),
+        },
     ]),
     {
       id: "delete",

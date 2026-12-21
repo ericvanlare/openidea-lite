@@ -1,4 +1,4 @@
-"""Run paired, headless Lite trials from the repository root. See BENCHMARKS.md."""
+"""Run headless Lite trials from the repository root. See BENCHMARKS.md."""
 
 import argparse
 import json
@@ -12,9 +12,9 @@ from statistics import median
 import subprocess
 import tempfile
 
-MODES = ("Off", "Automatic")
+MODES = ("Lite",)
 METRICS = {"edit_ms": "First edit", "file_ms": "Filename hit", "cpu_ms": "Startup CPU",
-           "git_ms": "Git status", "definition_ms": "Definition", "memory_mib": "Memory"}
+           "git_ms": "Git status", "memory_mib": "Memory"}
 
 
 def output(*args):
@@ -31,22 +31,6 @@ def build():
     return artifact["executable"], artifact["profile"]
 
 
-def provision(prefix):
-    pins = dict(line.split("=", 1) for line in Path(".github/tool-versions.env").read_text().splitlines()
-                if line.startswith(("VTSLS=", "TYPESCRIPT=")))
-    packages = {"@vtsls/language-server": pins["VTSLS"], "typescript": pins["TYPESCRIPT"]}
-    subprocess.run(["npm", "install", "--prefix", prefix, "--ignore-scripts", "--no-audit", "--no-fund",
-                    "--no-save", "--prefer-offline", *(f"{k}@{v}" for k, v in packages.items())],
-                   check=True, stdout=subprocess.DEVNULL, timeout=90)
-    modules = prefix / "node_modules"
-    for package, version in packages.items():
-        if json.loads((modules / package / "package.json").read_text())["version"] != version:
-            raise ValueError("unexpected language tool version")
-    if not os.access(modules / ".bin/vtsls", os.X_OK) or not (modules / "typescript/lib/tsserver.js").is_file():
-        raise ValueError("incomplete language tool installation")
-    return modules, packages
-
-
 def fixture(repo, env):
     repo.mkdir()
     (repo / "tsconfig.json").write_text('{"compilerOptions":{"noEmit":true,"target":"ES2020"}}')
@@ -61,7 +45,7 @@ def fixture(repo, env):
 
 
 def isolated(command, home, env, timeout):
-    # Git and language servers can start new process groups within our session.
+    # Git can start new process groups within our session.
     with tempfile.TemporaryFile() as log:
         child = subprocess.Popen(command, cwd=home, env=env, start_new_session=True, stdout=log)
         try:
@@ -81,13 +65,12 @@ def isolated(command, home, env, timeout):
         return log.read().decode()
 
 
-def trial(binary, modules, mode, idle):
+def trial(binary, idle):
     with tempfile.TemporaryDirectory() as temp:
         home = Path(temp).resolve()
-        env = dict(PATH=f"{modules}/.bin:{os.environ['PATH']}", HOME=str(home), TMPDIR=str(home),
+        env = dict(PATH=os.environ["PATH"], HOME=str(home), TMPDIR=str(home),
                    GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0",
-                   RAYON_NUM_THREADS="2", LITE_AUTOMATIC=str(mode == "Automatic").lower(),
-                   LITE_IDLE=str(idle), LITE_TSDK=str(modules / "typescript/lib"))
+                   RAYON_NUM_THREADS="2", LITE_IDLE=str(idle))
         fixture(home / "repo", env)
         log = isolated([binary, "--ignored", "--exact", "lite_perf", "--nocapture"], home, env, 90 + idle)
         sample, = [json.loads(line.removeprefix("LITE_PERF ")) for line in log.splitlines() if line.startswith("LITE_PERF ")]
@@ -122,13 +105,13 @@ def validate(data, conditions):
     if type(src["dirty"]) is not bool:
         raise ValueError("invalid build status")
     for mode, rows in samples.items():
-        if not isinstance(rows, list) or len(rows) != conditions["pairs"]:
+        if not isinstance(rows, list) or len(rows) != conditions["trials"]:
             raise ValueError("incomplete trials")
         for row in rows:
-            if set(row) != set(METRICS) or (row["definition_ms"] is None) != (mode == "Off"):
+            if set(row) != set(METRICS):
                 raise ValueError("incorrect metrics for mode")
             for key, value in row.items():
-                if value is None and key in ("cpu_ms", "memory_mib", "definition_ms"):
+                if value is None and key in ("cpu_ms", "memory_mib"):
                     continue
                 if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
                     raise ValueError("invalid reading")
@@ -158,7 +141,7 @@ def summary(current, baseline):
 
     cfg = current["conditions"]
     yield "### Lite headless performance"
-    yield f"{cfg['pairs']} pairs · {cfg['idle_seconds']} s idle · {label(current)}"
+    yield f"{cfg['trials']} trials · {cfg['idle_seconds']} s idle · {label(current)}"
     yield f"\nPrevious · {label(baseline)}" if baseline else "\nNo compatible baseline available."
     yield "\nMode | Median | Current | Previous | Change"
     yield "---|---|---:|---:|---:"
@@ -173,33 +156,29 @@ def summary(current, baseline):
                     change += " **Investigate**"
             cells = [f"{v:.1f}" if v is not None else "—" for v in (now, old)]
             yield f"{mode} | {name} ({unit}) | {cells[0]} | {cells[1]} | {change}"
-    yield "\nBackend CPU only. Memory includes children. Definition requires Automatic. Changes are advisory."
+    yield "\nBackend CPU only. Memory includes children. Changes are advisory."
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("target/lite-perf.json"))
     parser.add_argument("--baseline", type=Path, nargs="*", default=[], help="Newest first")
-    parser.add_argument("--pairs", type=int, default=3)
+    parser.add_argument("--trials", type=int, default=3)
     parser.add_argument("--idle-seconds", type=int, default=2)
     args = parser.parse_args()
-    if args.pairs < 1 or args.idle_seconds < 0:
-        parser.error("need positive pairs and nonnegative idle time")
+    if args.trials < 1 or args.idle_seconds < 0:
+        parser.error("need positive trials and nonnegative idle time")
     if any(p.resolve() == args.output.resolve() or
            (p.exists() and args.output.exists() and args.output.samefile(p)) for p in args.baseline):
         parser.error("choose a different output file from the baseline")
     binary, profile = build()
     samples = {mode: [] for mode in MODES}
-    with tempfile.TemporaryDirectory() as temp:
-        modules, packages = provision(Path(temp).resolve())
-        cfg = dict(protocol=1, fixture="typescript-2000-v1", pairs=args.pairs, idle_seconds=args.idle_seconds,
-                   os=platform.system(), arch=platform.machine(), cpu=cpu_class(), cores=os.cpu_count(),
-                   profile=profile, packages=packages, node=output("node", "-v"), rust=output("rustc", "-V"),
-                   git=output("git", "--version"))
-        data = dict(conditions=cfg, source=source(), samples=samples)
-        for i in range(args.pairs):
-            for mode in (MODES if i % 2 == 0 else reversed(MODES)):
-                samples[mode].append(trial(binary, modules, mode, args.idle_seconds))
+    cfg = dict(protocol=2, fixture="typescript-2000-v1", trials=args.trials, idle_seconds=args.idle_seconds,
+               os=platform.system(), arch=platform.machine(), cpu=cpu_class(), cores=os.cpu_count(),
+               profile=profile, rust=output("rustc", "-V"), git=output("git", "--version"))
+    data = dict(conditions=cfg, source=source(), samples=samples)
+    for _ in range(args.trials):
+        samples["Lite"].append(trial(binary, args.idle_seconds))
     validate(data, cfg)
     baseline = previous(args.baseline, cfg)
     args.output.parent.mkdir(parents=True, exist_ok=True)

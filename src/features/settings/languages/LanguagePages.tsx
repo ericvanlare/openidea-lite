@@ -21,7 +21,7 @@ import { JAVA_LANGUAGE_LEVELS, PHP_LANGUAGE_LEVELS } from "@/platform/languageSe
 import { FormGroup, GlobListEditor, Row, Section, Select, Toggle, type RowProps } from "../components/Form";
 import { usePageContext, useSetting } from "../components/context";
 import { PageLink } from "../pages/workflowControls";
-import { SdkField, tildify, useDetected, useJdtlsJdk } from "./components";
+import { LanguageServiceSection, SdkField, tildify, useDetected, useJdtlsJdk } from "./components";
 import { isMavenThreadCount } from "./mavenThreads";
 import { MavenSettingsFields } from "./MavenSettingsFields";
 import { PathField, PathInput } from "./PathInput";
@@ -413,7 +413,7 @@ export function RustPage() {
           hint="Sources of std for navigation and completion (RUST_SRC_PATH)."
         />
       </Section>
-      <Section title="External Linters" stackFields>
+      <LanguageServiceSection title="External Linters" stackFields>
         <FieldRow label="External tool">
           <Select
             value={checkCommand}
@@ -438,7 +438,7 @@ export function RustPage() {
           onChange={setCheckOnTheFly}
           hint="Saves the files a moment after you stop typing in a Rust file, so the tool checks the code as you edit it."
         />
-      </Section>
+      </LanguageServiceSection>
       <Section title="Rustfmt" stackFields>
         <FieldRow
           label="Additional arguments"
@@ -546,7 +546,7 @@ export function JavaPage() {
           />
         </FieldRow>
       </Section>
-      <Section title="Language Server" stackFields>
+      <LanguageServiceSection title="Language Server" stackFields>
         <Toggle
           label="Share JDT LS across builds"
           checked={shared}
@@ -584,7 +584,7 @@ export function JavaPage() {
             onChange={(e) => setVmArgs(e.target.value)}
           />
         </FieldRow>
-      </Section>
+      </LanguageServiceSection>
     </FormGroup>
   );
 }

@@ -111,11 +111,17 @@ const USER_ONLY: &[&[&str]] = &[
     &["appearance", "mainToolbar", "icons"],
 ];
 
-const PROJECT_ONLY: &[&[&str]] = &[&["languages", "java", "maven", "autoDiscover"]];
+const FORBIDDEN_GLOBAL: &[&[&str]] = &[
+    &["languages", "java", "maven", "autoDiscover"],
+    // Keep false compatibility fields in the IPC shape. Ignore old profiles and reject new opt-ins.
+    &["lite", "backgroundIndexing"],
+    &["lite", "languageServers"],
+    &["lite", "diagnostics"],
+];
 
 fn forbidden_settings(scope: SettingsScope) -> &'static [&'static [&'static str]] {
     match scope {
-        SettingsScope::Global => PROJECT_ONLY,
+        SettingsScope::Global => FORBIDDEN_GLOBAL,
         SettingsScope::Project => USER_ONLY,
     }
 }
@@ -160,6 +166,9 @@ fn check_scope(scope: SettingsScope, key: &str, value: &Json) -> IdeResult<()> {
         Some((head, rest)) => head == segments && rest.iter().try_fold(value, |v, seg| v.get(seg)).is_some(),
         None => segments.starts_with(path),
     }) {
+        if scope == SettingsScope::Global && path[0] == "lite" {
+            return Err(IdeError::invalid(format!("{} has been retired", path.join("."))));
+        }
         let owner = if scope == SettingsScope::Project { "user" } else { "project" };
         return Err(IdeError::invalid(format!("{} belongs to {owner} settings", path.join("."))));
     }

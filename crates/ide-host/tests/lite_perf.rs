@@ -1,10 +1,9 @@
 //! One isolated trial. Run through lite/benchmark.py, which prepares a fresh home and repository.
 mod common;
 
-use ide_core::{ChangeSet, Pos, TextChange};
+use ide_core::{ChangeSet, TextChange};
 use ide_host::{Host, ops};
-use ide_lsp::types::GotoKind;
-use ide_workspace::{SettingsScope::Global, SettingsStore, memory, settings};
+use ide_workspace::{memory, settings};
 use serde_json::json;
 use std::time::{Duration, Instant};
 use std::{env, fs, sync::Arc};
@@ -15,20 +14,14 @@ fn ms(duration: Duration) -> f64 {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs the isolated fixture and pinned server from lite/benchmark.py"]
+#[ignore = "needs the isolated fixture from lite/benchmark.py"]
 async fn lite_perf() {
-    let auto = env::var("LITE_AUTOMATIC").unwrap().parse::<bool>().unwrap();
     let idle = Duration::from_secs(env::var("LITE_IDLE").unwrap().parse().unwrap());
     let base = env::current_dir().unwrap();
     let root = base.join("repo");
     let cfg = common::host_config(&base);
     fs::create_dir(&cfg.config_dir).unwrap();
     settings::initialize_global_locale(&cfg.config_dir, || Some("en".into())).unwrap();
-    let store = SettingsStore::load(&cfg.config_dir, None);
-    store.set(Global, "languages.typescript.version", json!(env::var("LITE_TSDK").unwrap())).unwrap();
-    if auto {
-        store.set(Global, "lite.languageServers", json!(true)).unwrap();
-    }
     settings::freeze_desktop_policy(&cfg.config_dir);
     let host = Arc::new(Host::new(cfg));
     host.trust.decide(&root, true, false).unwrap();
@@ -64,34 +57,13 @@ async fn lite_perf() {
     assert_eq!(status.len(), 1);
     assert!(status[0].rel_path == "file0.ts" && status[0].unstaged.is_some());
 
-    let definition_ms = if auto {
-        let want = root.join("target.ts");
-        let request = Instant::now();
-        loop {
-            let result =
-                ops::lsp::lsp_goto(&host, "main", doc.id, Pos::new(1, 2), GotoKind::Definition, Some(true)).await;
-            if result.is_ok_and(|hits| hits.iter().any(|l| *l.path == *want && l.range.start.line == 0)) {
-                break Some(ms(request.elapsed()));
-            }
-            assert!(request.elapsed() < Duration::from_secs(45), "missing declaration");
-            sleep(Duration::from_millis(50)).await;
-        }
-    } else {
-        None
-    };
-
     sleep(idle).await;
     let tree = memory::ProcessTable::snapshot().tree(pid);
-    let servers = project.lsp.servers();
-    if auto {
-        assert!(servers.iter().any(|s| s.name == "vtsls" && s.pid.is_some_and(|p| tree.contains(&p))));
-    } else {
-        assert!(servers.is_empty());
-    }
+    assert!(project.lsp.servers().is_empty());
     let bytes = tree.iter().try_fold(0u64, |total, p| Some(total + memory::footprint_bytes(*p)?));
     let mib = bytes.filter(|_| !tree.is_empty()).map(|n| n as f64 / 1048576.0);
     host.shutdown().await;
     let sample = json!({"edit_ms":edit_ms, "file_ms":file_ms, "cpu_ms":cpu_ms, "git_ms":git_ms,
-                        "definition_ms":definition_ms, "memory_mib":mib});
+                        "memory_mib":mib});
     println!("\nLITE_PERF {sample}");
 }

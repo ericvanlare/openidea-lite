@@ -8,6 +8,7 @@
  * Settings written by any window (e.g. the Settings window) reach every window
  * through `settingsChanged`, which re-reads the effective settings.
  */
+import { isLiteDesktop } from "@/platform/lite";
 import { LOCALES } from "@/platform/i18n";
 import { installMonoStack } from "@/platform/fonts";
 import { isTauri, onIdeEvent } from "@/platform/ipc";
@@ -82,7 +83,7 @@ export function trackRuntimeSettings(opts: { probeSystemHotkeys?: boolean } = {}
     installIdleSave(() => ({ enabled: current().general.saveOnIdle, seconds: current().general.idleSeconds })),
     installLinterOnTheFly(() => {
       const rust = current().languages.rust;
-      return rust.checkOnSave && rust.checkOnTheFly;
+      return !isLiteDesktop() && rust.checkOnSave && rust.checkOnTheFly;
     }),
     installIconFont(),
   ];

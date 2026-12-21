@@ -19,7 +19,7 @@
 
 We missed working in IntelliJ IDEA. In OpenIDEA, Double Shift opened Search Everywhere, ⌘E brought up recent files, and ⌘9 opened Git, just as we remembered. Then we opened a folder full of repositories to review a few diffs and watched the IDE start indexing nearly 900,000 files.
 
-We built Lite so we could open that same folder and start editing without a full symbol index. Lite gathers filenames and Git status in the background. You can turn on indexing, language servers, diagnostics, and build discovery separately in [settings](#settings).
+Lite gathers filenames in memory and checks Git status. Double Shift searches filenames right away. Choose **Text** to search file contents with plain text or a regular expression. Lite never builds a project-wide symbol index for local folders.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/lite-search-dark.png">
@@ -76,40 +76,27 @@ Open a PDF from the Project tree or a local Markdown link. Use **Split Right** t
 
 The reader supports PDFs up to 128 MiB. Choose **Open in Preview** for larger files, password prompts or markup. If PDFs still open externally, check **Settings › Editor › File Types › Files opened in associated applications** and remove `*.pdf` from any saved patterns.
 
-### Code navigation and completion
+### Finding code
 
-Syntax highlighting works out of the box for Java, Kotlin, TypeScript, Python, Go, Rust, C++, and [other languages](https://openidea.sh/en/languages).
+Use **Search Everywhere** for files, text and actions, or **Find in Files** (⌘⇧F) for a project-wide text search. Enable **Regex** to match a pattern. Syntax highlighting, code folding and bracket matching work locally.
 
-- **Find Usages (⌥F7)** can identify local references from syntax. For other names it can fall back to text matches, which may include unrelated symbols.
-- **Cyclic Expand Word (⌥/)** completes a word from open editors. Press it again for the next match.
-- **Go to Declaration (⌘B), symbol Rename (⇧F6), and Basic Completion (⌃Space)** are off on a fresh install. [Enable language servers](#settings) to use them. Support varies by language and server.
+Lite omits language servers, semantic completion, Go to Declaration, Find Usages, symbol rename and automatic code diagnostics. Renaming or moving a file in the Project tree leaves references untouched. Use text search to review them.
 
 ## Settings
 
-Language servers are **Off** by default. To enable navigation and completion, open **Settings › Appearance & Behavior › System Settings**, set **Language servers** to **Automatic** and restart Lite. This applies to all projects and leaves diagnostics unchanged. Installed servers can start when you open supported files in trusted projects.
-
-Lite also reads these preferences from `settings.toml`, which it creates on first launch. To find it in Finder, choose **Go › Go to Folder** and paste this path.
+Lite creates a single [settings file](lite/settings.toml) for all local folders. In Finder, choose **Go › Go to Folder** and paste this path.
 
 ```text
 ~/Library/Application Support/local.openidea.lite
 ```
 
-For automatic language servers without diagnostic underlines, use these values in the existing `[lite]` section and restart Lite.
+Set a switch to `true` under `[lite]` in `settings.toml` and restart Lite to enable it.
 
-```toml
-[lite]
-languageServers = true
-diagnostics = false
-```
+- `buildDiscovery` enables build integration, run configurations and the debugger.
+- `dependencyDiscovery` enables package and library discovery.
+- `notifications` restores background alerts. Disk conflicts and replies to commands always appear.
 
-To see suggestions as you type, turn off **File › Power Save Mode**. It’s on by default.
-
-The [settings file](lite/settings.toml) applies to every folder. Set any of these switches to `true` under `[lite]` and restart Lite to enable them.
-
-- `backgroundIndexing` builds a persistent file and symbol index for project-wide navigation.
-- `buildDiscovery` enables build integration, run configurations, and the debugger.
-- `dependencyDiscovery` enables package and library discovery. Enable it alongside `languageServers` to use the installer in **Settings › Languages & Frameworks › Language Servers**.
-- `notifications` restores background alerts. With it off, disk conflicts and replies to commands still appear.
+Older settings for symbol indexing, language servers and diagnostics are ignored. You can leave them in place.
 
 ## Git and worktrees
 

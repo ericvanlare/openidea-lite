@@ -2,6 +2,7 @@
  * File operations behind the project view's actions: new / rename / delete,
  * internal copy-cut-paste, drag & drop moves and OS file imports.
  */
+import { isLiteDesktop } from "@/platform/lite";
 import { readClipboardPlainText, writeClipboardText } from "@/platform/clipboard";
 import { createElement, Fragment } from "react";
 import { askUsagesDetected, fileUsages, showFileUsages, viewUsages } from "@/editor/refactor";
@@ -524,7 +525,7 @@ export async function deleteSelection(nodes: ProjectNode[] = selectedNodes()) {
   const folders = nodes.filter((n) => n.dir && top.has(n.path)).length;
   const files = nodes.filter((n) => !n.dir && top.has(n.path)).map((n) => n.path);
   // IDEA's Delete dialog: "Safe delete (with usage search)", remembered.
-  const searchable = files.length > 0 && files.length <= SAFE_DELETE_MAX_FILES;
+  const searchable = !isLiteDesktop() && files.length > 0 && files.length <= SAFE_DELETE_MAX_FILES;
   const trash = await hostTrash();
   const permanently = trash === "none";
   const answer = await confirmChecked({

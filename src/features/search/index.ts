@@ -3,10 +3,11 @@
  * Recent Files / Recent Locations, Find / Replace in Files + the Find tool
  * window, the Structure tool window + File Structure popup, and bookmarks.
  */
+import { isLiteDesktop } from "@/platform/lite";
 import { EditorView } from "@codemirror/view";
 import { lazyComponent, lazyWhen } from "@/ui";
 import { activeEditor, focusedCellEditor, openEditorPaths, registerEditorContribution } from "@/editor/api";
-import { executeAction, registerActions } from "@/platform/actions";
+import { type Action, executeAction, registerActions } from "@/platform/actions";
 import { onFilesMoved, pendingFileMoves } from "@/platform/fileOps";
 import { call, commands, IpcError, isTauri, onIdeEvent } from "@/platform/ipc";
 import { shortcutLabel } from "@/platform/keymap";
@@ -187,6 +188,12 @@ const useRecentOpen = () => useRecentPopup((s) => s.open !== null);
 const useFindOpen = () => useFindPopup((s) => s.open);
 const useFileStructureOpen = () => useFileStructurePopup((s) => s.open);
 
+function registerSearchActions(actions: Action[]) {
+  return registerActions(
+    isLiteDesktop() ? actions.filter((a) => a.id !== "navigate.gotoClass" && a.id !== "navigate.gotoSymbol") : actions,
+  );
+}
+
 export function activate(): void | (() => void) {
   const se = (tab: Parameters<typeof showSearchEverywhere>[0]) => () => {
     closeAllPopups("everywhere");
@@ -359,7 +366,7 @@ export function activate(): void | (() => void) {
       },
     }),
 
-    registerActions([
+    registerSearchActions([
       {
         id: "navigate.searchEverywhere",
         title: "Search Everywhere",

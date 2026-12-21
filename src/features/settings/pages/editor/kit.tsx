@@ -5,6 +5,7 @@
  * radio groups and two-column checkbox grids. Labels of every item are
  * collected for the settings search.
  */
+import { isLiteDesktop } from "@/platform/lite";
 import { createContext, useContext, useId, type ComponentType, type ReactNode } from "react";
 import clsx from "clsx";
 import { Checkbox, Input, T, type SelectOption } from "@/ui";
@@ -360,6 +361,20 @@ export function sectionLabels(sections: readonly EditorSection[]): string[] {
 
 /** Turns a page definition into a settings page spec (rendered by `EditorSections`). */
 export function editorPage(def: EditorPageDef): PageSpec {
+  if (isLiteDesktop() && (def.id === "editor.general" || def.id === "editor.codeEditing")) {
+    const retired = [
+      "editor.formatOnSave",
+      "editor.codeEditing.highlightUsages",
+      "editor.codeEditing.quickDocOnHover",
+      "editor.codeEditing.nextErrorErrorsOnly",
+      "editor.codeEditing.showDiagnosticSourceOnHover",
+    ];
+    const sections = def.sections.map((s) => ({
+      ...s,
+      items: s.items.filter((item) => !("key" in item && retired.includes(item.key))),
+    }));
+    def = { ...def, sections: sections.filter((s) => s.items.length) };
+  }
   const Footer = def.footer;
   const Page = () => (
     <div className={styles.page}>

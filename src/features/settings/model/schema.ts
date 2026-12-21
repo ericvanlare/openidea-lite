@@ -93,7 +93,6 @@ export function matchesEveryFile(pattern: string): boolean {
 }
 
 export interface ValidSettings extends WorkflowSettings {
-  lite: { languageServers: boolean };
   plugins: Record<string, Record<string, unknown>>;
   scopes: NamedScope[];
   /** Languages & Frameworks › JSON Schema Mappings. */
@@ -264,7 +263,6 @@ const DEFAULT_SETTINGS_SYNC: SettingsSyncValid = {
 };
 
 export const DEFAULT_SETTINGS: ValidSettings = {
-  lite: { languageServers: false },
   plugins: {},
   scopes: [],
   jsonSchemas: [],
@@ -558,7 +556,6 @@ export function validateSettings(raw: Settings | unknown): ValidSettings {
     customKeymaps[id] = { name: str(k.name, id), parent: str(k.parent, d.keymap), overrides: bindingMap(k.overrides) };
   }
   return {
-    lite: { languageServers: bool(obj(root.lite).languageServers, d.lite.languageServers) },
     plugins: Object.fromEntries(Object.entries(obj(root.plugins)).map(([id, values]) => [id, obj(values)])),
     scopes: validateScopes(root.scopes),
     jsonSchemas: validateJsonSchemas(root.jsonSchemas),

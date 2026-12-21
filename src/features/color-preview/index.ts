@@ -2,6 +2,7 @@
  * Color swatches in the editor gutter: literals and resolved `var()` usages (Settings › Editor › General › Gutter Icons),
  * also painted behind their text with Settings › Editor › General › Appearance › Show CSS color preview as background.
  */
+import { isLiteDesktop } from "@/platform/lite";
 import { registerEditorContribution } from "@/editor/api";
 import { pluginColorPreview } from "./pluginColors";
 import { lspColorPreview } from "./lspColors";
@@ -18,7 +19,7 @@ export function activate(): () => void {
       colorPreviewGutter(ctx),
       colorPreviewBackgrounds(ctx),
       pluginColorPreview(ctx),
-      lspColorPreview(ctx),
+      isLiteDesktop() ? [] : lspColorPreview(ctx),
       ViewPlugin.define((view) => ({ destroy: () => closeColorPickerFor(view) })),
     ],
   });

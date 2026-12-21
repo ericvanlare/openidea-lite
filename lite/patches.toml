@@ -1,9 +1,9 @@
 # Representative paths for LITE-015. Each check is evidence to collect before removing a guard.
 [activation]
-paths = ["src/features/index.ts", "crates/ide-workspace/src/settings.rs"]
-reason = "Global preferences survive upgrades and a project cannot enable a service."
+paths = ["src/features/index.ts", "src/features/lite.ts", "src/platform/lite.ts", "crates/ide-workspace/src/settings.rs"]
+reason = "Global preferences survive upgrades. Neither old profiles nor projects can enable semantic services."
 check = "crates/ide-workspace/tests/lite.rs"
-decision = "Keep desktop defaults until the upstream loader enforces global scope across reloads."
+decision = "Require global scope across reloads and permanent retirement of semantic services in Lite."
 
 [endpoints]
 paths = ["src/features/http-client/endpointsWindow/store.ts"]

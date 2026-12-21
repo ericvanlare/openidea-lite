@@ -12,8 +12,6 @@ import { useFormFactor } from "@/platform/formFactor";
 import { shortcutLabel } from "@/platform/keymap";
 import { usePlatform, webkitGtkAtLeast } from "@/platform/platformInfo";
 import { call, commands, isTauri } from "@/platform/ipc";
-import { isRemoteWindow } from "@/platform/remote";
-import { isWebMode } from "@/platform/webBridge";
 import type { LocalDataInfo } from "@/bindings";
 import { notifications } from "@/workbench/contributions";
 import { ZOOM_LIMITS } from "@/platform/zoom";
@@ -909,27 +907,6 @@ const OPEN_IN: Array<{ value: OpenProjectIn; label: string }> = [
   { value: "ask", label: "Ask" },
 ];
 
-function LanguageServersRow() {
-  const [automatic, setAutomatic] = useSetting<boolean>("lite.languageServers", "global");
-  if (!isTauri() || isWebMode() || isRemoteWindow()) return null;
-  return (
-    <Row
-      label="Language servers"
-      hint="Automatic starts installed servers when you open supported files in trusted projects. Restart OpenIDEA Lite to apply this setting to all projects."
-    >
-      <Select
-        aria-label="Language servers"
-        value={automatic ? "automatic" : "off"}
-        options={[
-          { value: "off", label: "Off" },
-          { value: "automatic", label: "Automatic" },
-        ]}
-        onChange={(value) => setAutomatic(value === "automatic")}
-      />
-    </Row>
-  );
-}
-
 function OpenProjectInRow() {
   const [value, set] = useSetting<OpenProjectIn>("general.openProjectIn");
   const name = useId();
@@ -1500,12 +1477,6 @@ export const BEHAVIOR_PAGES: PageSpec[] = [
             component: OpenProjectInRow,
           },
           { kind: "custom", label: "Default directory", component: DefaultDirectoryRow },
-          {
-            kind: "custom",
-            label: "Language servers",
-            keywords: ["LSP", "completion", "Go to Declaration", "Find Usages", "Automatic"],
-            component: LanguageServersRow,
-          },
         ],
       },
       {

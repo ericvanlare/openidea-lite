@@ -3,6 +3,7 @@
  * sign-off, before-commit modifications, Git hooks and the commit checks. The
  * checks and their options are edited in place.
  */
+import { isLiteDesktop } from "@/platform/lite";
 import { useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import type { RunConfig } from "@/bindings";
 import { executeAction, useRunningActions } from "@/platform/actions";
@@ -193,17 +194,22 @@ export function CommitOptionsBody({
         </Section>
       )}
       <Section title="Commit Checks">
-        {check("reformat", "Reformat code")}
-        {check("optimizeImports", "Optimize imports")}
-        {check("cleanup", "Cleanup")}
-        {check("fixOnCommit", "Fix Ruff safe lint issues")}
+        {!isLiteDesktop() && (
+          <>
+            {" "}
+            {check("reformat", "Reformat code")}
+            {check("optimizeImports", "Optimize imports")}
+            {check("cleanup", "Cleanup")}
+            {check("fixOnCommit", "Fix Ruff safe lint issues")}
+          </>
+        )}
         {git && (
           <Checkbox checked={runHooks} onChange={(v) => useCommit.setState({ runHooks: v })} label="Run Git hooks" />
         )}
       </Section>
       <Section title="Advanced Commit Checks">
         {c.nonModal && check("postponeSlowChecks", "Run advanced checks after commit")}
-        {check("analyzeCode", "Analyze code")}
+        {!isLiteDesktop() && check("analyzeCode", "Analyze code")}
         {check("checkTodo", "Check TODO", <ConfigureTodoFilter disabled={busy} />)}
         {c.nonModal && <TestOption busy={busy} />}
         {contributed.map((k) => (

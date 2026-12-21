@@ -76,7 +76,7 @@ import { detectSdks } from "./api";
 import { SDK_TYPES, sameSdkPath, inspectSdk, useSdkRegistry, useSdkUpdate, type ManagedSdk } from "./sdkRegistry";
 import { choosePath, choosePaths } from "@/platform/choosePath";
 import { DownloadJdkDialog } from "./DownloadJdkDialog";
-import { SdkField, tildify, useJdtlsJdk, useProjectSetting } from "./components";
+import { LanguageServiceSection, SdkField, tildify, useJdtlsJdk, useProjectSetting } from "./components";
 import styles from "./Sdk.module.css";
 import { executeAction } from "@/platform/actions";
 import { tx } from "@/platform/i18n";
@@ -422,7 +422,7 @@ function ProjectSection() {
           </span>
         </Row>
       </Section>
-      <Section title="Language Server" stackFields>
+      <LanguageServiceSection title="Language Server" stackFields>
         <Row label="JDK" hint={jdtls.hint}>
           <SdkField
             kind="jdk"
@@ -436,7 +436,7 @@ function ProjectSection() {
             minJava={jdtls.minJava}
           />
         </Row>
-      </Section>
+      </LanguageServiceSection>
     </FormGroup>
   );
 }

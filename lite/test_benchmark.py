@@ -17,19 +17,17 @@ import git_log_benchmark as gl
 
 def report():
     samples = {mode: [dict.fromkeys(b.METRICS, 100) for _ in range(3)] for mode in b.MODES}
-    for row in samples["Off"]:
-        row["definition_ms"] = None
-    return dict(conditions=dict(pairs=3, idle_seconds=2), samples=samples,
+    return dict(conditions=dict(trials=3, idle_seconds=2), samples=samples,
                 source=dict(lite="a" * 40, tree="b" * 40, upstream=None, dirty=False))
 
 
 class Benchmark(unittest.TestCase):
     def test_median_and_both_thresholds(self):
         current, old = report(), report()
-        for a, z in zip(current["samples"]["Off"], old["samples"]["Off"]):
+        for a, z in zip(current["samples"]["Lite"], old["samples"]["Lite"]):
             a.update(edit_ms=130, file_ms=29, git_ms=135, memory_mib=131, cpu_ms=10)
             z.update(file_ms=10, git_ms=110, cpu_ms=0)
-        current["samples"]["Off"][0].update(edit_ms=1, file_ms=5000, memory_mib=400)
+        current["samples"]["Lite"][0].update(edit_ms=1, file_ms=5000, memory_mib=400)
         table = "\n".join(b.summary(current, old))
         self.assertEqual(table.count("Investigate"), 1)
         self.assertIn("+30.0 (+30.0%) **Investigate**", table)
@@ -38,18 +36,24 @@ class Benchmark(unittest.TestCase):
 
     def test_unavailable(self):
         data = report()
-        data["samples"]["Off"][1]["cpu_ms"] = None
+        data["samples"]["Lite"][1]["cpu_ms"] = None
         b.validate(data, data["conditions"])
-        self.assertIn("Off | Startup CPU (ms) | — | 100.0 | —", b.summary(data, report()))
+        self.assertIn("Lite | Startup CPU (ms) | — | 100.0 | —", b.summary(data, report()))
         self.assertIn("No compatible baseline", "\n".join(b.summary(data, None)))
 
     def test_invalid_samples(self):
         for change in ({"git_ms": -1}, {"edit_ms": None}, {"file_ms": float("nan")},
                        {"memory_mib": False}, {"definition_ms": None}, {"path": "/private"}):
             data = report()
-            data["samples"]["Automatic"][0].update(change)
+            data["samples"]["Lite"][0].update(change)
             with self.assertRaises(ValueError):
                 b.validate(data, data["conditions"])
+
+    def test_retired_paired_reports_are_not_baselines(self):
+        old = report()
+        old["samples"] = {"Off": [], "Automatic": []}
+        with self.assertRaises(ValueError):
+            b.validate(old, report()["conditions"])
 
     def test_newest_compatible(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -60,7 +64,7 @@ class Benchmark(unittest.TestCase):
             other["conditions"]["idle_seconds"] = 600
             files[2].write_text(json.dumps(other))
             broken = report()
-            broken["samples"]["Off"].pop()
+            broken["samples"]["Lite"].pop()
             files[3].write_text(json.dumps(broken))
             self.assertIsNone(b.previous(files, cfg))
             files[4].write_text(json.dumps(report()))

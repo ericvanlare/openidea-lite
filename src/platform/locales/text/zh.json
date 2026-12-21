@@ -1153,7 +1153,6 @@
   "Automated Runs": "自动化运行显示",
   "Automated by": "自动化来源：",
   "Automatic": "自动",
-  "Automatic starts installed servers when you open supported files in trusted projects. Restart OpenIDEA Lite to apply this setting to all projects.": "选择“自动”后，在受信任的项目中打开支持的文件时会启动已安装的语言服务器。重启 OpenIDEA Lite 后，此设置将应用于所有项目。",
   "Automatic (incremental)": "自动（增量）",
   "Automatic (language server first)": "自动（优先语言服务器）",
   "Automatic (projects with [tool.black])": "自动（含 [tool.black] 的项目）",

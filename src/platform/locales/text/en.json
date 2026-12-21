@@ -708,7 +708,6 @@
   "Automated Runs": "Automated Runs",
   "Automated by": "Automated by",
   "Automatic": "Automatic",
-  "Automatic starts installed servers when you open supported files in trusted projects. Restart OpenIDEA Lite to apply this setting to all projects.": "Automatic starts installed servers when you open supported files in trusted projects. Restart OpenIDEA Lite to apply this setting to all projects.",
   "Automatic (incremental)": "Automatic (incremental)",
   "Automatic (projects with [tool.black])": "Automatic (projects with [tool.black])",
   "Automatic (projects with dprint)": "Automatic (projects with dprint)",

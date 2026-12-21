@@ -44,7 +44,7 @@ python3 -B -m unittest discover -s lite -p test_patches.py
 ## Next decisions
 
 1. For loose files, investigate keeping upstream command definitions while retaining Lite's stricter effective permissions. The four-file merge experiment only measured conflicts. Before any runtime change compare actual allowed calls for every affected command and client, check nested restrictions, revocation and symlinks, and require a separate reviewed decision for any expansion. Keep paired transfers and installer behavior unchanged.
-2. Revisit Git, indexing and attention on their next upstream edits. Use a shared policy helper only where lifetime and cancellation semantics match. Preserve explicit opt-in, replacement loads, open-file reconciliation and deliberate actions. Leave [language server experiments](../docs/tickets/LITE-006-on-demand-language-servers.md) parked.
+2. Revisit Git, indexing and attention on their next upstream edits. Use a shared policy helper only where lifetime and cancellation semantics match. Preserve explicit opt-in, replacement loads, open-file reconciliation and deliberate actions. Preserve the [retirement of semantic services](SEMANTICS.md).
 3. After a successful manual comparison, consider the report for private preview. Keep [LITE-008](../docs/tickets/LITE-008-upstream-sync.md) independent review, hosted checks and repair budgets unchanged. Record accepted and retired differences in [LITE-010](../docs/tickets/LITE-010-upstream-contributions.md) and the private log.
 
 ## Verification and rollback
