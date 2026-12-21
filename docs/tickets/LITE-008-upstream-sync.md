@@ -18,7 +18,7 @@ Before paging, state the actual choice and its consequences. A missing test, a p
 
 ## Fixed snapshot
 
-At the start of the run, save the first observed Lite base and upstream tip `U` in a private, write-once record. Reuse that pair for preparation, verification, recovery and any requested exclusion. Pass `--snapshot U` to the trusted helper throughout. The Lite base must stay current. Stop on rewritten history, an already integrated snapshot or a changed common base. Without the flag both tips must still match exactly.
+At the start of the run, save the first observed Lite base and upstream tip `U` in a private, write-once record. Reuse that pair for preparation, verification, recovery and any requested exclusion. Pass `--snapshot U` to the trusted helper throughout. The Lite base must stay current. The verifier traces prior upstream parents from the first Lite commit, including merges inside PRs. Each must remain on the snapshot’s first-parent chain. Stop on rewritten history, an already integrated snapshot or a changed common base. Without the flag both tips must still match exactly.
 
 If upstream advances, keep reviewing the original candidate. Before submission have the same reviewer inspect **all** intervening commits through the current upstream tip `H`, including merged side branches. Stop if a safety fix affects the snapshot or its impact is unclear. Bind the additional verdict to the candidate, both parents and `H`. Require `--reviewed-through H` and recheck before every write. If only `H` moves, refresh the intervening review. This never grants another candidate revision.
 

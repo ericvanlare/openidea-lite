@@ -15,6 +15,8 @@ from nightly import CONFIG, REPO, check, run
 
 UPSTREAM = "https://github.com/l0ng-ai/openidea.git"
 FORK = f"https://github.com/{REPO}.git"
+# First Lite-only commit. Its descendants exclude the upstream side of each integration.
+LITE_ROOT = "8936932952ba2c3c658233d179074edc9d937708"
 # Same-path, regular file edits only. Additions, renames and deletions need review.
 BRAND = re.compile(
     r"docs/(favicon|logo/(dark|light))\.svg|src/assets/openidea-logo\.svg|"
@@ -438,6 +440,17 @@ def heads():
     return tip(FORK, "lite"), tip(UPSTREAM, "main")
 
 
+def check_history(lite, upstream):
+    # Derive the accepted upstream parents from trusted Lite history, even for
+    # integrations nested inside a topic branch. A fresh observation alone
+    # cannot detect a rewrite that took place before the run started.
+    check(run("git", "merge-base", LITE_ROOT, lite) == LITE_ROOT, "Missing Lite history")
+    edges = run("git", "rev-list", "--ancestry-path", "--boundary", f"{LITE_ROOT}..{lite}")
+    accepted = {rev[1:] for rev in edges.splitlines() if rev.startswith("-")} - {LITE_ROOT}
+    check(accepted.issubset(run("git", "rev-list", "--first-parent", upstream).splitlines()),
+          "Upstream first-parent history lost an integrated commit")
+
+
 def inputs(snapshot=None, reviewed_through=None):
     """Keep Lite current. Only an explicitly pinned upstream may advance during review."""
     for rev in (snapshot, reviewed_through):
@@ -469,6 +482,7 @@ def inputs(snapshot=None, reviewed_through=None):
             tip = current
 
     validate(upstream, tip)
+    check_history(lite, upstream)
     return (lite, upstream), recheck
 
 

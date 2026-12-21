@@ -54,6 +54,7 @@ class Sync(unittest.TestCase):
                   HOST_TEST: "// suite", TS: "old", TS_TEST: "// suite"})
         git("branch", "main")
         self.lite = change(**{CONFIG: LOCAL, ICON: "blink", "editor": "lite"})
+        self.enterContext(patch.object(sync, "LITE_ROOT", self.lite))
         git("switch", "-q", "main")
 
     def detach(self):
@@ -279,6 +280,27 @@ class Sync(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "advance"):
             sync.sync(verify=merge, auto=True, snapshot=pin)
 
+    def test_rewrite_before_first_observation_loses_prior_integration(self):
+        # The integrated commit is the second parent of a merge inside a PR.
+        integrated = change(prior="feature")
+        self.detach()
+        git("merge", "--no-ff", "-qm", "integration", integrated)
+        correction = change(note="correction")
+        git("switch", "-q", "lite")
+        git("merge", "--no-ff", "-qm", "PR", correction)
+        git("switch", "-q", "main")
+        change(next="feature")
+        sync.sync(report=True)
+        git("reset", "--hard", integrated + "^")
+        rewrite = change(other="different history")
+        for pin in (None, rewrite):
+            with self.assertRaisesRegex(SystemExit, "lost an integrated commit"):
+                sync.sync(report=True, snapshot=pin)
+        # Even retaining the old tip as a side parent isn't a first-parent extension.
+        git("merge", "--no-ff", "-qm", "side", integrated)
+        with self.assertRaisesRegex(SystemExit, "lost an integrated commit"):
+            sync.sync(report=True)
+
     def test_snapshot_rejects_side_parents_rewrites_and_moving_review_inputs(self):
         pin = change(feature="one")
         live = change(next="two")
@@ -503,6 +525,7 @@ class Sync(unittest.TestCase):
         change(**{TS: common})
         self.lite = git("rev-parse", "HEAD")
         git("branch", "-f", "lite", self.lite)
+        self.enterContext(patch.object(sync, "LITE_ROOT", self.lite))
         change(**{TS: "grant\n" + common + "\nfeature", ".github/build": "unsafe"})
         self.detach()
         sync.sync(True)
@@ -569,6 +592,7 @@ class Sync(unittest.TestCase):
         start = "guard();\n" + "\n".join(f"line{i};" for i in range(10))
         self.lite = change(**{sync.TRUST: start + "\n" + anchor})
         git("branch", "-f", "lite", self.lite)
+        self.enterContext(patch.object(sync, "LITE_ROOT", self.lite))
         shutdown = "                project.preview.stop();\n" + anchor
         change(**{sync.TRUST: start.replace("guard", "grant") + "\n" + shutdown})
         self.detach()
