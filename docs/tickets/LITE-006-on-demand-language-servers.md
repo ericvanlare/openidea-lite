@@ -1,14 +1,10 @@
 # LITE-006 · Start language servers on demand and stop them after inactivity
 
-**Engineering design · Parked** · [Roadmap](../ROADMAP.md) · [Performance](../../lite/PERFORMANCE.md)
+**Closed · Superseded by [LITE-016](LITE-016-remove-semantic-services.md)** · [Roadmap](../ROADMAP.md)
 
-## Current decision
+Lite is retiring semantic code intelligence, including the Automatic setting. No on-demand mode or eviction timer will be implemented. The original experiment below is retained for historical context.
 
-Keep the global Language servers control to two choices, **Off** (default) and **Automatic**. These correspond to `languageServers = false` and `languageServers = true` in [user settings](../../README.md#settings). No on-demand setting or eviction timer has been implemented.
-
-The design below is saved for future work. Revisit it if idle memory becomes a recurring problem in Automatic. First recheck the launch paths against current upstream. Then prototype cold startup for Go to Declaration and compare the diff with the [400-line soft budget](#scope-and-budget).
-
-## Deferred proposal
+## Archived proposal
 
 Add **On demand** as a third global mode. Open a folder, restore tabs, type, search filenames and browse Git without launching a language server. Ask for a definition or usages and Lite starts the providers attached to that document. Lite stops each server about 15 minutes after its last explicit request finishes, even with tabs open.
 

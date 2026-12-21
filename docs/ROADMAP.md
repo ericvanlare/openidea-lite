@@ -18,20 +18,23 @@ Packaging and update tests can start while nightlies run. Use the same signed, n
 
 ## Performance and maintenance
 
-| Ticket                                                                          | Status            | Next step                                                                                                                     |
-| ------------------------------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| [LITE-015 · Sustainable syncs](tickets/LITE-015-sustainable-integration.md)     | In progress       | [Endpoint pilot](tickets/LITE-015-sustainable-integration.md#pilot). Verify remote guards at the next sync.                   |
-| [LITE-011 · Window close crash](tickets/LITE-011-window-close-crash.md)         | Waiting for repro | If it recurs, [compare the crash and close logs](tickets/LITE-011-window-close-crash.md#if-it-happens-again).                 |
-| [LITE-007 · Reproducible benchmarks](tickets/LITE-007-benchmarks.md)            | Verifying         | [Idle memory results](tickets/LITE-007-benchmarks.md#ten-minute-idle-memory). Check the first two compatible nightly reports. |
-| [LITE-008 · Upstream synchronization](tickets/LITE-008-upstream-sync.md)        | Verifying         | [Fixed snapshots](tickets/LITE-008-upstream-sync.md#fixed-snapshot) and private repair drafts. Verify a live merge and build. |
-| [LITE-009 · Test isolation](tickets/LITE-009-test-isolation.md)                 | Planned           | Keep desktop prompts and relaunch tests in a dedicated macOS session.                                                         |
-| [LITE-010 · Upstream contributions](tickets/LITE-010-upstream-contributions.md) | In progress       | [Git Log](tickets/LITE-010-upstream-contributions.md#git-log) diff shrank. Verify status at sync. Link fix awaits approval.   |
+| Ticket                                                                              | Status            | Next step                                                                                                                     |
+| ----------------------------------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| [LITE-016 · Retire semantic services](tickets/LITE-016-remove-semantic-services.md) | In progress       | [Design](../lite/SEMANTICS.md). Keep filename and text search. Retire the server comparison.                                  |
+| [LITE-015 · Sustainable syncs](tickets/LITE-015-sustainable-integration.md)         | In progress       | [Endpoint pilot](tickets/LITE-015-sustainable-integration.md#pilot). Verify remote guards at the next sync.                   |
+| [LITE-011 · Window close crash](tickets/LITE-011-window-close-crash.md)             | Waiting for repro | If it recurs, [compare the crash and close logs](tickets/LITE-011-window-close-crash.md#if-it-happens-again).                 |
+| [LITE-007 · Reproducible benchmarks](tickets/LITE-007-benchmarks.md)                | Verifying         | [Idle memory results](tickets/LITE-007-benchmarks.md#ten-minute-idle-memory). Check the first two compatible nightly reports. |
+| [LITE-008 · Upstream synchronization](tickets/LITE-008-upstream-sync.md)            | Verifying         | [Fixed snapshots](tickets/LITE-008-upstream-sync.md#fixed-snapshot) and private repair drafts. Verify a live merge and build. |
+| [LITE-009 · Test isolation](tickets/LITE-009-test-isolation.md)                     | Planned           | Keep desktop prompts and relaunch tests in a dedicated macOS session.                                                         |
+| [LITE-010 · Upstream contributions](tickets/LITE-010-upstream-contributions.md)     | In progress       | [Git Log](tickets/LITE-010-upstream-contributions.md#git-log) diff shrank. Verify status at sync. Link fix awaits approval.   |
 
 ## Parked
 
 [LITE-014 · Read more file types beside Markdown](tickets/LITE-014-document-viewers.md) proposes exploring Word and Pages together after spreadsheets, then presentations. It also covers browsing ZIP files, using Quick Look for less common formats and copying selections into Markdown with a link back to the source.
 
-[LITE-006 · On-demand language servers and idle eviction](tickets/LITE-006-on-demand-language-servers.md) stays parked. [Off and Automatic](../README.md#settings) have shipped in source. The [ten-minute test](tickets/LITE-007-benchmarks.md#closing-the-last-document) recovered 547 MiB by stopping two servers after their last documents closed. The proposed first experiment would retire unused servers after a grace period.
+## Closed
+
+[LITE-006 · On-demand language servers](tickets/LITE-006-on-demand-language-servers.md) was superseded by [LITE-016](tickets/LITE-016-remove-semantic-services.md). The [memory experiment](tickets/LITE-007-benchmarks.md#closing-the-last-document) is historical.
 
 ## Landed on `lite`
 
