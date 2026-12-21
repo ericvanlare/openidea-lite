@@ -2,6 +2,7 @@ import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { LogQuery } from "@/bindings";
 import { useProject } from "@/platform/project";
+import { menuGroupItems } from "@/workbench/contributions";
 import { trackFileHistory } from "../fileRevisions";
 import { registerOpenOnRemote } from "../openOnRemote";
 import { LogView } from "../GitLog";
@@ -106,6 +107,37 @@ it("shares startup slots and reads remote links once when roots and upstream arr
     stopHistory();
     stopLinks();
     useVcs.setState({ statusLoaded: false });
+  }
+});
+
+it("keeps the selected remote link when the previous upstream replies last", async () => {
+  const root = roots[0]!;
+  const preview = () =>
+    menuGroupItems("copyPath", { paths: [root + "/a.ts"] }).find(
+      (item) => "id" in item && item.id === "vcs.copyRemoteLink",
+    );
+  const remotes = ok([
+    { name: "origin", url: "https://github.com/org/old" },
+    { name: "fork", url: "https://github.com/org/new" },
+  ]);
+  let finish!: () => void;
+  const old = new Promise<typeof remotes>((resolve) => {
+    finish = () => resolve(remotes);
+  });
+  api.read.mockReturnValueOnce(old).mockResolvedValue(remotes);
+  useVcs.setState({ roots: [root], branch: { upstream: "origin/main" } as never });
+  const stop = registerOpenOnRemote();
+  try {
+    await waitFor(() => expect(api.read).toHaveBeenCalledWith("remotes", root));
+    useVcs.setState({ branch: { upstream: "fork/topic" } as never });
+    const latest = { preview: "https://github.com/org/new/blob/topic/a.ts" };
+    await waitFor(() => expect(preview()).toMatchObject(latest));
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(preview()).toMatchObject(latest);
+  } finally {
+    finish();
+    stop();
   }
 });
 
