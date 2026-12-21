@@ -176,7 +176,28 @@ pub fn read_data_url(path: &Path, opened: &[std::path::PathBuf]) -> IdeResult<St
     if let Some(bytes) = archive_bytes(path, MAX_IMAGE_SIZE)? {
         return Ok(format!("data:{mime};base64,{}", base64(&bytes)));
     }
-    let meta = fs::metadata(path)?;
+    let mut bytes = Vec::new();
+    open_image_file(path)?.take(MAX_IMAGE_SIZE + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_IMAGE_SIZE {
+        return Err(IdeError::invalid("image is too large to preview"));
+    }
+    Ok(format!("data:{mime};base64,{}", base64(&bytes)))
+}
+
+fn open_image_file(path: &Path) -> IdeResult<File> {
+    let invalid = || IdeError::invalid(format!("{} is not a regular file", path.display()));
+    if !fs::metadata(path)?.is_file() {
+        return Err(invalid());
+    }
+    // The path can change before open. Check the handle we actually read.
+    let mut options = File::options();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, rustix::fs::OFlags::NONBLOCK.bits() as i32);
+    let file = options.read(true).open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(invalid());
+    }
     if meta.len() > MAX_IMAGE_SIZE {
         return Err(IdeError::invalid(format!(
             "{} is too large to preview ({} MiB)",
@@ -184,8 +205,7 @@ pub fn read_data_url(path: &Path, opened: &[std::path::PathBuf]) -> IdeResult<St
             meta.len() / (1024 * 1024)
         )));
     }
-    let bytes = fs::read(path)?;
-    Ok(format!("data:{mime};base64,{}", base64(&bytes)))
+    Ok(file)
 }
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -377,5 +397,28 @@ mod tests {
         fs::write(&txt, "x").unwrap();
         assert!(read_data_url(&txt, &[]).is_err());
         assert_eq!(image_mime(Path::new("a/b.svg")), Some("image/svg+xml"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn image_links_must_resolve_to_regular_files() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let image = dir.path().join("icon.svg");
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#;
+        fs::write(&image, svg).unwrap();
+        let link = dir.path().join("link.svg");
+        symlink(&image, &link).unwrap();
+        let expected = format!("data:image/svg+xml;base64,{}", base64(svg.as_bytes()));
+        assert_eq!(read_data_url(&link, &[]).unwrap(), expected);
+
+        let zip = dir.path().join("images.zip");
+        crate::archive::tests::write_zip(&zip, &[("icon.svg", svg)]);
+        assert_eq!(read_data_url(&crate::archive_entry_path(&zip, "icon.svg"), &[]).unwrap(), expected);
+
+        let device = dir.path().join("device.svg");
+        symlink("/dev/null", &device).unwrap();
+        assert!(read_data_url(&device, &[]).is_err());
     }
 }
