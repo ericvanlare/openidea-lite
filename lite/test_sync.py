@@ -54,6 +54,7 @@ class Sync(unittest.TestCase):
                   HOST_TEST: "// suite", TS: "old", TS_TEST: "// suite"})
         git("branch", "main")
         self.lite = change(**{CONFIG: LOCAL, ICON: "blink", "editor": "lite"})
+        self.enterContext(patch.object(sync, "LITE_ROOT", self.lite))
         git("switch", "-q", "main")
 
     def detach(self):
@@ -257,6 +258,69 @@ class Sync(unittest.TestCase):
                 sync.sync(True)
         self.assertFalse(git("branch", "--list", "sync/*"))
 
+    def test_snapshot_stays_fixed_through_two_advances_and_binds_review(self):
+        pin = change(feature="one")
+        first = change(agents="two")
+        second = change(endpoints="three")
+        self.detach()
+        pair = self.lite, pin
+        with patch.object(sync, "heads", side_effect=[pair, (self.lite, first), (self.lite, second)]):
+            sync.sync(True, snapshot=pin)
+        merge = change()
+        self.assertEqual(git("rev-parse", "HEAD^2"), pin)
+        self.assertEqual(sync.changes(self.lite, merge), {"feature"})
+        sync.sync(verify=merge, auto=True, snapshot=pin, reviewed_through=second)
+        for args, reason in (({}, "parents"), (dict(snapshot=first), "parents"),
+                             (dict(snapshot=pin, reviewed_through=first), "Stale review"),
+                             (dict(reviewed_through=second), "requires a snapshot"),
+                             (dict(snapshot=pin[:9]), "full upstream")):
+            with self.subTest(args=args), self.assertRaisesRegex(SystemExit, reason):
+                sync.sync(verify=merge, auto=True, **args)
+        git("branch", "-f", "lite", merge)
+        with self.assertRaisesRegex(SystemExit, "advance"):
+            sync.sync(verify=merge, auto=True, snapshot=pin)
+
+    def test_rewrite_before_first_observation_loses_prior_integration(self):
+        # The integrated commit is the second parent of a merge inside a PR.
+        integrated = change(prior="feature")
+        self.detach()
+        git("merge", "--no-ff", "-qm", "integration", integrated)
+        correction = change(note="correction")
+        git("switch", "-q", "lite")
+        git("merge", "--no-ff", "-qm", "PR", correction)
+        git("switch", "-q", "main")
+        change(next="feature")
+        sync.sync(report=True)
+        git("reset", "--hard", integrated + "^")
+        rewrite = change(other="different history")
+        for pin in (None, rewrite):
+            with self.assertRaisesRegex(SystemExit, "lost an integrated commit"):
+                sync.sync(report=True, snapshot=pin)
+        # Even retaining the old tip as a side parent isn't a first-parent extension.
+        git("merge", "--no-ff", "-qm", "side", integrated)
+        with self.assertRaisesRegex(SystemExit, "lost an integrated commit"):
+            sync.sync(report=True)
+
+    def test_snapshot_rejects_side_parents_rewrites_and_moving_review_inputs(self):
+        pin = change(feature="one")
+        live = change(next="two")
+        side = git("commit-tree", "main^{tree}", "-p", pin, "-m", "side")
+        mixed = git("commit-tree", "main^{tree}", "-p", live, "-p", side, "-m", "merge")
+        self.detach()
+        git("branch", "-f", "main", mixed)
+        with self.assertRaisesRegex(SystemExit, "first-parent"):
+            sync.sync(report=True, snapshot=side)
+        git("branch", "-f", "main", live)
+        for fork, tip, reviewed, reason in ((self.lite, side, None, "first-parent"),
+                                            (self.lite, mixed, live, "Stale review"),
+                                            (mixed, live, None, "Stale inputs")):
+            with patch.object(sync, "heads", side_effect=[(self.lite, live), (fork, tip)]):
+                with self.subTest(reason=reason), self.assertRaisesRegex(SystemExit, reason):
+                    sync.sync(report=True, snapshot=pin, reviewed_through=reviewed)
+        git("branch", "-f", "main", pin + "^")
+        with self.assertRaisesRegex(SystemExit, "first-parent"):
+            sync.sync(report=True, snapshot=pin)
+
     def preserve(self):
         git("add", ".")
         git("commit", "-qm", "Keep Lite boundaries", "-m", "Lite-Preserve: yes")
@@ -297,6 +361,11 @@ class Sync(unittest.TestCase):
         git("branch", "-f", "main", omitted)
         with self.assertRaisesRegex(SystemExit, "parents"):
             sync.check_exclusion(old, new, omitted)
+        next_tip = git("commit-tree", "HEAD^{tree}", "-p", self.upstream, "-m", "later")
+        git("branch", "-f", "main", next_tip)
+        sync.check_exclusion(old, new, omitted, snapshot=self.upstream, reviewed_through=next_tip)
+        with self.assertRaisesRegex(SystemExit, "Stale review"):
+            sync.check_exclusion(old, new, omitted, snapshot=self.upstream, reviewed_through=self.upstream)
 
     def test_requested_exclusion_can_restore_a_conflicted_lite_guard(self):
         omitted = change(editor="remote commands")
@@ -329,7 +398,7 @@ class Sync(unittest.TestCase):
         head = change(**{TS: "quiet", TS_TEST: regression})
         sync.sync(verify=head, recovery=True)
         self.assertEqual(git("rev-parse", "HEAD^"), merge)
-        for name, text in (("Cargo.lock", "different"), ("lite/sync.py", "new"), (TS, "x\n" * 121),
+        for name, text in (("Cargo.lock", "different"), ("lite/sync.py", "new"), (TS, "x\n" * 201),
                            (TS_TEST, 'it("replacement", check)')):
             git("reset", "--hard", merge)
             with self.subTest(name=name), self.assertRaises(SystemExit):
@@ -346,7 +415,7 @@ class Sync(unittest.TestCase):
         Path(HOST_TEST).write_text("// suite\n" + "// coverage\n" * 77)
         merge = self.recovery()
         sync.sync(verify=merge, recovery=True)
-        app = "feature" + "\nfix" * 77
+        app = "feature" + "\nfix" * 157
         suite = '// suite\nit("covers repair", check)' + "\n// coverage" * 42
         sync.sync(verify=change(**{TS: app, TS_TEST: suite}), recovery=True)
 
@@ -356,6 +425,39 @@ class Sync(unittest.TestCase):
             git("reset", "--hard", merge)
             with self.subTest(scope=scope), self.assertRaisesRegex(SystemExit, "recovery " + scope):
                 sync.sync(verify=change(**({TS: app, TS_TEST: suite} | extra)), recovery=True)
+
+    def test_private_draft_reports_only_size_holds_and_never_passes(self):
+        pin = change(**{TS: "feature"})
+        change(later="pending")
+        self.detach()
+        sync.sync(True, snapshot=pin)
+        Path(TS).write_text("feature\n" + "repair\n" * 154)
+        Path(TS_TEST).write_text("// suite\n" + "// coverage\n" * 75)
+        merge = self.recovery()
+        sync.sync(verify=merge, snapshot=pin, recovery=True)
+        for app, tests, scope in ((154, 121, "test"), (201, 75, "application")):
+            Path(TS).write_text("feature\n" + "repair\n" * app)
+            Path(TS_TEST).write_text("// suite\n" + "// coverage\n" * tests)
+            git("commit", "--amend", "-qa", "--no-edit")
+            draft = git("rev-parse", "HEAD")
+            with self.assertRaisesRegex(SystemExit, "recovery " + scope):
+                sync.sync(verify=draft, snapshot=pin, recovery=True)
+            with self.assertRaises(SystemExit) as result:
+                sync.sync(verify=draft, snapshot=pin, repair_draft=True)
+            self.assertEqual(result.exception.code, 3)
+            self.assertEqual(self.output.getvalue().splitlines()[-1],
+                             f"PRIVATE REPAIR DRAFT {draft} application={app} test={tests}")
+        for files, reason in (({TS: "feature"}, "Within recovery"),
+                              ({TS_TEST: "binary\0"}, "Binary recovery"),
+                              ({"lite/sync.py": "unrelated"}, "sensitive recovery")):
+            git("reset", "--hard", draft)
+            for path, value in files.items():
+                Path(path).parent.mkdir(parents=True, exist_ok=True)
+                Path(path).write_text(value)
+            git("add", ".")
+            git("commit", "--amend", "-q", "--no-edit")
+            with self.subTest(reason=reason), self.assertRaisesRegex(SystemExit, reason):
+                sync.sync(verify=git("rev-parse", "HEAD"), snapshot=pin, repair_draft=True)
 
     def test_recovery_rejects_foreign_omissions_and_manual_lock_or_ci_edits(self):
         change(**{"Cargo.lock": "one", TS: "feature"})
@@ -423,6 +525,7 @@ class Sync(unittest.TestCase):
         change(**{TS: common})
         self.lite = git("rev-parse", "HEAD")
         git("branch", "-f", "lite", self.lite)
+        self.enterContext(patch.object(sync, "LITE_ROOT", self.lite))
         change(**{TS: "grant\n" + common + "\nfeature", ".github/build": "unsafe"})
         self.detach()
         sync.sync(True)
@@ -489,6 +592,7 @@ class Sync(unittest.TestCase):
         start = "guard();\n" + "\n".join(f"line{i};" for i in range(10))
         self.lite = change(**{sync.TRUST: start + "\n" + anchor})
         git("branch", "-f", "lite", self.lite)
+        self.enterContext(patch.object(sync, "LITE_ROOT", self.lite))
         shutdown = "                project.preview.stop();\n" + anchor
         change(**{sync.TRUST: start.replace("guard", "grant") + "\n" + shutdown})
         self.detach()

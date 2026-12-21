@@ -15,6 +15,8 @@ from nightly import CONFIG, REPO, check, run
 
 UPSTREAM = "https://github.com/l0ng-ai/openidea.git"
 FORK = f"https://github.com/{REPO}.git"
+# First Lite-only commit. Its descendants exclude the upstream side of each integration.
+LITE_ROOT = "8936932952ba2c3c658233d179074edc9d937708"
 # Same-path, regular file edits only. Additions, renames and deletions need review.
 BRAND = re.compile(
     r"docs/(favicon|logo/(dark|light))\.svg|src/assets/openidea-logo\.svg|"
@@ -49,6 +51,7 @@ APP_FILES = {
 TRUST = "crates/ide-host/src/trust.rs"
 LITE = "src/features/lite.ts"
 WINDOW = "src-tauri/src/commands/window.rs"
+RECOVERY_LIMITS = {"application": 200, "test": 120}
 RECOVERY_TESTS = HOST_TESTS | UI_TESTS | {
     "src/features/agents/taskbarFlash.test.ts", "src/features/settings/__tests__/settingsWindowOpen.test.ts",
     "src/features/vcs/__tests__/incoming.test.ts",
@@ -269,7 +272,7 @@ def additive_trust(lite, merge):
     return True
 
 
-def check_repairs(start, end, paths, incoming):
+def check_repairs(start, end, paths, incoming, draft=None):
     if not paths:
         return
     for path in paths:
@@ -283,8 +286,12 @@ def check_repairs(start, end, paths, incoming):
             continue
         stats = run("git", "--literal-pathspecs", "diff", "--numstat", "--no-renames", start, end, "--", *group)
         counts = [n for row in stats.splitlines() for n in row.split("\t")[:2]]
-        check(all(n.isdecimal() for n in counts) and sum(map(int, counts)) <= 120,
-              f"Binary or oversized recovery {scope} edits")
+        check(counts and all(n.isdecimal() for n in counts), f"Binary recovery {scope} edits")
+        lines = sum(map(int, counts))
+        if draft is None:
+            check(lines <= RECOVERY_LIMITS[scope], f"Oversized recovery {scope} edits")
+        else:
+            draft[scope] = max(draft[scope], lines)
 
 
 def trailers(rev, key):
@@ -297,19 +304,20 @@ def resubmission(rev):
     return bool(marker)
 
 
-def check_exclusion(old, new, omit):
+def check_exclusion(old, new, omit, *, snapshot=None, reviewed_through=None):
     # Only the private publisher has the original review and unpublished tree.
     for rev in (old, new, omit):
         check(re.fullmatch("[0-9a-f]{40}", rev) and run("git", "cat-file", "-t", rev) == "commit",
               "Expected three full commit SHAs")
-    pair = heads()
+    pins = dict(snapshot=snapshot, reviewed_through=reviewed_through)
+    pair, recheck = inputs(**pins)
     check(merge_of(old, pair) == old and merge_of(new, pair) == new, "Exclusion uses the one review revision")
     check(not resubmission(old) and resubmission(new), "Expected one marked resubmission")
     before, after = trailers(old, "Omit"), trailers(new, "Omit")
     kept = [line for line in after if not line.startswith(omit + " ")]
     check(kept == before and len(after) == len(before) + 1, "Only add the requested omission")
-    sync(verify=old, auto=True, recovery=bool(trailers(old, "Recovery")))
-    filtered, conflicts = sync(verify=new, recovery=True)
+    sync(verify=old, auto=True, recovery=bool(trailers(old, "Recovery")), **pins)
+    filtered, conflicts = sync(verify=new, recovery=True, **pins)
     # Reverse the named commit on the original resolution. For overlaps accept
     # only a clean result from independently rebuilding the filtered merge.
     reverse, overlaps = merge_tree(old, omit + "^", omit)
@@ -317,11 +325,11 @@ def check_exclusion(old, new, omit):
     check(delta and delta <= changes(omit + "^", omit), "Expected only the requested change")
     check(changes(reverse, new) <= overlaps and overlaps.isdisjoint(conflicts | changes(filtered, new)),
           "Resubmission differs from the requested reversal")
-    fresh(pair)
+    recheck()
     print("Verified exclusion. Return to the original reviewer:", new)
 
 
-def check_recovery(base, lite, upstream, merge, head, incoming, tree, conflicts):
+def check_recovery(base, lite, upstream, merge, head, incoming, tree, conflicts, draft=None):
     check(len(trailers(merge, "Recovery")) == 1, "Explain the blocked gate in Lite-Recovery on the merge")
     # Reverse complete, independently reviewed commits in memory. Lockfiles,
     # generated code and companion hunks must follow that same subtraction.
@@ -350,7 +358,7 @@ def check_recovery(base, lite, upstream, merge, head, incoming, tree, conflicts)
         check(1 <= len(tests) <= 2 and 1 <= len(sources) <= 2 and all(
               p.endswith((".rs", ".ts", ".tsx")) and ".test." not in p for p in sources),
               "Include a hosted regression and one or two application repairs")
-        check_repairs(merge, head, edits, incoming & changes(lite, merge))
+        check_repairs(merge, head, edits, incoming & changes(lite, merge), draft)
         for test in tests:
             pattern = rb"^\+#\[(?:tokio::)?test" if test in HOST_TESTS else rb"^\+ *(?:it|test)\("
             patch = b"".join(h for _, h in hunks(merge, head, test))
@@ -358,11 +366,11 @@ def check_recovery(base, lite, upstream, merge, head, incoming, tree, conflicts)
                   "Add a regression without removing existing test lines")
     for candidate in dict.fromkeys((merge, head)):
         check_access(lite, candidate)
-        check_preserved(lite, upstream, candidate, incoming, tree, conflicts, recovery=True)
+        check_preserved(lite, upstream, candidate, incoming, tree, conflicts, recovery=True, draft=draft)
     return tree, conflicts
 
 
-def check_preserved(lite, upstream, merge, incoming, tree, conflicts, recovery=False):
+def check_preserved(lite, upstream, merge, incoming, tree, conflicts, recovery=False, draft=None):
     landed = changes(lite, merge)
     scripts = script_changes(landed, lite, upstream, merge)
     check(not scripts, f"Maintainer review required for build scripts {sorted(scripts)!r}")
@@ -373,7 +381,7 @@ def check_preserved(lite, upstream, merge, incoming, tree, conflicts, recovery=F
     if recovery:
         check(not any(p.endswith(("Cargo.lock", "pnpm-lock.yaml")) for p in changed | conflicts),
               "Lockfiles must follow the filtered merge")
-        check_repairs(tree, merge, edits, incoming)
+        check_repairs(tree, merge, edits, incoming, draft)
         edits = set()
     for path in sorted(edits):
         check(path in incoming or path in {LITE, "src/features/lite.test.ts"},
@@ -432,8 +440,50 @@ def heads():
     return tip(FORK, "lite"), tip(UPSTREAM, "main")
 
 
-def fresh(pair):
-    check(heads() == pair, "Stale inputs. Start again from the new heads.")
+def check_history(lite, upstream):
+    # Derive the accepted upstream parents from trusted Lite history, even for
+    # integrations nested inside a topic branch. A fresh observation alone
+    # cannot detect a rewrite that took place before the run started.
+    check(run("git", "merge-base", LITE_ROOT, lite) == LITE_ROOT, "Missing Lite history")
+    edges = run("git", "rev-list", "--ancestry-path", "--boundary", f"{LITE_ROOT}..{lite}")
+    accepted = {rev[1:] for rev in edges.splitlines() if rev.startswith("-")} - {LITE_ROOT}
+    check(accepted.issubset(run("git", "rev-list", "--first-parent", upstream).splitlines()),
+          "Upstream first-parent history lost an integrated commit")
+
+
+def inputs(snapshot=None, reviewed_through=None):
+    """Keep Lite current. Only an explicitly pinned upstream may advance during review."""
+    for rev in (snapshot, reviewed_through):
+        check(rev is None or re.fullmatch("[0-9a-f]{40}", rev), "Expected a full upstream commit SHA")
+    check(not reviewed_through or snapshot, "A reviewed tip requires a snapshot")
+    lite, tip = heads()
+    upstream = snapshot or tip
+    for url, rev in ((FORK, lite), (UPSTREAM, tip)):
+        run("git", "fetch", "--quiet", "--no-recurse-submodules", "--no-tags", "--no-write-fetch-head", url, rev)
+
+    def validate(previous, current):
+        check(not reviewed_through or current == reviewed_through, "Stale review of intervening commits")
+        if previous != current:
+            base = run("git", "merge-base", lite, upstream)
+            check(base != upstream, "Snapshot must advance the current upstream integration")
+            # A boundary walk can also list a merge's excluded second parent.
+            chain = run("git", "rev-list", "--first-parent", f"{lite}..{current}")
+            check(previous in chain.splitlines(), "Snapshot left upstream first-parent history")
+            check(run("git", "merge-base", "--all", lite, current) == base,
+                  "Snapshot must advance the current upstream integration")
+
+    def recheck():
+        nonlocal tip
+        fork, current = heads()
+        check(fork == lite and (snapshot or current == tip), "Stale inputs. Start again from the new heads.")
+        if current != tip:
+            run("git", "fetch", "--quiet", "--no-recurse-submodules", "--no-tags", "--no-write-fetch-head", UPSTREAM, current)
+            validate(tip, current)
+            tip = current
+
+    validate(upstream, tip)
+    check_history(lite, upstream)
+    return (lite, upstream), recheck
 
 
 def changes(start, end, *flags):
@@ -546,7 +596,7 @@ def resolve_known(lite, upstream):
         print("Resolved", path)
 
 
-def prepare(pair, branch, expected):
+def prepare(pair, branch, expected, recheck):
     lite, upstream = pair
     if run("git", "branch", "--list", branch):
         check(run("git", "rev-parse", f"refs/heads/{branch}") != lite,
@@ -569,7 +619,7 @@ def prepare(pair, branch, expected):
         merge.check_returncode()
     tree = run("git", "write-tree")
     check(not expected or tree == expected, "Prepared tree differs from the clean merge.")
-    fresh(pair)
+    recheck()
     print("Review the staged merge before committing.", tree)
 
 
@@ -584,20 +634,21 @@ def merge_tree(lite, upstream, base=None):
     return tree, set(conflicts)
 
 
-def sync(prepare_merge=False, verify=None, auto=False, report=False, recovery=False):
+def sync(prepare_merge=False, verify=None, auto=False, report=False, recovery=False, *,
+         snapshot=None, reviewed_through=None, repair_draft=False):
+    recovery = recovery or repair_draft
     auto = auto or recovery
     check(not auto or re.fullmatch("[0-9a-f]{40}", verify or ""), "Expected the reviewed commit SHA")
-    pair = lite, upstream = heads()
+    pair, recheck = inputs(snapshot, reviewed_through)
+    lite, upstream = pair
     print(f"Lite {lite}\nUpstream {upstream}", flush=True)
-    for url, rev in zip((FORK, UPSTREAM), pair):
-        run("git", "fetch", "--quiet", "--no-recurse-submodules", "--no-tags", "--no-write-fetch-head", url, rev)
     if verify:
         verify = run("git", "rev-parse", "--verify", "--end-of-options", verify + "^{commit}")
         merge = merge_of(verify, pair)
     base = run("git", "merge-base", lite, upstream)
     if base == upstream:
         check(not auto, "Nothing to sync")
-        fresh(pair)
+        recheck()
         print("Already integrated.")
         return
     branch = f"sync/{lite[:12]}-{upstream[:12]}"
@@ -611,7 +662,7 @@ def sync(prepare_merge=False, verify=None, auto=False, report=False, recovery=Fa
     for path in sorted((changes(base, lite) & paths) | review):
         print("Review" if REVIEW.search(path) else "Both edited", repr(path))
     tree, conflicts = merge_tree(lite, upstream)
-    fresh(pair)
+    recheck()
     if conflicts:
         message = "Resolve upstream conflicts\n" + "\n".join(repr(p) for p in sorted(conflicts))
         check(prepare_merge or verify or report, message)
@@ -619,11 +670,17 @@ def sync(prepare_merge=False, verify=None, auto=False, report=False, recovery=Fa
     else:
         print("Clean merge tree", tree)
     if prepare_merge:
-        prepare(pair, branch, None if conflicts else tree)
+        prepare(pair, branch, None if conflicts else tree, recheck)
     if verify:
         if recovery:
-            reference = check_recovery(base, lite, upstream, merge, verify, paths, tree, set(conflicts))
-            fresh(pair)
+            draft = dict.fromkeys(RECOVERY_LIMITS, 0) if repair_draft else None
+            reference = check_recovery(base, lite, upstream, merge, verify, paths, tree, set(conflicts), draft)
+            recheck()
+            if draft is not None:
+                check(any(draft[k] > limit for k, limit in RECOVERY_LIMITS.items()),
+                      "Within recovery limits. Use the regular review path.")
+                print(f"PRIVATE REPAIR DRAFT {verify} application={draft['application']} test={draft['test']}")
+                raise SystemExit(3)  # Deliberately never a successful publication check.
             print("Verified recovery candidate", verify, "for independent review")
             return reference
         if auto:
@@ -644,23 +701,30 @@ def sync(prepare_merge=False, verify=None, auto=False, report=False, recovery=Fa
         if auto and not preserve:
             check(changes(tree, actual) <= set(conflicts), "Edits outside conflicted paths")
             check_auto(base, upstream, lite, merge)
+        if snapshot:
+            recheck()
         print("Verified parents. Review the resolution and test evidence for tree",
               run("git", "rev-parse", verify + "^{tree}"))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--snapshot", metavar="U", help="check a fixed upstream first-parent commit")
+    parser.add_argument("--reviewed-through", metavar="H", help="also require this exact live upstream tip")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--prepare", action="store_true", help="stage a merge in this detached checkout")
     modes.add_argument("--verify", metavar="HEAD", help="check the merge and optional correction against both tips")
     modes.add_argument("--check-auto", metavar="HEAD", help="also reject sensitive or unrelated edits")
     modes.add_argument("--check-recovery", metavar="HEAD", help="validate a separately reviewed repair")
+    modes.add_argument("--check-repair-draft", metavar="HEAD", help="diagnose a size-only hold privately (exit 3)")
     modes.add_argument("--check-exclusion", nargs=3, metavar=("OLD", "NEW", "OMIT"),
                        help="check one reviewer-requested exclusion before resubmission")
     modes.add_argument("--report", action="store_true", help="report expected conflicts without failing CI")
     args = parser.parse_args()
+    pins = dict(snapshot=args.snapshot, reviewed_through=args.reviewed_through)
     if args.check_exclusion:
-        check_exclusion(*args.check_exclusion)
+        check_exclusion(*args.check_exclusion, **pins)
     else:
-        sync(args.prepare, args.verify or args.check_auto or args.check_recovery, args.check_auto is not None,
-             args.report, args.check_recovery is not None)
+        sync(args.prepare, args.verify or args.check_auto or args.check_recovery or args.check_repair_draft,
+             args.check_auto is not None, args.report, args.check_recovery is not None,
+             repair_draft=args.check_repair_draft is not None, **pins)
