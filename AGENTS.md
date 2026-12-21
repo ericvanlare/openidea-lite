@@ -11,6 +11,11 @@ and metrics; `DESIGN.md` and `PRODUCT.md` describe the design system and who the
 Never push directly to `lite` or bypass branch protection. Only open a PR against upstream
 (`l0ng-ai/openidea`) when the user explicitly asks for an upstream contribution.
 
+Prefer a Lite setting that leaves upstream code dormant. Otherwise use upstream's
+implementation with a Lite default at the point of activation. Check quiet startup,
+explicit opt-in and restricted roots before dropping a guard. For unavoidable patches,
+record the reason and [what would let us remove them](docs/tickets/LITE-010-upstream-contributions.md).
+
 1. Verify that `origin` fetches from and pushes to the fork. Run `git fetch origin lite`
    and start a separate worktree from `origin/lite`. Reserve `sync/*` for automated upstream syncs.
 2. Review the diff, run the relevant checks below and push only the topic branch to `origin`.

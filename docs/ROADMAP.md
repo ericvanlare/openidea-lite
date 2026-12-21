@@ -22,9 +22,9 @@ Packaging and update tests can start while nightlies run. Use the same signed, n
 | ------------------------------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | [LITE-011 · Window close crash](tickets/LITE-011-window-close-crash.md)         | Waiting for repro | If it recurs, [compare the crash and close logs](tickets/LITE-011-window-close-crash.md#if-it-happens-again).                 |
 | [LITE-007 · Reproducible benchmarks](tickets/LITE-007-benchmarks.md)            | Verifying         | [Idle memory results](tickets/LITE-007-benchmarks.md#ten-minute-idle-memory). Check the first two compatible nightly reports. |
-| [LITE-008 · Upstream synchronization](tickets/LITE-008-upstream-sync.md)        | Verifying         | [Fixed snapshots](tickets/LITE-008-upstream-sync.md#fixed-snapshot) and private repair drafts. Verify a live merge.           |
+| [LITE-008 · Upstream synchronization](tickets/LITE-008-upstream-sync.md)        | Verifying         | [Fixed snapshots](tickets/LITE-008-upstream-sync.md#fixed-snapshot) and private repair drafts. Verify a live merge and build. |
 | [LITE-009 · Test isolation](tickets/LITE-009-test-isolation.md)                 | Planned           | Keep desktop prompts and relaunch tests in a dedicated macOS session.                                                         |
-| [LITE-010 · Upstream contributions](tickets/LITE-010-upstream-contributions.md) | Planned           | Evaluate duplicate Git reads and refreshes for an upstream fix.                                                               |
+| [LITE-010 · Upstream contributions](tickets/LITE-010-upstream-contributions.md) | In progress       | [Remote links](tickets/LITE-010-upstream-contributions.md#git-remote-links) used 144 reads vs. 288 in a test.                 |
 
 ## Parked
 
