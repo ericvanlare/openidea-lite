@@ -80,7 +80,9 @@ it("keeps text and filename queries without symbol tabs, commands or menu entrie
     expect(parseCommand("/classes A")).toBeNull();
     expect(parseCommand("/sym")).toBeNull();
     expect(parseCommand("/files A")).toMatchObject({ kind: "run", tab: "files" });
-    expect(hiddenMenuEntries()).toContain("navigate.gotoSymbol");
+    expect(hiddenMenuEntries()).toEqual(
+      expect.arrayContaining(["navigate.gotoSymbol", "view.showBytecode", "analyzeCode"]),
+    );
     expect(hiddenMenuEntries()).not.toContain("navigate.gotoFile");
     const tabs = searchTabs().map((tab) => tab.id);
     for (const tab of ["classes", "symbols"] as const) {

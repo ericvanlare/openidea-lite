@@ -928,6 +928,7 @@ export function hiddenMenuEntries(settings: WorkflowSettings = workflowSettings(
       "find.structural",
       "find.replaceStructural",
       "refactor",
+      "view.showBytecode",
       "navigate.gotoClass",
       "navigate.gotoSymbol",
       "navigate.declaration",
@@ -961,8 +962,7 @@ export function hiddenMenuEntries(settings: WorkflowSettings = workflowSettings(
       "code.optimizeImports",
       "code.cleanup",
       "analyze.inspectCode",
-      "analyze.inspectFile",
-      "analyze.locateDuplicates",
+      "analyzeCode",
     );
   return hidden;
 }
