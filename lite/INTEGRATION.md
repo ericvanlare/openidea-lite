@@ -38,7 +38,7 @@ Run from the root of a trusted checkout with Python 3.11+ and Git supporting `--
 
 ```sh
 python3 -B lite/patches.py "$LITE_SHA" "$UPSTREAM_SHA"
-python3 -B -m unittest discover -s lite -p test_sync.py -k advisory
+python3 -B -m unittest discover -s lite -p test_patches.py
 ```
 
 ## Next decisions
