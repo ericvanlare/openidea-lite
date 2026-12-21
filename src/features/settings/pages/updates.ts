@@ -101,13 +101,13 @@ const IDE_KEYWORDS = ["upgrade", "version", "GitHub", "CNB", "channel", "nightly
 const LANGUAGE_SERVER_KEYWORDS = ["language server", "LSP", "debugger", "download"];
 
 /** System Settings › Updates; without OpenIDEA's own updates (`ide` false) only the language servers' section. */
-export function updatesPage(ide: boolean): PageSpec {
+export function updatesPage(ide: boolean, lite = false): PageSpec {
   return {
     id: "general.updates",
     title: "Updates",
     order: 3,
-    keywords: ["update", "automatic", ...(ide ? IDE_KEYWORDS : []), ...LANGUAGE_SERVER_KEYWORDS],
-    sections: ide ? [IDE_UPDATES, LANGUAGE_SERVER_UPDATES] : [LANGUAGE_SERVER_UPDATES],
+    keywords: ["update", "automatic", ...(ide ? IDE_KEYWORDS : []), ...(lite ? [] : LANGUAGE_SERVER_KEYWORDS)],
+    sections: [...(ide ? [IDE_UPDATES] : []), ...(lite ? [] : [LANGUAGE_SERVER_UPDATES])],
   };
 }
 

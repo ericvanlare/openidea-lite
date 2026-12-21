@@ -20,14 +20,11 @@ The versioned starter configuration lives in `lite/settings.toml`. Install it on
 
 | Global key in `[lite]` | Default | When enabled                                                                                |
 | ---------------------- | ------- | ------------------------------------------------------------------------------------------- |
-| `backgroundIndexing`   | false   | Use the normal persistent file and symbol index                                             |
-| `languageServers`      | false   | Allow upstream language servers for opened documents subject to trust                       |
-| `diagnostics`          | false   | Show diagnostics from enabled producers, including the Problems view and tree underlines    |
 | `buildDiscovery`       | false   | Activate build models, run integrations and automatic build discovery                       |
 | `dependencyDiscovery`  | false   | Enable automatic library and package discovery within active integrations                   |
 | `notifications`        | false   | Allow normal background notification delivery, subject to ordinary notification preferences |
 
-Each switch grants permission for its subsystem. A switch does not enable other switches. Features with multiple prerequisites require all of them. For instance a server can offer navigation with its diagnostic output hidden. A server or build explicitly enabled by the user can do its own internal dependency resolution. These controls apply to IDE-initiated work, not commands the user runs in the terminal. Keep explicit command outcomes, trust prompts, destructive-operation confirmations and unsaved-edit conflicts visible.
+[LITE-016](lite/SEMANTICS.md) fixes local Lite projects to in-memory filenames, without symbol indexing, language servers or automatic code diagnostics. Legacy switches are ignored. Explicit builds, plugins and external commands have their own behavior. Keep explicit command outcomes, trust prompts, destructive-operation confirmations and unsaved-edit conflicts visible.
 
 The global `[lite]` preference `markdownFormattingToolbar` defaults to false. It controls the formatting and table action bars in Markdown Live Preview. The independent global preference `markdownSyntaxReveal` defaults to true. Live Preview keeps editable inline Markdown, ATX and Setext heading markers, prose blockquote prefixes, list prefixes and fenced code (including the delimiters and info string) in ProseMirror text. Decorations hide delimiters on inactive lines and preserve styling when they appear. Cursor movement leaves the document and undo history intact. Copy and Cut export Markdown, using the backing source for Select All and balanced Markdown for partial selections.
 

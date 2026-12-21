@@ -1,4 +1,5 @@
 /** Three-pane merge editor: Yours | Result | Theirs, after IntelliJ's merge tool. */
+import { isLiteDesktop } from "@/platform/lite";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { setDiagnostics } from "@codemirror/lint";
 import { LanguageSupport } from "@codemirror/language";
@@ -456,7 +457,7 @@ export function MergeEditor({ input }: { input: EditorInput }) {
         mergeHistory,
         embeddedEditorExtensions(path),
         formatAsFile.of(path),
-        mergeResultDiagnostics(path, supportsImportResolve),
+        isLiteDesktop() ? [] : mergeResultDiagnostics(path, supportsImportResolve),
         supportsImportResolve ? snapshotImportsCleanup.of(deduplicateJavaImports) : [],
         lang,
         resultMarks(words),

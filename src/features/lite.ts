@@ -1,14 +1,15 @@
 import type { LiteSettings } from "@/bindings";
 
 // Decide before registration. Even a hidden tool window can subscribe to project opens.
-export function enabledInLite(name: string, policy: LiteSettings): boolean {
+export function enabledInLite(name: string, policy?: LiteSettings | null): boolean {
   switch (name) {
     case "editor-lsp":
-      return policy.languageServers === true || policy.diagnostics === true;
+    case "code-insight":
+    case "analysis":
     case "lsp-messages":
-      return policy.languageServers === true;
     case "tools":
-      return policy.languageServers === true && policy.dependencyDiscovery === true;
+    case "tools.settings":
+      return false;
     case "run":
     case "run-anything":
     case "build":
@@ -21,7 +22,7 @@ export function enabledInLite(name: string, policy: LiteSettings): boolean {
     case "aspnet":
     case "logcat":
     case "android-preview":
-      return policy.buildDiscovery === true;
+      return policy?.buildDiscovery === true;
     case "dependencies":
     case "libraries":
     case "django":
@@ -29,9 +30,9 @@ export function enabledInLite(name: string, policy: LiteSettings): boolean {
     case "graphql":
     case "rails":
     case "pytest":
-      return policy.dependencyDiscovery === true;
+      return policy?.dependencyDiscovery === true;
     case "whats-new":
-      return policy.notifications === true;
+      return policy?.notifications === true;
     default:
       return true;
   }

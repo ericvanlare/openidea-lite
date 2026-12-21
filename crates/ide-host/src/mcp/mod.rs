@@ -69,6 +69,21 @@ fn tool_groups(local_desktop: bool) -> Vec<(&'static str, Vec<tool::Tool>)> {
         ("Database", database::tools()),
     ];
     if local_desktop {
+        // The same registry serves discovery and direct calls, including background projects.
+        groups.retain(|(group, _)| *group != "Code Insight");
+        for (_, tools) in &mut groups {
+            tools.retain(|tool| {
+                !matches!(
+                    tool.metadata.name.as_str(),
+                    "search_symbol"
+                        | "rename_refactoring"
+                        | "optimize_imports"
+                        | "reformat_file"
+                        | "get_file_problems"
+                        | "get_project_problems"
+                )
+            });
+        }
         groups.push(("Dev Containers", devcontainer::tools()));
     }
     groups.push(("Automations", automations::tools()));
@@ -515,6 +530,27 @@ impl Registry {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn lite_mcp_keeps_text_search_without_semantic_tools() {
+        let desktop = super::tools(true);
+        let stock = super::tools(false);
+        for name in ["search_file", "search_text", "search_regex", "apply_patch"] {
+            assert!(desktop.iter().any(|t| t.metadata.name == name));
+        }
+        for name in [
+            "search_symbol",
+            "check_files",
+            "rename_refactoring",
+            "optimize_imports",
+            "reformat_file",
+            "get_file_problems",
+            "get_project_problems",
+        ] {
+            assert!(stock.iter().any(|t| t.metadata.name == name));
+            assert!(!desktop.iter().any(|t| t.metadata.name == name));
+        }
+    }
+
     #[test]
     fn restricted_mode_excludes_execution_tools() {
         let mut tool = super::tools(false).remove(0).metadata;

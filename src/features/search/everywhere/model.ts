@@ -2,6 +2,7 @@
  * Search Everywhere result model: item types, per-section merging/ranking
  * and the flat row list (section headers + "more" rows) the dialog renders.
  */
+import { isLiteDesktop } from "@/platform/lite";
 import type { Action } from "@/platform/actions";
 import type { FileMatch, LineMatch, SymbolMatch, TypeFlavor, WorkspaceSymbol } from "@/platform/ipc";
 import {
@@ -20,7 +21,8 @@ import { isVirtualUri, virtualContainer } from "@/platform/virtualDocs";
 export type SeTab = "all" | "classes" | "files" | "symbols" | "endpoints" | "actions" | "text" | SearchCategoryId;
 export const isCustomTab = (tab: string): tab is SearchCategoryId => tab.startsWith("plugin:");
 export function searchTabs(): ReadonlyArray<{ id: SeTab; label: string }> {
-  return [...TABS, ...searchCategories().map((c) => ({ id: c.id, label: c.title }))];
+  const tabs = isLiteDesktop() ? TABS.filter(({ id }) => id !== "classes" && id !== "symbols") : TABS;
+  return [...tabs, ...searchCategories().map((c) => ({ id: c.id, label: c.title }))];
 }
 export function sectionTitle(id: SectionId): string {
   return isCustomTab(id) ? (searchCategories().find((c) => c.id === id)?.title ?? "") : SECTION_TITLES[id];
@@ -85,6 +87,10 @@ export function sectionsFor(tab: SeTab, emptyQuery: boolean): SectionId[] {
       default:
         return [];
     }
+  }
+  if (isLiteDesktop()) {
+    if (tab === "classes" || tab === "symbols") return [];
+    if (tab === "all") return MIXED.filter((id) => id !== "classes" && id !== "symbols");
   }
   if (tab === "symbols") return ["symbols", "database"];
   return tab === "all" ? [...MIXED] : [tab];

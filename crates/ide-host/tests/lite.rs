@@ -38,6 +38,11 @@ async fn lite_mixed_project_warms_names_without_symbol_indexing() {
     fs::write(root.join("web/query.txt"), "needle").unwrap();
     let cfg = common::host_config(&base);
     fs::create_dir_all(&cfg.config_dir).unwrap();
+    fs::write(
+        cfg.config_dir.join("settings.toml"),
+        "[lite]\nlanguageServers=true\nbackgroundIndexing=true\ndiagnostics=true\n",
+    )
+    .unwrap();
     ide_workspace::settings::freeze_desktop_policy(&cfg.config_dir);
     let host = Arc::new(Host::new(cfg));
     let main = ops::project::open(&host, "main", &root).await.unwrap();
@@ -56,20 +61,22 @@ async fn lite_mixed_project_warms_names_without_symbol_indexing() {
     fs::write(root.join("jvm/build.gradle"), "").unwrap();
     ops::doc::doc_sync_from_disk(&host, "main").await.unwrap();
     assert_eq!(main.documents.snapshot(doc.id).unwrap().text, "class ExternalEdit {}");
-    let query = serde_json::from_value(serde_json::json!({
-        "pattern": "needle", "isRegex": false, "caseSensitive": false, "wholeWord": false,
-        "include": [], "exclude": [], "scope": ide_search::SearchScope::Project, "maxMatches": 100
-    }))
-    .unwrap();
-    let hits = Arc::new(Mutex::new(Vec::new()));
-    let out = hits.clone();
-    let channel = ops::Channel::new(move |event| {
-        if let ops::search::SearchEvent::File { file } = event {
-            out.lock().unwrap().push(file.path.0);
-        }
-    });
-    ops::search::search_start(&host, "main", ide_core::RequestId::next(), query, channel).await.unwrap();
-    assert_eq!(*hits.lock().unwrap(), [root.join("web/query.txt")]);
+    for (pattern, regex) in [("needle", false), ("^nee[d]le$", true)] {
+        let query = serde_json::from_value(serde_json::json!({
+            "pattern": pattern, "isRegex": regex, "caseSensitive": false, "wholeWord": false,
+            "include": [], "exclude": [], "scope": ide_search::SearchScope::Project, "maxMatches": 100
+        }))
+        .unwrap();
+        let hits = Arc::new(Mutex::new(Vec::new()));
+        let out = hits.clone();
+        let channel = ops::Channel::new(move |event| {
+            if let ops::search::SearchEvent::File { file } = event {
+                out.lock().unwrap().push(file.path.0);
+            }
+        });
+        ops::search::search_start(&host, "main", ide_core::RequestId::next(), query, channel).await.unwrap();
+        assert_eq!(*hits.lock().unwrap(), [root.join("web/query.txt")]);
+    }
     assert!(main.index.wait_idle(Duration::from_secs(5)));
     assert!(!main.index.status().indexing && main.index.status().files >= 4);
     host.close_project("main");
@@ -123,14 +130,16 @@ async fn lite_mixed_project_warms_names_without_symbol_indexing() {
     for private in ["Dangling.kt", "needle", "origin", "jvm", "query.txt", "workspace"] {
         assert!(!snapshot.to_string().contains(private));
     }
-    // The dialog can undo a saved choice before restart, while both projects keep their startup policy.
-    for enabled in [true, false] {
-        ops::project::set_settings(&host, "main", SettingsScope::Global, "lite.languageServers", &enabled.to_string())
-            .unwrap();
-        assert_eq!(ops::project::settings_get_global(&host).await.lite.unwrap().language_servers, enabled);
-        assert!(!ops::project::settings_get(&host, "main").await.lite.unwrap().language_servers);
-        assert!(!ops::project::settings_get(&host, "third").await.lite.unwrap().language_servers);
+    host.set_project_trust(&root, false, false).await.unwrap();
+    host.set_project_trust(&root, true, false).await.unwrap();
+    assert!(
+        ops::project::set_settings(&host, "second", SettingsScope::Global, "lite.languageServers", "true").is_err()
+    );
+    for window in ["second", "third"] {
+        let policy = ops::project::settings_get(&host, window).await.lite.unwrap();
+        assert!(!policy.language_servers && !policy.background_indexing && !policy.diagnostics);
     }
+    assert!(main.lsp.servers().is_empty());
     host.close_project("second");
     host.shutdown().await;
 }

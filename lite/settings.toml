@@ -1,8 +1,5 @@
 # Copied once to the Lite user profile. Restart after changing [lite].
 [lite]
-backgroundIndexing = false
-languageServers = false
-diagnostics = false
 buildDiscovery = false
 dependencyDiscovery = false
 notifications = false

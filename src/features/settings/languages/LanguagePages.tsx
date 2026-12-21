@@ -3,6 +3,7 @@
  * Build Tools › Maven: the toolchain each language's server and run configurations
  * use (applied by `ide-sdk` when language servers start and when run configurations load).
  */
+import { isLiteDesktop } from "@/platform/lite";
 import { useProject } from "@/platform/project";
 import { useRunTargets } from "@/platform/pluginRunTargets";
 import { tx } from "@/platform/i18n";
@@ -413,32 +414,34 @@ export function RustPage() {
           hint="Sources of std for navigation and completion (RUST_SRC_PATH)."
         />
       </Section>
-      <Section title="External Linters" stackFields>
-        <FieldRow label="External tool">
-          <Select
-            value={checkCommand}
-            options={[
-              { value: "check", label: "Cargo Check" },
-              { value: "clippy", label: "Clippy" },
-            ]}
-            onChange={setCheckCommand}
-            aria-label="External tool"
+      {!isLiteDesktop() && (
+        <Section title="External Linters" stackFields>
+          <FieldRow label="External tool">
+            <Select
+              value={checkCommand}
+              options={[
+                { value: "check", label: "Cargo Check" },
+                { value: "clippy", label: "Clippy" },
+              ]}
+              onChange={setCheckCommand}
+              aria-label="External tool"
+            />
+          </FieldRow>
+          <Toggle
+            label="Run external linter on save"
+            checked={checkOnSave}
+            onChange={setCheckOnSave}
+            hint="rust-analyzer runs the tool after each save and reports its diagnostics."
           />
-        </FieldRow>
-        <Toggle
-          label="Run external linter on save"
-          checked={checkOnSave}
-          onChange={setCheckOnSave}
-          hint="rust-analyzer runs the tool after each save and reports its diagnostics."
-        />
-        <Toggle
-          label="Run external linter on the fly"
-          checked={checkOnSave && checkOnTheFly}
-          disabled={!checkOnSave}
-          onChange={setCheckOnTheFly}
-          hint="Saves the files a moment after you stop typing in a Rust file, so the tool checks the code as you edit it."
-        />
-      </Section>
+          <Toggle
+            label="Run external linter on the fly"
+            checked={checkOnSave && checkOnTheFly}
+            disabled={!checkOnSave}
+            onChange={setCheckOnTheFly}
+            hint="Saves the files a moment after you stop typing in a Rust file, so the tool checks the code as you edit it."
+          />
+        </Section>
+      )}
       <Section title="Rustfmt" stackFields>
         <FieldRow
           label="Additional arguments"

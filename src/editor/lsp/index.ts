@@ -1,3 +1,4 @@
+import { isLiteDesktop } from "@/platform/lite";
 import { EditorView, tooltips } from "@codemirror/view";
 import { MOVE_TO_FILE_COMMAND, moveToFile } from "./typescriptCommands";
 import { chooseRoslynAction, ROSLYN_NESTED_COMMAND } from "./roslynActions";
@@ -179,6 +180,7 @@ function findPreviewLspExtensions(ctx: EditorDocContext): Extension {
  * diff panes' language features (`diffLspExtensions`) and the popups their quick docs open.
  */
 export function activateDiffLsp(): () => void {
+  if (isLiteDesktop()) return () => {};
   const disposers = [
     installAvailabilityEvents(),
     // These windows have no editor tabs, so only the diff panes get extensions.

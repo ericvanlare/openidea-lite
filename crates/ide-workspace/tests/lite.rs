@@ -37,16 +37,22 @@ fn lite_global_policy_is_stable_across_roots_and_saves() {
         .unwrap();
     assert!(store.set(SettingsScope::Project, "lite.diagnostics", json!(true)).is_err());
     assert_eq!(store.reload().lite, Some(policy));
-    store.set(SettingsScope::Global, "lite.languageServers", json!(true)).unwrap();
-    store.set(SettingsScope::Global, "editor.fontSize", json!(15)).unwrap();
-    assert!(store.layer(SettingsScope::Global).lite.unwrap().language_servers);
-    assert_eq!(store.effective().lite, Some(policy));
+    for key in ["backgroundIndexing", "languageServers", "diagnostics"] {
+        assert!(store.set(SettingsScope::Global, &format!("lite.{key}"), json!(true)).is_err());
+        assert!(store.set(SettingsScope::Global, "lite", json!({(key): true})).is_err());
+    }
+    // Legacy opt-ins cannot revive services or hide unrelated preferences.
+    let profile = dir.join("settings.toml");
+    let old = "lite.languageServers=true\nlite.backgroundIndexing=true\nlite.diagnostics=true\n\
+               lite.notifications=true\neditor.tabSize='wide'\n";
+    std::fs::write(&profile, old).unwrap();
+    assert_eq!(store.reload().lite, Some(policy));
+    assert_eq!(std::fs::read_to_string(&profile).unwrap(), old);
+    let saved = store.global_for_editing().lite.unwrap();
+    assert!(saved.notifications && !saved.language_servers && !saved.background_indexing && !saved.diagnostics);
+    assert_eq!(store.layer(SettingsScope::Global).lite, Some(saved));
     assert_eq!(store.for_project(second.path()).effective().lite, Some(policy));
     assert_eq!(store.reader().effective(second.path()).lite, Some(policy));
-    // A warning in another setting must not hide the next launch's choice or change this session.
-    std::fs::write(dir.join("settings.toml"), "lite.languageServers=true\neditor.tabSize='wide'\n").unwrap();
-    assert_eq!(store.reload().lite, Some(policy));
-    assert!(store.global_for_editing().lite.unwrap().language_servers);
     assert_eq!(store.warnings()[0].invalid[0].path, ["editor", "tabSize"]);
     let layer = json!({"lite":policy});
     assert_eq!(settings_sync::clean("other", &layer), json!({}));

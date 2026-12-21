@@ -1,4 +1,5 @@
 /** Registers the built-in pages as ordinary settings-page contributions and indexes their labels. */
+import { isLiteDesktop } from "@/platform/lite";
 import { commands } from "@/platform/ipc";
 import { onLanguageListChanged } from "@/platform/languageList";
 import { registerSettingsPage, registerSettingsPages, type SettingsPageContribution } from "@/workbench/contributions";
@@ -72,16 +73,25 @@ function toContribution(spec: PageSpec): SettingsPageContribution {
 }
 
 export function registerBuiltinPages(opts: { updates?: boolean } = {}): () => void {
+  const lite = isLiteDesktop();
+  const semantic = new Set([
+    "tools.actionsOnSave",
+    "editor.inspections",
+    "editor.inlayHints",
+    "editor.general.autoImport",
+    "editor.general.codeCompletion",
+    "editor.general.inlineCompletion",
+  ]);
   const disposeBuiltins = registerSettingsPages(
-    BUILTIN_PAGES.filter((spec) => spec !== UPDATES_PAGE).map(toContribution),
+    BUILTIN_PAGES.filter((spec) => spec !== UPDATES_PAGE && !(lite && semantic.has(spec.id))).map(toContribution),
   );
   // Code Style › <Language> pages come from the backend's language list, which plugins change.
   let live = true;
   let disposeUpdates = () => {};
   // Builds without an update endpoint keep the page for the language servers' updates.
   const registerUpdates = (ide: boolean) => {
-    if (!live) return;
-    const spec = updatesPage(ide);
+    if (!live || (lite && !ide)) return;
+    const spec = updatesPage(ide, lite);
     specs.set(spec.id, spec);
     disposeUpdates = registerSettingsPage(toContribution(spec));
   };

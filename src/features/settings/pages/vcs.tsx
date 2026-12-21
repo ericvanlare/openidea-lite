@@ -4,6 +4,7 @@
  * Behaviour lives in the vcs feature, which reads `vcs.*` through
  * `platform/workflowSettings`.
  */
+import { isLiteDesktop } from "@/platform/lite";
 import { useCallback, useEffect, useId, useMemo, useState, type MouseEvent } from "react";
 import clsx from "clsx";
 import { call, commands, isTauri, onIdeEvent } from "@/platform/ipc";
@@ -841,24 +842,36 @@ function CommitChecks() {
     <Grid
       left={
         <>
-          <BoundToggle
-            k="vcs.commit.analyzeCode"
-            label="Analyze code"
-            hint="Reports errors and warnings from language servers."
-          />
+          {!isLiteDesktop() && (
+            <BoundToggle
+              k="vcs.commit.analyzeCode"
+              label="Analyze code"
+              hint="Reports errors and warnings from language servers."
+            />
+          )}
           <BoundToggle k="vcs.commit.checkTodo" label="Check TODO" hint="Looks for TODO and FIXME in added lines." />
-          <BoundToggle k="vcs.commit.cleanup" label="Cleanup" hint="Applies fix-all code actions." />
-          <BoundToggle
-            k="vcs.commit.fixOnCommit"
-            label="Fix Ruff safe lint issues"
-            hint="Runs ruff check --fix-only on Python files before composing the commit. This does not format code."
-          />
+          {!isLiteDesktop() && (
+            <>
+              {" "}
+              <BoundToggle k="vcs.commit.cleanup" label="Cleanup" hint="Applies fix-all code actions." />
+              <BoundToggle
+                k="vcs.commit.fixOnCommit"
+                label="Fix Ruff safe lint issues"
+                hint="Runs ruff check --fix-only on Python files before composing the commit. This does not format code."
+              />
+            </>
+          )}
         </>
       }
       right={
         <>
-          <BoundToggle k="vcs.commit.reformat" label="Reformat code" />
-          <BoundToggle k="vcs.commit.optimizeImports" label="Optimize imports" />
+          {!isLiteDesktop() && (
+            <>
+              {" "}
+              <BoundToggle k="vcs.commit.reformat" label="Reformat code" />
+              <BoundToggle k="vcs.commit.optimizeImports" label="Optimize imports" />
+            </>
+          )}
           <BoundToggle
             k="vcs.commit.postponeSlowChecks"
             label="Run advanced checks after commit"

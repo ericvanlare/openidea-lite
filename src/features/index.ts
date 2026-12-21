@@ -4,6 +4,7 @@
  * a disposer. The editor provides the editor service; app must install its launch
  * barrier before welcome can restore a remembered project.
  */
+import { isLiteDesktop } from "@/platform/lite";
 import { useProject } from "@/platform/project";
 import { enabledInLite } from "./lite";
 import { activate as mcp } from "./mcp";
@@ -173,7 +174,7 @@ const PHONE_STARTUP = new Set([
 
 export function activateFeatures(): () => void {
   const policy = useProject.getState().settings?.lite;
-  return activateAll("feature", policy ? features.filter(([name]) => enabledInLite(name, policy)) : features);
+  return activateAll("feature", isLiteDesktop() ? features.filter(([name]) => enabledInLite(name, policy)) : features);
 }
 
 /** Features of the tool windows people pin to the phone's bar, so a pinned one starts alone. */

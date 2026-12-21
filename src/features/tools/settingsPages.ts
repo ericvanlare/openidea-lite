@@ -1,9 +1,11 @@
+import { isLiteDesktop } from "@/platform/lite";
 import { lazyComponent } from "@/ui";
 import { registerSettingsPage } from "@/workbench/contributions";
 import { SETTINGS_PAGE_ID } from "./store";
 
 /** The Language Servers page (also used by the Settings window). */
 export function activateSettingsPages(): () => void {
+  if (isLiteDesktop()) return () => {};
   return registerSettingsPage({
     id: SETTINGS_PAGE_ID,
     title: "Language Servers",

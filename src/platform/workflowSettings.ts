@@ -3,6 +3,7 @@
  * consume them: every field present and in range (mirrors
  * `ide-core::workflow_settings` defaults). Normalisation never throws.
  */
+import { isLiteDesktop } from "@/platform/lite";
 import type {
   EmptyCherryPickAction,
   FetchTagsMode,
@@ -871,6 +872,16 @@ export function workflowSettings(): WorkflowSettings {
   if (raw !== cachedRaw) {
     cachedRaw = raw;
     cached = validateWorkflow(raw);
+    if (isLiteDesktop()) {
+      // Both pre-commit and deferred checks read this snapshot, including on old profiles.
+      Object.assign(cached.vcs.commit, {
+        analyzeCode: false,
+        reformat: false,
+        optimizeImports: false,
+        cleanup: false,
+        fixOnCommit: false,
+      });
+    }
   }
   return cached;
 }

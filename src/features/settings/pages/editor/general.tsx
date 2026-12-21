@@ -5,6 +5,7 @@
  * Editing and Inlay Hints. Every option is read by `editor/core` or
  * `editor/lsp` through `platform/editorSettings`.
  */
+import { isLiteDesktop } from "@/platform/lite";
 import { useEffect, useId, useState } from "react";
 import clsx from "clsx";
 import { MAX_CODE_INSIGHT_FILE_SIZE_MB, OPT_IN_GUTTER_ICON_GROUPS, gutterIconGroupOn } from "@/platform/editorSettings";
@@ -247,12 +248,16 @@ const GENERAL = editorPage({
           label: "Remove trailing blank lines at the end of saved files",
         },
         { t: "check", key: "files.ensureFinalNewline", label: "Ensure every saved file ends with a line break" },
-        {
-          t: "check",
-          key: `${P}.formatOnSave`,
-          label: "Reformat code on save",
-          hint: "Runs the language server's formatter before an explicit save (Actions on Save).",
-        },
+        ...(isLiteDesktop()
+          ? []
+          : [
+              {
+                t: "check" as const,
+                key: `${P}.formatOnSave` as const,
+                label: "Reformat code on save",
+                hint: "Runs the language server's formatter before an explicit save (Actions on Save).",
+              },
+            ]),
       ],
     },
   ],

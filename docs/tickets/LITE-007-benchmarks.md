@@ -2,12 +2,12 @@
 
 **Status** Verifying nightly reports · [Engineering design](../../lite/BENCHMARKS.md) · [Roadmap](../ROADMAP.md) · [Performance guide](../../lite/PERFORMANCE.md)
 
-How quickly can someone edit, search and navigate an ordinary TypeScript project? Measure the cost of switching from Lite defaults to Automatic before revisiting [on-demand servers](LITE-006-on-demand-language-servers.md).
+Measure ordinary editing, filename lookup, startup CPU, Git status and idle memory. [LITE-016](LITE-016-remove-semantic-services.md) retired Automatic. The protocol 1 results below are historical. The next compatible nightly starts a fresh protocol 2 baseline.
 
 ## Acceptance
 
 - Reproduce a fixed workload without a desktop, personal files or a running IDE. Record the fixture, host, tools and exact source revisions.
-- Compare Off and Automatic with the same generated files, real operations and checked results. Report repeated measurements and the raw samples.
+- Compare repeated Lite trials with the same generated files, real operations and checked results. Report repeated measurements and the raw samples.
 - Include a downloadable report and a comparison with the previous compatible run in nightly verification. Show missing data and noisy changes honestly. Keep timing changes advisory.
 - Document a local command and verify regression detection with controlled inputs. Keep cold desktop launch, multi-window behavior and sustained idle measurements distinct from short host tests.
 
