@@ -167,6 +167,8 @@ fn schedule_remote_sync(app: &AppHandle) {
 /// Creates the host over `<app-data>/plugins` and loads installed plugins in
 /// the background (no Wasm is instantiated until an activation event).
 pub fn create_host(app: &AppHandle, data_dir: &Path, project_host: &Arc<ide_host::Host>) -> IdeResult<Arc<PluginHost>> {
+    #[cfg(target_os = "macos")]
+    let secrets = KeychainSecrets(app.config().identifier.clone());
     let projects = Arc::downgrade(project_host);
     let app = app.clone();
     let sink = move |client: Option<&str>, event: PluginEvent| {
@@ -215,7 +217,7 @@ pub fn create_host(app: &AppHandle, data_dir: &Path, project_host: &Arc<ide_host
     host.set_default_market_url(Some(ide_host::plugins::OFFICIAL_MARKET_INDEX.into()));
     host.set_downloads(project_host.global_settings.effective().tool_downloads);
     #[cfg(target_os = "macos")]
-    host.set_secret_store(Arc::new(KeychainSecrets));
+    host.set_secret_store(Arc::new(secrets));
     // Secret Service / Windows Credential Manager elsewhere, like saved SSH and agent values.
     #[cfg(not(target_os = "macos"))]
     host.use_credential_store();
@@ -773,19 +775,19 @@ pub async fn plugin_set_secret(
     blocking(move || host.set_secret(&plugin_id, &name, value.as_deref())).await
 }
 
-/// Plugin secrets in the login keychain (service `local.openidea.lite.plugin.<id>`).
+/// Plugin secrets in the login keychain, scoped to this app's identifier.
 #[cfg(target_os = "macos")]
-struct KeychainSecrets;
+struct KeychainSecrets(String);
 
 #[cfg(target_os = "macos")]
 impl ide_host::plugins::SecretStore for KeychainSecrets {
     fn get(&self, plugin: &str, name: &str) -> Option<String> {
-        let bytes = security_framework::passwords::get_generic_password(&Self::service(plugin), name).ok()?;
+        let bytes = security_framework::passwords::get_generic_password(&self.service(plugin), name).ok()?;
         String::from_utf8(bytes).ok()
     }
 
     fn set(&self, plugin: &str, name: &str, value: Option<&str>) -> Result<(), String> {
-        let service = Self::service(plugin);
+        let service = self.service(plugin);
         match value {
             Some(v) => security_framework::passwords::set_generic_password(&service, name, v.as_bytes()),
             None => match security_framework::passwords::delete_generic_password(&service, name) {
@@ -800,8 +802,8 @@ impl ide_host::plugins::SecretStore for KeychainSecrets {
 
 #[cfg(target_os = "macos")]
 impl KeychainSecrets {
-    fn service(plugin: &str) -> String {
-        format!("local.openidea.lite.plugin.{plugin}")
+    fn service(&self, plugin: &str) -> String {
+        format!("{}.plugin.{plugin}", self.0)
     }
 }
 
@@ -872,6 +874,15 @@ ide_command::desktop_domain!(
 mod tests {
     use super::*;
     use std::sync::mpsc::{Receiver, channel};
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn lite_plugin_keychain_names_follow_the_bundle() {
+        let release = KeychainSecrets("local.openidea.lite".into());
+        let dev = KeychainSecrets("local.openidea.lite.dev".into());
+        assert_eq!(release.service("sample"), "local.openidea.lite.plugin.sample");
+        assert_ne!(release.service("sample"), dev.service("sample"));
+    }
 
     fn recording_channel() -> (Channel<PluginEvent>, Receiver<PluginEvent>) {
         let (sender, receiver) = channel();

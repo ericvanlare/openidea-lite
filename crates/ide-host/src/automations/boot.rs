@@ -11,7 +11,11 @@ use parking_lot::{Mutex, RwLock};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub const SERVICE_LABEL: &str = "local.openidea.lite.scheduler";
+// An empty Dev profile unregisters its own scheduler on startup.
+pub const SERVICE_LABEL: &str = match option_env!("OPENIDEA_LITE_DEV") {
+    Some(value) if matches!(value.as_bytes(), b"1") => "local.openidea.lite.dev.scheduler",
+    _ => "local.openidea.lite.scheduler",
+};
 pub const SYSTEMD_UNIT_NAME: &str = "openidea-lite-scheduler.service";
 const WINDOWS_SCRIPT_NAME: &str = "openidea-lite-scheduler.cmd";
 const OVERRIDE_ENV: &str = "OPENIDEA_BOOT_SERVICE_DIR";
@@ -462,6 +466,7 @@ fn validate_roundtrip_path<'a>(path: &'a Path, label: &str) -> IdeResult<&'a str
 }
 
 pub fn render_macos_plist(exe: &Path, base_dir: &Path) -> IdeResult<String> {
+    let bundle = SERVICE_LABEL.trim_end_matches(".scheduler");
     let exe_str = validate_roundtrip_path(exe, "scheduler executable")?;
     let home_str = validate_roundtrip_path(base_dir, "scheduler data")?;
     let log_path = base_dir.join("logs").join("scheduler.log");
@@ -478,7 +483,7 @@ pub fn render_macos_plist(exe: &Path, base_dir: &Path) -> IdeResult<String> {
   <string>{SERVICE_LABEL}</string>
   <key>AssociatedBundleIdentifiers</key>
   <array>
-    <string>local.openidea.lite</string>
+    <string>{bundle}</string>
   </array>
   <key>LimitLoadToSessionType</key>
   <string>Aqua</string>
@@ -643,19 +648,30 @@ mod tests {
         std::fs::create_dir_all(&agents).unwrap();
         let stock = agents.join("ai.l0ng.openidea.scheduler.plist");
         std::fs::write(&stock, "stock").unwrap();
+        let (own, other) = if option_env!("OPENIDEA_LITE_DEV") == Some("1") {
+            ("local.openidea.lite.dev", "local.openidea.lite")
+        } else {
+            ("local.openidea.lite", "local.openidea.lite.dev")
+        };
+        let sibling = agents.join(format!("{other}.scheduler.plist"));
+        std::fs::write(&sibling, "other").unwrap();
         let link = home.path().join("openidea");
         std::os::unix::fs::symlink("stock-launcher", &link).unwrap();
+        let plist = render_macos_plist(&link, home.path()).unwrap();
+        assert!(plist.contains(&format!("<string>{own}</string>")));
+        assert!(plist.contains(&format!("<string>{own}.scheduler</string>")));
         let mgr = BootServiceManager::with_override_dir(None);
         mgr.set_command_runner_for_test(
             ServicePlatform::Macos,
-            Some(Arc::new(|prog, args| {
+            Some(Arc::new(move |prog, args| {
                 assert_eq!(prog, "launchctl");
                 assert_eq!(args[0], "print");
-                assert!(args[1].ends_with("/local.openidea.lite.scheduler"));
+                assert!(args[1].ends_with(&format!("/{own}.scheduler")));
                 Ok((113, String::new(), String::new()))
             })),
         );
         mgr.sync(Some(home.path()), home.path(), false).unwrap();
+        assert_eq!(std::fs::read_to_string(sibling).unwrap(), "other");
         assert_eq!(std::fs::read_to_string(stock).unwrap(), "stock");
         assert_eq!(std::fs::read_link(link).unwrap(), PathBuf::from("stock-launcher"));
     }

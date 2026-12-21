@@ -13,7 +13,7 @@ For a comparison, use the same Mac, folder, tabs, and power source. Repeat each 
 
 ## Inspect a slow session
 
-With Lite running, use its bundled launcher in Terminal. The second command prints a local JSON snapshot across open windows.
+With Lite running, use its bundled launcher in Terminal. For a local build, set `app` to `"$HOME/Applications/OpenIDEA Lite Dev.app"`. The second command prints a local JSON snapshot across open windows.
 
 ```sh
 app="$HOME/Applications/OpenIDEA Lite.app"

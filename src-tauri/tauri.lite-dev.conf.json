@@ -1,0 +1,7 @@
+{
+  "productName": "OpenIDEA Lite Dev",
+  "identifier": "local.openidea.lite.dev",
+  "bundle": {
+    "icon": ["icons/dev.png", "icons/dev.icns"]
+  }
+}
