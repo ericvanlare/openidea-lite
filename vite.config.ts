@@ -8,6 +8,8 @@ import process from "node:process";
 
 const host = process.env.TAURI_DEV_HOST;
 const webServer = process.env.OPENIDEA_WEB_SERVER;
+const logo =
+  process.env.OPENIDEA_LITE_DEV === "1" ? "/src-tauri/icons/source/openidea-dev.svg" : "/src/assets/openidea-logo.svg";
 
 const VIRTUAL_MDX_GUEST = "virtual:mdx-guest-bundle";
 const RESOLVED_MDX_GUEST = `\0${VIRTUAL_MDX_GUEST}`;
@@ -110,6 +112,7 @@ export default defineConfig(() => ({
   base: "./",
   // WebKit needs the phone viewport before it paints the splash or measures the safe areas.
   define: {
+    "import.meta.env.VITE_APP_LOGO": JSON.stringify(logo),
     "import.meta.env.VITE_VIEWPORT": JSON.stringify(
       process.env.VITE_OPENIDEA_PHONE
         ? "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
@@ -136,6 +139,7 @@ export default defineConfig(() => ({
   ],
   resolve: {
     alias: [
+      { find: "@/assets/openidea-logo.svg", replacement: path.join(import.meta.dirname, logo) },
       { find: "@", replacement: fileURLToPath(new URL("./src", import.meta.url)) },
       // `invoke` with remote-development routing (src/platform/tauriCore.ts).
       {

@@ -65,6 +65,11 @@ async function main(): Promise<number> {
   }
   let vite: import("vite").ViteDevServer | undefined;
   try {
+    if (process.platform === "darwin") {
+      process.env.OPENIDEA_LITE_DEV = "1";
+      const { bundle } = require("../src-tauri/tauri.lite-dev.conf.json");
+      args.splice(1, 0, "--config", JSON.stringify({ bundle }));
+    }
     const { createServer } = await import("vite");
     vite = await createServer({
       root: worktreeRoot,

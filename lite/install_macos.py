@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild OpenIDEA Lite and install it for the current macOS user."""
+"""Rebuild OpenIDEA Lite Dev alongside the signed app for the current macOS user."""
 
 import ctypes
 import fcntl
@@ -13,7 +13,8 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-APP = "OpenIDEA Lite.app"
+APP = "OpenIDEA Lite Dev.app"
+DEV_ID = "local.openidea.lite.dev"
 SYSTEM_APP = Path("/Applications") / APP
 OUTPUT = ROOT / "target/release/bundle/macos" / APP
 LSREGISTER = Path(
@@ -22,12 +23,12 @@ LSREGISTER = Path(
 )
 
 
-def check_bundle(app):
+def check_bundle(app, identifier=DEV_ID):
     if app.is_symlink() or not app.is_dir():
         raise SystemExit(f"Refusing to replace {app}")
     with (app / "Contents/Info.plist").open("rb") as file:
         info = plistlib.load(file)
-    if info.get("CFBundleIdentifier") != "local.openidea.lite" or info.get("CFBundleExecutable") != "openidea":
+    if info.get("CFBundleIdentifier") != identifier or info.get("CFBundleExecutable") != "openidea":
         raise SystemExit(f"Unexpected app identity at {app}")
 
 
@@ -38,20 +39,11 @@ def check_destination(app):
         pass
     else:
         raise SystemExit(f"Found {SYSTEM_APP}. Keep one copy. Use its installer or move it aside before building locally.")
-    state = app.parent / ".lite-update.noindex"
-    if state.is_symlink():
-        raise SystemExit(f"Refusing linked update state at {state}.")
-    for name in ("pending.json", "direct.json"):
-        try:
-            (state / name).lstat()
-        except FileNotFoundError:
-            continue
-        raise SystemExit(f"Resolve Lite direct update ownership or recovery at {state} before rebuilding.")
     if app.exists() or app.is_symlink():
         check_bundle(app)
     processes = subprocess.check_output(["/bin/ps", "-axww", "-o", "comm="], text=True)
     if str(app.resolve() / "Contents/MacOS/openidea") in processes.splitlines():
-        raise SystemExit("Quit OpenIDEA Lite and rerun the installer. Your app is unchanged.")
+        raise SystemExit("Quit OpenIDEA Lite Dev and rerun the installer. Your app is unchanged.")
 
 
 def build():
@@ -83,7 +75,9 @@ def build():
         ["git", "describe", "--always", "--dirty", "--exclude", "*"], cwd=ROOT, text=True
     ).strip()
     remap(env, ROOT)
-    run("pnpm", "exec", "tauri", "build", "--bundles", "app", "--ci", "--", "--locked")
+    env["OPENIDEA_LITE_DEV"] = "1"
+    run("pnpm", "exec", "tauri", "build", "--config", "src-tauri/tauri.lite-dev.conf.json",
+        "--bundles", "app", "--ci", "--", "--locked")
 
 
 def stage(directory):
@@ -132,11 +126,12 @@ def install(applications):
     installed = applications / APP
     if OUTPUT.resolve() == installed.resolve():
         raise SystemExit("Build and install paths must be separate.")
-    with (applications / ".openidea-lite.lock").open("a") as lock:
+    # The signed app owns .openidea-lite.lock and .lite-update.noindex.
+    with (applications / ".openidea-lite-dev.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise SystemExit("Another Lite install is in progress.")
+            raise SystemExit("Another Lite Dev install is in progress.")
         check_destination(installed)
         before = identity(installed)
         tmp = Path(tempfile.mkdtemp(dir=applications, prefix=".lite-", suffix=".noindex"))

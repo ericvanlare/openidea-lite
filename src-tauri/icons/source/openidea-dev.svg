@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512" role="img" aria-label="OpenIDEA Lite Dev">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="OpenIDEA Lite – Blink">
+  <defs>
+    <linearGradient id="cream" x2=".15" y2="1">
+      <stop stop-color="#9fe3ff"/>
+      <stop offset=".38" stop-color="#5bb6ff"/>
+      <stop offset="1" stop-color="#2775ff"/>
+    </linearGradient>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#f1fdff" stop-opacity=".83"/>
+      <stop offset=".5" stop-color="#147ff8" stop-opacity=".14"/>
+      <stop offset="1" stop-color="#1041bb" stop-opacity=".68"/>
+    </linearGradient>
+    <path id="tile" d="M180 50h152c100 0 130 30 130 130v152c0 100-30 130-130 130H180C80 462 50 432 50 332V180C50 80 80 50 180 50Z"/>
+    <path id="brace" d="M198 127v39h-10q-19 0-19 20v25q0 34-31 45 31 11 31 45v25q0 20 19 20h10v39h-16q-57 0-57-55v-28q0-26-28-26h-6v-40h6q28 0 28-26v-28q0-55 57-55Z"/>
+    <g id="face" fill="#081936">
+      <use href="#brace"/>
+      <use href="#brace" transform="translate(512 0) scale(-1 1)"/>
+      <rect x="194" y="219" width="35" height="55" rx="13"/>
+      <rect x="283" y="219" width="35" height="55" rx="13"/>
+      <rect x="223" y="295" width="66" height="26" rx="4"/>
+    </g>
+  </defs>
+  <use href="#tile" fill="url(#cream)"/>
+  <use href="#tile" fill="none" stroke="url(#rim)" stroke-width="3" transform="translate(256 256) scale(.993) translate(-256 -256)"/>
+  <use href="#face"/>
+</svg>
+</svg>

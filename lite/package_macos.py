@@ -11,9 +11,10 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from lite.install_macos import APP, check_bundle
+from lite.install_macos import check_bundle
 from lite.privacy import member, scan
 
+APP = "OpenIDEA Lite.app"
 DMG = "OpenIDEA-Lite-Preview.dmg"
 ZIP = "OpenIDEA-Lite-Preview.zip"
 
@@ -24,7 +25,7 @@ def sha256(path):
 
 
 def inspect_app(app):
-    check_bundle(app)
+    check_bundle(app, "local.openidea.lite")
     contents = app / "Contents"
     info = plistlib.loads((contents / "Info.plist").read_bytes())
     version = info.get("CFBundleShortVersionString", "")

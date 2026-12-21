@@ -1,5 +1,7 @@
 """Run with python3 -B -m unittest lite.test_install_macos on macOS."""
 
+import fcntl
+import json
 import os
 import plistlib
 import shutil
@@ -9,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from lite import install_macos as installer
+from lite import install_macos as installer, package_macos
 
 
 class BuildTests(unittest.TestCase):
@@ -24,6 +26,12 @@ class BuildTests(unittest.TestCase):
         self.assertNotIn("OPENIDEA_BUILD", env)
         self.assertEqual(env["OPENIDEA_LITE_LOCAL_BUILD"], "abc123")
         self.assertEqual(env["CARGO_PROFILE_RELEASE_INCREMENTAL"], "true")
+        self.assertEqual(env["OPENIDEA_LITE_DEV"], "1")
+        args = run.call_args.args[0]
+        config = json.loads((installer.ROOT / args[args.index("--config") + 1]).read_text())
+        self.assertEqual(config["productName"] + ".app", installer.APP)
+        self.assertEqual(config["identifier"], installer.DEV_ID)
+        self.assertIn("icons/dev.icns", config["bundle"]["icon"])
 
 
 class InstallerTests(unittest.TestCase):
@@ -46,7 +54,7 @@ class InstallerTests(unittest.TestCase):
         (contents / "MacOS").mkdir(parents=True)
         (contents / "Resources/bin").mkdir(parents=True)
         info = dict(
-            CFBundleIdentifier="local.openidea.lite", CFBundleExecutable="openidea", CFBundlePackageType="APPL"
+            CFBundleIdentifier="local.openidea.lite.dev", CFBundleExecutable="openidea", CFBundlePackageType="APPL"
         )
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
         shutil.copy("/usr/bin/true", contents / "MacOS/openidea")
@@ -81,30 +89,48 @@ class InstallerTests(unittest.TestCase):
         self.assertTrue(self.system.is_dir())
         self.assertFalse(self.installed.exists())
 
+    def test_dev_install_preserves_release_and_rejects_swapped_identities(self):
+        self.assertEqual(package_macos.APP, "OpenIDEA Lite.app")
+        self.bundle()
+        self.apps.mkdir()
+        release = self.output.rename(self.apps / package_macos.APP)
+        plist = release / "Contents/Info.plist"
+        info = plistlib.loads(plist.read_bytes())
+        info["CFBundleIdentifier"] = "local.openidea.lite"
+        plist.write_bytes(plistlib.dumps(info))
+        before = release.stat().st_ino
+        installer.install(self.apps)
+        self.assertEqual(release.stat().st_ino, before)
+        self.assertEqual(self.installed.name, "OpenIDEA Lite Dev.app")
+        with self.assertRaisesRegex(SystemExit, "Unexpected app identity"):
+            package_macos.inspect_app(self.installed)
+        shutil.rmtree(self.installed)
+        release.rename(self.installed)
+        with self.assertRaisesRegex(SystemExit, "Unexpected app identity"):
+            installer.install(self.apps)
+        self.assert_preserved(before)
+
     def test_rebuild_leaves_direct_install_and_recovery_alone(self):
         installer.install(self.apps)
         previous = self.installed.stat().st_ino
         private = self.apps / ".lite-update.noindex"
         private.mkdir()
-        for name in ["pending.json", "direct.json"]:
-            (private / name).touch()
-            with self.assertRaisesRegex(SystemExit, "direct update"):
-                installer.install(self.apps)
-            self.assert_preserved(previous)
-            (private / name).unlink()
-        self.build.assert_called_once()
+        for name in ("pending.json", "direct.json"):
+            (private / name).write_text(name)
+        before = {p: (p.stat().st_ino, p.read_bytes()) for p in private.iterdir()}
+        with (self.apps / ".openidea-lite.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            installer.install(self.apps)
+        self.assertNotEqual(self.installed.stat().st_ino, previous)
+        self.assertEqual({p: (p.stat().st_ino, p.read_bytes()) for p in private.iterdir()}, before)
 
-    def test_unreadable_update_state_blocks_rebuild(self):
-        state = self.apps / ".lite-update.noindex"
-        state.mkdir(parents=True)
-        (state / "pending.json").touch()
-        state.chmod(0)
-        try:
-            with self.assertRaises(PermissionError):
+    def test_dev_lock_blocks_competing_dev_build(self):
+        self.apps.mkdir()
+        with (self.apps / ".openidea-lite-dev.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            with self.assertRaisesRegex(SystemExit, "Another Lite Dev install"):
                 installer.install(self.apps)
             self.build.assert_not_called()
-        finally:
-            state.chmod(0o700)
 
     def test_partial_build_failure_preserves_install(self):
         installer.install(self.apps)

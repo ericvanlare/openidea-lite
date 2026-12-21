@@ -11,11 +11,14 @@ const mobile = join(root, "mobile/icons");
 const source = join(icons, "source");
 const cli = createRequire(import.meta.url).resolve("@tauri-apps/cli/tauri.js");
 
-function exportIcons(input: string, files: string[], dir = icons) {
+function exportIcons(input: string, files: (string | [string, string])[], dir = icons) {
   const output = mkdtempSync(join(tmpdir(), "openidea-icons-"));
   try {
     execFileSync(process.execPath, [cli, "icon", join(dir, "source", input), "--output", output], { stdio: "inherit" });
-    for (const name of files) copyFileSync(join(output, name), join(dir, name));
+    for (const file of files) {
+      const [name, dest] = typeof file === "string" ? [file, file] : file;
+      copyFileSync(join(output, name), join(dir, dest));
+    }
     if (dir === mobile) {
       cpSync(join(output, "ios"), join(root, "mobile/gen/apple/Assets.xcassets/AppIcon.appiconset"), {
         recursive: true,
@@ -51,6 +54,15 @@ function writeBrandAssets() {
       svg(1024, 1024, "0 0 512 512", grey, "OpenIDEA Dogfood"),
     );
   }
+  const dev = artwork
+    .replace("#fff480", "#9fe3ff")
+    .replace("#ffdf41", "#5bb6ff")
+    .replace("#ffbb15", "#2775ff")
+    .replace("#fffcf1", "#f1fdff")
+    .replace("#f89706", "#147ff8")
+    .replace("#c66d02", "#1041bb")
+    .replace("#191612", "#081936");
+  writeFileSync(join(source, "openidea-dev.svg"), svg(1024, 1024, "0 0 512 512", dev, "OpenIDEA Lite Dev"));
   copyFileSync(join(source, "openidea.svg"), join(source, "openidea-small.svg"));
   const favicon = svg(64, 64, "0 0 128 128", mark(6, 116));
   writeFileSync(join(source, "openidea-mark.svg"), favicon);
@@ -101,6 +113,10 @@ if (!process.argv.includes("--windows")) {
   writeBrandAssets();
   exportIcons("openidea-linux.svg", pngs);
   exportIcons("openidea-macos.svg", ["icon.icns"]);
+  exportIcons("openidea-dev.svg", [
+    ["icon.icns", "dev.icns"],
+    ["32x32.png", "dev.png"],
+  ]);
   exportIcons("mobile-icon.json", [...pngs, "icon.icns", ...windows], mobile);
 }
 exportIcons("openidea-windows.svg", windows);
