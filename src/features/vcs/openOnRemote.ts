@@ -129,7 +129,9 @@ export function registerOpenOnRemote(): () => void {
   };
   void refresh(useVcs.getState().roots);
   const unsubscribe = useVcs.subscribe((s, prev) => {
-    if (s.roots !== prev.roots || s.branch?.upstream !== prev.branch?.upstream) void refresh(s.roots);
+    const upstream = s.branch?.upstream;
+    const movedFork = s.repo !== prev.repo && upstream && !upstream.startsWith("origin/");
+    if (s.roots !== prev.roots || upstream !== prev.branch?.upstream || movedFork) void refresh(s.roots);
   });
   const unregister = registerMenuGroup({
     id: "vcs.openOnRemote",

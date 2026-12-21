@@ -2,6 +2,7 @@ import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { LogQuery } from "@/bindings";
 import { useProject } from "@/platform/project";
+import { deferred } from "@/test/deferred";
 import { menuGroupItems } from "@/workbench/contributions";
 import { trackFileHistory } from "../fileRevisions";
 import { registerOpenOnRemote } from "../openOnRemote";
@@ -30,6 +31,7 @@ vi.mock("@/platform/ipc", async (original) => {
       vcsWorktrees: read("worktrees"),
       vcsLog: read("log"),
       vcsLogRefs: read("refs"),
+      vcsLogUsers: read("users"),
       vcsTags: read("tags"),
       vcsConfigGet: read("config"),
       cancelRequest: api.cancel,
@@ -112,8 +114,8 @@ it("shares startup slots and reads remote links once when roots and upstream arr
 
 it("keeps the selected remote link when the previous upstream replies last", async () => {
   const root = roots[0]!;
-  const preview = () =>
-    menuGroupItems("copyPath", { paths: [root + "/a.ts"] }).find(
+  const preview = (repo = root) =>
+    menuGroupItems("copyPath", { paths: [repo + "/a.ts"] }).find(
       (item) => "id" in item && item.id === "vcs.copyRemoteLink",
     );
   const remotes = ok([
@@ -125,7 +127,7 @@ it("keeps the selected remote link when the previous upstream replies last", asy
     finish = () => resolve(remotes);
   });
   api.read.mockReturnValueOnce(old).mockResolvedValue(remotes);
-  useVcs.setState({ roots: [root], branch: { upstream: "origin/main" } as never });
+  useVcs.setState({ roots: roots.slice(0, 2), branch: { upstream: "origin/main" } as never });
   const stop = registerOpenOnRemote();
   try {
     await waitFor(() => expect(api.read).toHaveBeenCalledWith("remotes", root));
@@ -135,6 +137,9 @@ it("keeps the selected remote link when the previous upstream replies last", asy
     finish();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(preview()).toMatchObject(latest);
+    // Switching between repositories tracking the same branch changes which uses the fork.
+    useVcs.setState({ repo: roots[1] });
+    await waitFor(() => expect(preview(roots[1])).toMatchObject(latest));
   } finally {
     finish();
     stop();
@@ -220,6 +225,25 @@ it("releases failed reads and keeps successful roots in order", async () => {
   expect(useGitLog.getState().commits.map(commitKey)).toEqual(
     roots.filter((r) => r !== roots[1]).map((r) => r + "\0tip"),
   );
+});
+
+it("skips author history when a filter is replaced during config reads", async () => {
+  const hold = deferred<void>();
+  const selected = roots.slice(0, 3);
+  useVcs.setState({ roots: selected });
+  useGitLog.setState({ filters: { ...emptyFilters(), authors: ["old"] } });
+  api.read.mockImplementation(async (op: string) => {
+    if (op === "config") await hold.promise;
+    return ok(op === "log" ? [commit("tip")] : op === "config" ? null : []);
+  });
+  const first = reloadLog();
+  await vi.waitFor(() => expect(api.read).toHaveBeenCalledWith("config", roots[0], "user.email"));
+  useGitLog.setState({ filters: emptyFilters() });
+  const second = reloadLog();
+  hold.resolve();
+  await Promise.all([first, second]);
+  expect(api.read.mock.calls.filter(([op]) => op === "users")).toHaveLength(0);
+  expect(useGitLog.getState().commits.map(commitKey)).toEqual(selected.map((r) => r + "\0tip"));
 });
 
 it("cancels running history and skips queued calls when a new filter replaces it", async () => {
