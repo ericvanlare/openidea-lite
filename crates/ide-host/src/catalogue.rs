@@ -3,12 +3,21 @@
 //! [`Command`].
 
 /// Where a command may run, from the trust decision of the window's project.
+/// The variants describe upstream declarations. Lite requires a trusted project for
+/// both OutsideProject and TrustedFile, even when the file is inside a trusted folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TrustClass {
     /// Everywhere, including Restricted Mode.
     Always,
     /// With no project open, or in a trusted project.
     OutsideRestricted,
+    /// As `OutsideRestricted`, and in a window editing loose files (LightEdit), which has no
+    /// project either: only for commands that neither read nor run anything from the files' folder,
+    /// or act on language servers, which run there only for a trusted file.
+    OutsideProject,
+    /// In a trusted project; in a window editing loose files, for a document (the command's `doc`)
+    /// whose file the user trusts ([`crate::Host::authorize_call`]).
+    TrustedFile,
     /// Only in a trusted project.
     Trusted,
 }

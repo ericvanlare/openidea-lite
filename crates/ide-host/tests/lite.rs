@@ -305,3 +305,96 @@ async fn check_sdk_revocation(parent_server: bool) {
     host.shutdown().await;
     task.abort();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lite_loose_files_never_gain_project_permissions() {
+    use ide_core::{ChangeSet, TextChange, error::ErrorKind};
+    use ide_host::{catalogue::TrustClass::*, rpc::Dispatcher};
+    use serde_json::json;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let base = dunce::canonicalize(tmp.path()).unwrap();
+    let root = base.join("parent");
+    let nested = root.join("restricted");
+    fs::create_dir_all(&nested).unwrap();
+    let file = root.join("one.py");
+    let other = nested.join("two.py");
+    fs::write(&file, "x = 1\n").unwrap();
+    fs::write(&other, "y = 2\n").unwrap();
+    let cfg = common::host_config(&base.join("app"));
+    fs::create_dir_all(&cfg.data_dir).unwrap();
+    let state = cfg.data_dir.join("project-trust.json");
+    let saved =
+        json!({"projects": [], "locations": [root], "restricted": [nested], "files": [file, other]}).to_string();
+    fs::write(&state, &saved).unwrap();
+    let host = Arc::new(Host::new(cfg));
+    let light = host.open_light("loose", &file).unwrap();
+    let doc = ops::doc::doc_open(&host, "loose", file.clone()).await.unwrap();
+    assert!(Arc::ptr_eq(&light, &host.open_light("loose", &other).unwrap()));
+    let second = ops::doc::doc_open(&host, "loose", other.clone()).await.unwrap();
+    #[cfg(unix)]
+    {
+        let link = base.join("link");
+        std::os::unix::fs::symlink(&nested, &link).unwrap();
+        let path = link.join("two.py");
+        let alias = host.open_light("alias", &path).unwrap();
+        let linked = ops::doc::doc_open(&host, "alias", path).await.unwrap();
+        assert!(!alias.is_trusted());
+        assert!(host.authorize_call("alias", TrustedFile, &json!({"doc": linked.id})).is_err());
+    }
+    assert!(host.open_project("trusted", &root).unwrap().is_trusted());
+    assert!(!host.open_project("restricted", &nested).unwrap().is_trusted());
+    for (class, welcome, loose) in [
+        (Always, true, true),
+        (OutsideRestricted, true, false),
+        (OutsideProject, false, false),
+        (TrustedFile, false, false),
+        (Trusted, false, false),
+    ] {
+        assert_eq!(host.authorize("welcome", class).is_ok(), welcome);
+        assert_eq!(host.authorize("restricted", class).is_ok(), loose);
+        assert!(host.authorize("trusted", class).is_ok());
+        for args in [json!(null), json!({"doc": doc.id}), json!({"doc": second.id}), json!({"doc": file})] {
+            assert_eq!(host.authorize_call("loose", class, &args).is_ok(), loose);
+        }
+    }
+
+    let rpc = Dispatcher::standard();
+    for name in ["lsp_format", "lsp_stop"] {
+        let err =
+            rpc.invoke(host.clone(), "loose".into(), name, json!({"doc":doc.id}), Arc::new(|_| {})).await.unwrap_err();
+        assert_eq!(err.kind, ErrorKind::Unavailable);
+        assert!(err.message.contains("Restricted Mode"));
+    }
+    for (lsp_only, on_save) in [(true, false), (false, false), (false, true)] {
+        let options = ide_lsp::types::FormatOptions { tab_size: 2, insert_spaces: true, on_save, tool: None, lsp_only };
+        let error = ops::lsp::lsp_format(&host, "loose", doc.id, None, options).await.unwrap_err();
+        assert!(error.message.contains("Restricted Mode"));
+    }
+
+    let changes = ChangeSet { changes: vec![TextChange { from: 0, to: 0, insert: "#\n".into() }] };
+    let version = ops::doc::doc_edit(&host, "loose", doc.id, doc.version, changes).await.unwrap();
+    ops::doc::doc_save(&host, "loose", doc.id).await.unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "#\nx = 1\n");
+    assert_eq!(fs::read_to_string(&state).unwrap(), saved);
+
+    // An empty server list alone would also pass on CI machines without installed servers.
+    let selected = Arc::new(AtomicBool::new(false));
+    let called = selected.clone();
+    light.lsp.set_servers_hook(Box::new(move |_, _| {
+        called.store(true, Ordering::Relaxed);
+        Vec::new()
+    }));
+    for trusted in [false, true] {
+        host.set_project_trust(&root, trusted, false).await.unwrap();
+        assert_eq!(host.authorize("trusted", TrustedFile).is_ok(), trusted);
+        assert!(host.authorize_call("loose", TrustedFile, &json!({"doc":doc.id})).is_err());
+        light.lsp.did_open(doc.id, &file, &doc.language, version, "#\nx = 1\n");
+        light.lsp.did_close(doc.id);
+        assert!(!selected.load(Ordering::Relaxed));
+        assert!(light.lsp.servers().is_empty());
+        assert_eq!(light.index.status().files, 0);
+    }
+    host.shutdown().await;
+}

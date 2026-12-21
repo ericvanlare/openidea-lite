@@ -554,6 +554,12 @@ impl crate::Host {
             Err(error) => Err(error),
         }
     }
+
+    /// Lite never derives authority from a document argument. Both loose-file classes
+    /// follow the same project check as Trusted, including calls without a window.
+    pub fn authorize_call(&self, window: &str, trust: TrustClass, _args: &serde_json::Value) -> IdeResult<()> {
+        self.authorize(window, trust)
+    }
 }
 
 #[derive(Serialize, Deserialize, Type)]

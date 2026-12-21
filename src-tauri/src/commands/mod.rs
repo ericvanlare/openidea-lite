@@ -269,8 +269,34 @@ mod tests {
     }
 
     #[test]
-    fn lite_plugin_pages_keep_the_restricted_window_gate() {
-        assert_eq!(super::trust_of("plugin_web_page"), Some(super::TrustClass::OutsideRestricted));
+    fn lite_command_trust_matches_the_catalogue() {
+        use super::TrustClass::*;
+        let rpc = ide_host::rpc::Dispatcher::standard();
+        let mut rows = include_str!("../../tests/commands.snap").lines().filter(|s| !s.starts_with('#'));
+        for c in super::declarations() {
+            let mut row = rows.next().unwrap().split_whitespace();
+            assert_eq!(row.next(), Some(c.name));
+            let class = match row.next().unwrap() {
+                "always" => Always,
+                "outside_restricted" => OutsideRestricted,
+                "outside_project" => OutsideProject,
+                "trusted_file" => TrustedFile,
+                "trusted" => Trusted,
+                other => panic!("unexpected trust class {other}"),
+            };
+            assert_eq!(c.trust, class, "{}", c.name);
+            if c.placement == super::Placement::ProjectHost {
+                assert_eq!(rpc.trust(c.name), Some(class), "{}", c.name);
+            }
+        }
+        assert!(rows.next().is_none());
+        for name in ["plugin_web_page", "tools_list", "tools_install"] {
+            assert_eq!(super::trust_of(name), Some(OutsideRestricted), "{name}");
+        }
+        for name in ["file_trust_set", "file_trust_status"] {
+            assert_eq!(super::trust_of(name), None);
+            assert_eq!(rpc.trust(name), None);
+        }
     }
 
     /// A plugin's settings page shows whether its secrets are stored in a window with no
