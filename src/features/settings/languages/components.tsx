@@ -1,5 +1,7 @@
 /** Shared controls of the interpreter / toolchain settings pages. */
-import { useEffect, useMemo, useState } from "react";
+import { isLiteDesktop } from "@/platform/lite";
+import { type ComponentProps, useEffect, useMemo, useState } from "react";
+import { Section } from "../components/Form";
 import { EditableCombo, IconButton, Select, Spinner, type SelectOption } from "@/ui";
 import type { IconName } from "@/ui/icons";
 import { useProject } from "@/platform/project";
@@ -218,11 +220,15 @@ export function javaMajor(version: string | null | undefined): number | null {
   return Number.isFinite(major) ? major : null;
 }
 
+export function LanguageServiceSection(props: ComponentProps<typeof Section>) {
+  return isLiteDesktop() ? null : <Section {...props} />;
+}
+
 /** The Java version the installed jdtls needs; `null` until known (or not installed). */
 function useJdtlsRequiredJava(): number | null {
   const [required, setRequired] = useState<number | null>(null);
   useEffect(() => {
-    if (!isTauri()) return;
+    if (!isTauri() || isLiteDesktop()) return;
     let live = true;
     call(commands.jdtlsRequiredJava())
       .then((r) => live && setRequired(r))

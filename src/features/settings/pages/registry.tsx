@@ -75,6 +75,8 @@ function toContribution(spec: PageSpec): SettingsPageContribution {
 export function registerBuiltinPages(opts: { updates?: boolean } = {}): () => void {
   const lite = isLiteDesktop();
   const semantic = new Set([
+    "languages.typescript",
+    "languages.jsonSchemas",
     "tools.actionsOnSave",
     "editor.inspections",
     "editor.inlayHints",

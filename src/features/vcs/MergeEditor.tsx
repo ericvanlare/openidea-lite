@@ -173,6 +173,7 @@ const resultDiagMarksField = StateField.define<readonly ProblemMark[]>({
  * without publishing to Problems or modifying the open document.
  */
 export function mergeResultDiagnostics(path: string, isJava: boolean, delay = RESULT_DIAGNOSTICS_DELAY): Extension {
+  if (isLiteDesktop()) return [];
   return [
     diagnosticsExtension(),
     resultDiagMarksField,
@@ -457,7 +458,7 @@ export function MergeEditor({ input }: { input: EditorInput }) {
         mergeHistory,
         embeddedEditorExtensions(path),
         formatAsFile.of(path),
-        isLiteDesktop() ? [] : mergeResultDiagnostics(path, supportsImportResolve),
+        mergeResultDiagnostics(path, supportsImportResolve),
         supportsImportResolve ? snapshotImportsCleanup.of(deduplicateJavaImports) : [],
         lang,
         resultMarks(words),

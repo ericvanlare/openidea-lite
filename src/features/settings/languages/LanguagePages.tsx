@@ -3,7 +3,6 @@
  * Build Tools › Maven: the toolchain each language's server and run configurations
  * use (applied by `ide-sdk` when language servers start and when run configurations load).
  */
-import { isLiteDesktop } from "@/platform/lite";
 import { useProject } from "@/platform/project";
 import { useRunTargets } from "@/platform/pluginRunTargets";
 import { tx } from "@/platform/i18n";
@@ -22,7 +21,7 @@ import { JAVA_LANGUAGE_LEVELS, PHP_LANGUAGE_LEVELS } from "@/platform/languageSe
 import { FormGroup, GlobListEditor, Row, Section, Select, Toggle, type RowProps } from "../components/Form";
 import { usePageContext, useSetting } from "../components/context";
 import { PageLink } from "../pages/workflowControls";
-import { SdkField, tildify, useDetected, useJdtlsJdk } from "./components";
+import { LanguageServiceSection, SdkField, tildify, useDetected, useJdtlsJdk } from "./components";
 import { isMavenThreadCount } from "./mavenThreads";
 import { MavenSettingsFields } from "./MavenSettingsFields";
 import { PathField, PathInput } from "./PathInput";
@@ -414,34 +413,32 @@ export function RustPage() {
           hint="Sources of std for navigation and completion (RUST_SRC_PATH)."
         />
       </Section>
-      {!isLiteDesktop() && (
-        <Section title="External Linters" stackFields>
-          <FieldRow label="External tool">
-            <Select
-              value={checkCommand}
-              options={[
-                { value: "check", label: "Cargo Check" },
-                { value: "clippy", label: "Clippy" },
-              ]}
-              onChange={setCheckCommand}
-              aria-label="External tool"
-            />
-          </FieldRow>
-          <Toggle
-            label="Run external linter on save"
-            checked={checkOnSave}
-            onChange={setCheckOnSave}
-            hint="rust-analyzer runs the tool after each save and reports its diagnostics."
+      <LanguageServiceSection title="External Linters" stackFields>
+        <FieldRow label="External tool">
+          <Select
+            value={checkCommand}
+            options={[
+              { value: "check", label: "Cargo Check" },
+              { value: "clippy", label: "Clippy" },
+            ]}
+            onChange={setCheckCommand}
+            aria-label="External tool"
           />
-          <Toggle
-            label="Run external linter on the fly"
-            checked={checkOnSave && checkOnTheFly}
-            disabled={!checkOnSave}
-            onChange={setCheckOnTheFly}
-            hint="Saves the files a moment after you stop typing in a Rust file, so the tool checks the code as you edit it."
-          />
-        </Section>
-      )}
+        </FieldRow>
+        <Toggle
+          label="Run external linter on save"
+          checked={checkOnSave}
+          onChange={setCheckOnSave}
+          hint="rust-analyzer runs the tool after each save and reports its diagnostics."
+        />
+        <Toggle
+          label="Run external linter on the fly"
+          checked={checkOnSave && checkOnTheFly}
+          disabled={!checkOnSave}
+          onChange={setCheckOnTheFly}
+          hint="Saves the files a moment after you stop typing in a Rust file, so the tool checks the code as you edit it."
+        />
+      </LanguageServiceSection>
       <Section title="Rustfmt" stackFields>
         <FieldRow
           label="Additional arguments"
@@ -549,7 +546,7 @@ export function JavaPage() {
           />
         </FieldRow>
       </Section>
-      <Section title="Language Server" stackFields>
+      <LanguageServiceSection title="Language Server" stackFields>
         <Toggle
           label="Share JDT LS across builds"
           checked={shared}
@@ -587,7 +584,7 @@ export function JavaPage() {
             onChange={(e) => setVmArgs(e.target.value)}
           />
         </FieldRow>
-      </Section>
+      </LanguageServiceSection>
     </FormGroup>
   );
 }

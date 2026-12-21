@@ -7,7 +7,7 @@ import { isLiteDesktop } from "@/platform/lite";
 import { EditorView } from "@codemirror/view";
 import { lazyComponent, lazyWhen } from "@/ui";
 import { activeEditor, focusedCellEditor, openEditorPaths, registerEditorContribution } from "@/editor/api";
-import { executeAction, registerActions } from "@/platform/actions";
+import { type Action, executeAction, registerActions } from "@/platform/actions";
 import { onFilesMoved, pendingFileMoves } from "@/platform/fileOps";
 import { call, commands, IpcError, isTauri, onIdeEvent } from "@/platform/ipc";
 import { shortcutLabel } from "@/platform/keymap";
@@ -188,6 +188,12 @@ const useRecentOpen = () => useRecentPopup((s) => s.open !== null);
 const useFindOpen = () => useFindPopup((s) => s.open);
 const useFileStructureOpen = () => useFileStructurePopup((s) => s.open);
 
+function registerSearchActions(actions: Action[]) {
+  return registerActions(
+    isLiteDesktop() ? actions.filter((a) => a.id !== "navigate.gotoClass" && a.id !== "navigate.gotoSymbol") : actions,
+  );
+}
+
 export function activate(): void | (() => void) {
   const se = (tab: Parameters<typeof showSearchEverywhere>[0]) => () => {
     closeAllPopups("everywhere");
@@ -360,7 +366,7 @@ export function activate(): void | (() => void) {
       },
     }),
 
-    registerActions([
+    registerSearchActions([
       {
         id: "navigate.searchEverywhere",
         title: "Search Everywhere",
@@ -369,18 +375,14 @@ export function activate(): void | (() => void) {
         keywords: ["find", "goto", "everything"],
         run: se("all"),
       },
-      ...(isLiteDesktop()
-        ? []
-        : [
-            {
-              id: "navigate.gotoClass",
-              title: "Go to Class…",
-              category: "Navigate",
-              keywords: ["type", "interface", "struct"],
-              when: "projectOpen",
-              run: se("classes"),
-            },
-          ]),
+      {
+        id: "navigate.gotoClass",
+        title: "Go to Class…",
+        category: "Navigate",
+        keywords: ["type", "interface", "struct"],
+        when: "projectOpen",
+        run: se("classes"),
+      },
       {
         id: "navigate.gotoFile",
         title: "Go to File…",
@@ -390,18 +392,14 @@ export function activate(): void | (() => void) {
         when: "projectOpen",
         run: se("files"),
       },
-      ...(isLiteDesktop()
-        ? []
-        : [
-            {
-              id: "navigate.gotoSymbol",
-              title: "Go to Symbol…",
-              category: "Navigate",
-              keywords: ["function", "method", "field"],
-              when: "projectOpen",
-              run: se("symbols"),
-            },
-          ]),
+      {
+        id: "navigate.gotoSymbol",
+        title: "Go to Symbol…",
+        category: "Navigate",
+        keywords: ["function", "method", "field"],
+        when: "projectOpen",
+        run: se("symbols"),
+      },
       {
         // The request mappings the IDE indexed (Search Everywhere's Endpoints): type a URL, open its
         // handler. No default shortcut; RestfulToolkit users bind `Ctrl+\` in Settings › Keymap.

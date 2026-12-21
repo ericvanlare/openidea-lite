@@ -868,7 +868,10 @@ let cached: WorkflowSettings = DEFAULT_WORKFLOW;
 
 /** Normalised settings of the open project (defaults without one). Cached per settings object. */
 export function workflowSettings(): WorkflowSettings {
-  const raw = useProject.getState().settings;
+  return currentWorkflow(useProject.getState().settings);
+}
+
+function currentWorkflow(raw: unknown): WorkflowSettings {
   if (raw !== cachedRaw) {
     cachedRaw = raw;
     cached = validateWorkflow(raw);
@@ -908,13 +911,7 @@ export async function setDiffAsEditorTab(asEditorTab: boolean): Promise<void> {
 
 /** React hook over one section, e.g. `useWorkflowSettings((s) => s.terminal)`. */
 export function useWorkflowSettings<T>(select: (s: WorkflowSettings) => T): T {
-  return useProject((p) => {
-    if (p.settings !== cachedRaw) {
-      cachedRaw = p.settings;
-      cached = validateWorkflow(p.settings);
-    }
-    return select(cached);
-  });
+  return useProject((p) => select(currentWorkflow(p.settings)));
 }
 
 /**
@@ -922,8 +919,52 @@ export function useWorkflowSettings<T>(select: (s: WorkflowSettings) => T): T {
  * is off. A project with a working copy of another system (`otherVcs`) keeps the version control menu.
  */
 export function hiddenMenuEntries(settings: WorkflowSettings = workflowSettings(), otherVcs = false): string[] {
-  if (settings.vcs.git.enabled) return [];
-  return otherVcs ? ["vcs.cloneProject"] : ["git", "vcs.cloneProject"];
+  const hidden = settings.vcs.git.enabled ? [] : otherVcs ? ["vcs.cloneProject"] : ["git", "vcs.cloneProject"];
+  // The native menu also has static items for actions that Lite never registers.
+  if (isLiteDesktop())
+    hidden.push(
+      "find.usages",
+      "find.showUsages",
+      "find.structural",
+      "find.replaceStructural",
+      "refactor",
+      "navigate.gotoClass",
+      "navigate.gotoSymbol",
+      "navigate.declaration",
+      "navigate.implementation",
+      "navigate.typeDeclaration",
+      "navigate.sourceDefinition",
+      "navigate.superMethod",
+      "navigate.gotoTest",
+      "navigate.relatedSymbol",
+      "navigate.nextMethod",
+      "navigate.previousMethod",
+      "navigate.callHierarchy",
+      "navigate.typeHierarchy",
+      "navigate.methodHierarchy",
+      "navigate.nextError",
+      "navigate.prevError",
+      "code.completion",
+      "code.smartTypeCompletion",
+      "code.quickDefinition",
+      "code.quickTypeDefinition",
+      "code.parameterInfo",
+      "code.quickDocumentation",
+      "code.expressionTypeInfo",
+      "code.showErrorDescription",
+      "code.showIntentions",
+      "code.generate",
+      "code.overrideMethods",
+      "code.implementMethods",
+      "code.reformat",
+      "code.rearrange",
+      "code.optimizeImports",
+      "code.cleanup",
+      "analyze.inspectCode",
+      "analyze.inspectFile",
+      "analyze.locateDuplicates",
+    );
+  return hidden;
 }
 
 /** Calls `listener` whenever a section changes (deep-compared by JSON), not initially. */

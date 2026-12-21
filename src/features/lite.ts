@@ -6,6 +6,9 @@ export function enabledInLite(name: string, policy?: LiteSettings | null): boole
     case "editor-lsp":
     case "code-insight":
     case "analysis":
+    case "cucumber":
+    case "thymeleaf":
+    case "jni":
     case "lsp-messages":
     case "tools":
     case "tools.settings":

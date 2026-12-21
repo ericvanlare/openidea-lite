@@ -10,7 +10,7 @@ Use the Linux verification job's Lite checkout and test profile. Run after manda
 
 ## Run locally
 
-Use a prepared [development checkout](../docs/en/contribute/setup.mdx) on macOS or x86-64 Linux with Python 3.10+, Git, Node 22, npm and Rust. Run from the repository root. The first invocation compiles the test targets. Protocol 2 has no language-server installation step.
+Use a prepared [development checkout](../docs/en/contribute/setup.mdx) on macOS or x86-64 Linux with Python 3.10+, Git and Rust. Run from the repository root. The first invocation compiles the test targets. Protocol 2 has no language-server installation step.
 
 ```sh
 python3 lite/benchmark.py --output target/before.json
@@ -21,7 +21,7 @@ The [driver](benchmark.py) runs the [host trial](../crates/ide-host/tests/lite_p
 
 ## Workload
 
-Generate one disposable, local Git repository per trial with a tsconfig, 2,000 TypeScript files, a known cross-file import and one deliberate tracked change. Exclude setup, Git initialization, profile creation and tool installation from timing. Use no remotes, user repositories, existing settings, graphical session or persistent caches. Trust only the fixture. Isolate Git configuration, home and tool data. Install vtsls and TypeScript at the [language smoke versions](../.github/tool-versions.env) in a private prefix without lifecycle scripts. In both profiles, set `languages.typescript.version` to the pinned TypeScript lib directory. Check both installed package versions before running and prefer the private vtsls executable. No global installation. Keep tool provisioning outside the measured process.
+Generate one disposable, local Git repository per trial with a tsconfig, 2,000 TypeScript files, a known cross-file import and one deliberate tracked change. Exclude setup, Git initialization, and profile creation from timing. Use no remotes, user repositories, existing settings, graphical session or persistent caches. Trust only the fixture. Isolate Git configuration, home and tool data. No server or project SDK is installed.
 
 Run three Lite trials by default. Keep the seeded global profile and Power Save Mode constant. Measure each stage in order with a monotonic clock.
 

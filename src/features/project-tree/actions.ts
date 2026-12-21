@@ -1,4 +1,5 @@
 /** Actions of the project view (Find Action, keymap, other features via `executeAction`). */
+import { isLiteDesktop } from "@/platform/lite";
 import { activeEditor, focusedCellEditor, libraryNavigationOrigin } from "@/editor/api";
 import { executeAction, getAction, registerActions, type Action } from "@/platform/actions";
 import { getContext } from "@/platform/context";
@@ -280,7 +281,7 @@ export function registerProjectActions(): () => void {
     run: () => setViewOption("sortBy", sortBy),
   }));
 
-  return registerActions([
+  const actions: Action[] = [
     {
       // A path argument (links, breadcrumbs, Open In › Project View) selects it in the project view.
       id: "navigate.selectIn",
@@ -784,5 +785,7 @@ export function registerProjectActions(): () => void {
       hidden: true,
       run: () => void executeAction("file.settings", "fileColors"),
     },
-  ]);
+  ];
+  const semantic = ["project.findUsages", "project.reformatCode", "project.optimizeImports"];
+  return registerActions(isLiteDesktop() ? actions.filter((a) => !semantic.includes(a.id)) : actions);
 }

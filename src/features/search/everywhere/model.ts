@@ -20,8 +20,11 @@ import { isVirtualUri, virtualContainer } from "@/platform/virtualDocs";
 
 export type SeTab = "all" | "classes" | "files" | "symbols" | "endpoints" | "actions" | "text" | SearchCategoryId;
 export const isCustomTab = (tab: string): tab is SearchCategoryId => tab.startsWith("plugin:");
+function available(id: SectionId | SeTab) {
+  return (id !== "classes" && id !== "symbols") || !isLiteDesktop();
+}
 export function searchTabs(): ReadonlyArray<{ id: SeTab; label: string }> {
-  const tabs = isLiteDesktop() ? TABS.filter(({ id }) => id !== "classes" && id !== "symbols") : TABS;
+  const tabs = TABS.filter(({ id }) => available(id));
   return [...tabs, ...searchCategories().map((c) => ({ id: c.id, label: c.title }))];
 }
 export function sectionTitle(id: SectionId): string {
@@ -88,12 +91,9 @@ export function sectionsFor(tab: SeTab, emptyQuery: boolean): SectionId[] {
         return [];
     }
   }
-  if (isLiteDesktop()) {
-    if (tab === "classes" || tab === "symbols") return [];
-    if (tab === "all") return MIXED.filter((id) => id !== "classes" && id !== "symbols");
-  }
+  if (!available(tab)) return [];
   if (tab === "symbols") return ["symbols", "database"];
-  return tab === "all" ? [...MIXED] : [tab];
+  return tab === "all" ? MIXED.filter(available) : [tab];
 }
 
 export const ALL_TAB_LIMIT = 15;
@@ -682,15 +682,18 @@ export function parseCommand(query: string): ParsedCommand | null {
   const m = /^\/(\S*)(?:\s+([\s\S]*))?$/.exec(query);
   if (!m) return null;
   const word = m[1]!.toLowerCase();
+  const commands = COMMANDS.filter((c) => available(c.tab));
   if (m[2] !== undefined) {
-    const cmd = COMMANDS.find((c) => c.name === `/${word}`);
+    const cmd = commands.find((c) => c.name === `/${word}`);
     return cmd ? { kind: "run", tab: cmd.tab, rest: m[2] } : null;
   }
-  const rows: SeRow[] = COMMANDS.filter((c) => c.name.startsWith(`/${word}`)).map((c) => ({
-    kind: "command",
-    key: `cmd:${c.tab}`,
-    ...c,
-  }));
+  const rows: SeRow[] = commands
+    .filter((c) => c.name.startsWith(`/${word}`))
+    .map((c) => ({
+      kind: "command",
+      key: `cmd:${c.tab}`,
+      ...c,
+    }));
   return rows.length ? { kind: "list", rows } : null;
 }
 

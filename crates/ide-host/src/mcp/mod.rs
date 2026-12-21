@@ -45,7 +45,12 @@ impl Registry {
 }
 
 /// The built-in tools by the group Settings › Exposed IDE Tools lists them under.
-fn tool_groups(local_desktop: bool) -> Vec<(&'static str, Vec<tool::Tool>)> {
+fn tool_groups(host: &Host) -> Vec<(&'static str, Vec<tool::Tool>)> {
+    // The Lite scheduler shares the frozen profile but has no desktop window.
+    groups_for(host.local_desktop, host.global_settings.read_effective(|s| s.lite.is_some()))
+}
+
+fn groups_for(local_desktop: bool, lite: bool) -> Vec<(&'static str, Vec<tool::Tool>)> {
     let mut groups = vec![
         ("Files", files::tools()),
         ("Search", search::tools()),
@@ -68,7 +73,7 @@ fn tool_groups(local_desktop: bool) -> Vec<(&'static str, Vec<tool::Tool>)> {
         ("HTTP Client", http::tools()),
         ("Database", database::tools()),
     ];
-    if local_desktop {
+    if lite {
         // The same registry serves discovery and direct calls, including background projects.
         groups.retain(|(group, _)| *group != "Code Insight");
         for (_, tools) in &mut groups {
@@ -84,15 +89,13 @@ fn tool_groups(local_desktop: bool) -> Vec<(&'static str, Vec<tool::Tool>)> {
                 )
             });
         }
+    }
+    if local_desktop {
         groups.push(("Dev Containers", devcontainer::tools()));
     }
     groups.push(("Automations", automations::tools()));
     groups.push(("Plugins", plugins::tools()));
     groups
-}
-
-fn tools(local_desktop: bool) -> Vec<tool::Tool> {
-    tool_groups(local_desktop).into_iter().flat_map(|(_, tools)| tools).collect()
 }
 
 // What a project lists. A call checks the trust it has then (`call_with_client`), so a later
@@ -108,7 +111,7 @@ fn disabled_tools(host: &Host) -> Vec<String> {
 
 /// Every tool `root` may list, by group, including the ones turned off in the settings.
 fn tool_list(host: &Host, root: &Path, trusted: bool) -> Vec<(&'static str, ide_mcp::Tool)> {
-    let mut all: Vec<_> = tool_groups(host.local_desktop)
+    let mut all: Vec<_> = tool_groups(host)
         .into_iter()
         .flat_map(|(group, tools)| tools.into_iter().map(move |t| (group, t.metadata)))
         .collect();
@@ -201,7 +204,11 @@ impl Registry {
         {
             return Some(Found::Plugin { plugins, plugin, tool, metadata });
         }
-        tools(self.0.local_desktop).into_iter().find(|t| t.metadata.name == name).map(Found::Builtin)
+        tool_groups(&self.0)
+            .into_iter()
+            .flat_map(|(_, tools)| tools)
+            .find(|t| t.metadata.name == name)
+            .map(Found::Builtin)
     }
 
     /// Whether the tools listed for `root` include those that write and run. Opens nothing:
@@ -530,12 +537,19 @@ impl Registry {
 
 #[cfg(test)]
 mod tests {
+    fn tools(desktop: bool, lite: bool) -> Vec<super::tool::Tool> {
+        super::groups_for(desktop, lite).into_iter().flat_map(|(_, tools)| tools).collect()
+    }
+
     #[test]
     fn lite_mcp_keeps_text_search_without_semantic_tools() {
-        let desktop = super::tools(true);
-        let stock = super::tools(false);
+        let desktop = tools(true, true);
+        let scheduler = tools(false, true);
+        let stock = tools(false, false);
+        assert!(!scheduler.iter().any(|t| t.metadata.name == "devcontainer_status"));
         for name in ["search_file", "search_text", "search_regex", "apply_patch"] {
             assert!(desktop.iter().any(|t| t.metadata.name == name));
+            assert!(scheduler.iter().any(|t| t.metadata.name == name));
         }
         for name in [
             "search_symbol",
@@ -548,12 +562,13 @@ mod tests {
         ] {
             assert!(stock.iter().any(|t| t.metadata.name == name));
             assert!(!desktop.iter().any(|t| t.metadata.name == name));
+            assert!(!scheduler.iter().any(|t| t.metadata.name == name));
         }
     }
 
     #[test]
     fn restricted_mode_excludes_execution_tools() {
-        let mut tool = super::tools(false).remove(0).metadata;
+        let mut tool = tools(false, false).remove(0).metadata;
         assert!(super::allowed(&tool, false));
         tool.read_only = false;
         assert!(!super::allowed(&tool, false));
