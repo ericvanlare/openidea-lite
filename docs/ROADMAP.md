@@ -20,6 +20,7 @@ Packaging and update tests can start while nightlies run. Use the same signed, n
 
 | Ticket                                                                              | Status            | Next step                                                                                                                     |
 | ----------------------------------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| [LITE-017 · File trust integration](tickets/LITE-017-trust-integration.md)          | In review         | [Design](../lite/TRUST.md). Adopt upstream command classes while keeping loose files restricted.                              |
 | [LITE-016 · Retire semantic services](tickets/LITE-016-remove-semantic-services.md) | Verifying         | [Design](../lite/SEMANTICS.md). Verify filename hits, zero symbols and zero servers in the next nightly.                      |
 | [LITE-015 · Sustainable syncs](tickets/LITE-015-sustainable-integration.md)         | In progress       | [Endpoint pilot](tickets/LITE-015-sustainable-integration.md#pilot). Verify remote guards at the next sync.                   |
 | [LITE-011 · Window close crash](tickets/LITE-011-window-close-crash.md)             | Waiting for repro | If it recurs, [compare the crash and close logs](tickets/LITE-011-window-close-crash.md#if-it-happens-again).                 |
