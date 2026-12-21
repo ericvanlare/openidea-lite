@@ -1,6 +1,6 @@
 /** The shared endpoint model as the Endpoints tool window reads it. */
 import { create } from "zustand";
-import { call, commands, isTauri, onIdeEvent } from "@/platform/ipc";
+import { call, commands, type IndexStatus, isTauri, onIdeEvent } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
 import { isRemoteWindow } from "@/platform/remote";
 import { isWebMode } from "@/platform/webBridge";
@@ -45,10 +45,8 @@ function installEndpointPreload(): () => void {
   }
 
   function schedule() {
-    const { project, opening, settings } = useProject.getState();
+    const { project, opening } = useProject.getState();
     if (warmed || timer !== undefined || idle !== undefined || opening || !project?.trusted) return;
-    // Lite publishes a filename index even when background source scans are disabled.
-    if (settings?.lite?.backgroundIndexing === false) return;
     // The route source commands are desktop-only.
     if (isRemoteWindow() || isWebMode()) return;
     const current = generation;
@@ -78,14 +76,25 @@ function installEndpointPreload(): () => void {
     }, PRELOAD_DELAY);
   }
 
-  const offIndex = onIdeEvent("indexState", (event) => {
+  const onIndex = (event: IndexStatus) => {
     if (warmed) return;
     if (event.indexing) cancel();
     else if (event.files > 0) {
       indexed = true;
       schedule();
     }
-  });
+  };
+  // A filename-only index must not trigger source scans. Keep the project's warm state across toggles.
+  let offIndex: (() => void) | undefined;
+  function syncPreload() {
+    if (useProject.getState().settings?.lite?.backgroundIndexing === false) {
+      offIndex?.();
+      offIndex = undefined;
+      return;
+    }
+    offIndex ??= onIdeEvent("indexState", onIndex);
+    if (isTauri()) schedule();
+  }
   const offProject = useProject.subscribe((state, previous) => {
     const changed =
       state.project?.root !== previous.project?.root || state.project?.trusted !== previous.project?.trusted;
@@ -93,13 +102,13 @@ function installEndpointPreload(): () => void {
     if (!changed && !indexingChanged && state.opening === previous.opening) return;
     cancel();
     if (changed) warmed = false;
-    if (isTauri()) schedule();
+    syncPreload();
   });
-  if (isTauri()) schedule();
+  syncPreload();
   return () => {
     cancel();
     offProject();
-    offIndex();
+    offIndex?.();
   };
 }
 

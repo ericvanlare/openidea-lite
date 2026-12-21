@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Settings } from "@/bindings";
+import * as ipc from "@/platform/ipc";
 import { commands, emitLocalIdeEvent } from "@/platform/ipc";
+import * as remote from "@/platform/remote";
+import * as web from "@/platform/webBridge";
+import { deferred } from "@/test/deferred";
 import { useProject } from "@/platform/project";
 import { endpointsChanged, notifyBuildSynced, registerEndpointProvider } from "@/workbench/contributions";
 import { registerAspnetEndpointProvider } from "../aspnet/routeIndex";
@@ -21,6 +25,8 @@ describe("idle endpoint preload", () => {
   const cancel = vi.fn();
 
   beforeEach(() => {
+    const previous = useProject.getState().settings;
+    disposers.push(() => useProject.setState({ settings: previous }));
     vi.useFakeTimers();
     vi.stubGlobal("requestIdleCallback", idle.mockReturnValue(7));
     vi.stubGlobal("cancelIdleCallback", cancel);
@@ -41,11 +47,15 @@ describe("idle endpoint preload", () => {
     disposers.push(registerEndpointProvider({ id: "http.test", endpoints: scan }), installEndpointsStore());
   }
 
-  it("keeps Lite endpoint scans on demand after a filename-only index", async () => {
-    const previous = useProject.getState().settings;
-    disposers.push(() => useProject.setState({ settings: previous }));
-    useProject.setState({ settings: { lite: { backgroundIndexing: false } } as Settings });
+  function setIndexing(backgroundIndexing: boolean) {
+    useProject.setState({ settings: { lite: { backgroundIndexing } } as Settings });
+  }
+
+  it("keeps Lite endpoint scans on demand without subscribing to the filename index", async () => {
+    setIndexing(false);
+    const listen = vi.spyOn(ipc, "onIdeEvent");
     install();
+    expect(listen).not.toHaveBeenCalledWith("indexState", expect.any(Function));
     index(false);
     await vi.runAllTimersAsync();
     expect(idle).not.toHaveBeenCalled();
@@ -54,16 +64,79 @@ describe("idle endpoint preload", () => {
     expect(scan).toHaveBeenCalledExactlyOnceWith("/p");
   });
 
-  it("cancels pending preload when Lite disables background indexing", async () => {
-    const previous = useProject.getState().settings;
-    disposers.push(() => useProject.setState({ settings: previous }));
+  it("resumes canceled work once and stays warm across settings changes", async () => {
     install();
     index(false);
     await vi.runAllTimersAsync();
     const callback = idle.mock.lastCall![0];
-    useProject.setState({ settings: { lite: { backgroundIndexing: false } } as Settings });
+    setIndexing(false);
     expect(cancel).toHaveBeenCalledWith(7);
+    setIndexing(true);
     callback();
+    expect(scan).not.toHaveBeenCalled();
+    index(false);
+    setIndexing(true);
+    await vi.runAllTimersAsync();
+    idle.mock.lastCall![0]();
+    expect(scan).toHaveBeenCalledExactlyOnceWith("/p");
+    setIndexing(false);
+    setIndexing(true);
+    index(false);
+    await vi.runAllTimersAsync();
+    expect(idle).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["project", "trust"])("resets warmth on a %s change while disabled", async (change) => {
+    install();
+    index(false);
+    await vi.runAllTimersAsync();
+    idle.mock.lastCall![0]();
+    setIndexing(false);
+    if (change === "trust") useProject.setState({ project: project("/p", false) });
+    const root = change === "trust" ? "/p" : "/other";
+    useProject.setState({ project: project(root) });
+    setIndexing(true);
+    index(false);
+    await vi.runAllTimersAsync();
+    expect(idle).toHaveBeenCalledTimes(2);
+    idle.mock.lastCall![0]();
+    expect(scan.mock.calls).toEqual([["/p"], [root]]);
+  });
+
+  it("ignores pending index status after disabling and disposing preload", async () => {
+    install();
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    const pending = deferred<void>();
+    const status = vi.spyOn(commands, "indexStatus").mockImplementation(async () => {
+      await pending.promise;
+      return { status: "ok", data: { indexing: false, files: 10, symbols: 0 } };
+    });
+    useProject.setState({ project: project("/next") });
+    await vi.runAllTimersAsync();
+    expect(status).toHaveBeenCalledTimes(1);
+    setIndexing(false);
+    pending.resolve();
+    await vi.runAllTimersAsync();
+    disposers.pop()!();
+    setIndexing(true);
+    index(false);
+    await vi.runAllTimersAsync();
+    expect(idle).not.toHaveBeenCalled();
+    expect(status).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["remote", "web"])("skips %s preload at scheduling and dispatch", async (kind) => {
+    const active = kind === "remote" ? vi.spyOn(remote, "isRemoteWindow") : vi.spyOn(web, "isWebMode");
+    active.mockReturnValue(true);
+    install();
+    index(false);
+    await vi.runAllTimersAsync();
+    expect(idle).not.toHaveBeenCalled();
+    active.mockReturnValue(false);
+    index(false);
+    await vi.runAllTimersAsync();
+    active.mockReturnValue(true);
+    idle.mock.lastCall![0]();
     expect(scan).not.toHaveBeenCalled();
   });
 
