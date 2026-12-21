@@ -18,7 +18,7 @@ Port the declaration and dispatch changes on a maintainer branch, using the matc
 | `outside_restricted`                         | Allow      | Deny       | Deny               | Allow           |
 | `trusted`, `trusted_file`, `outside_project` | Deny       | Deny       | Deny               | Allow           |
 
-These are ceilings. Command-specific checks still apply. A remote window still needs its own target and root decision for every class except `always`.
+These are ceilings. Command-specific checks still apply. For commands run locally in a remote window, the connection still requires its own trust decision for every class except `always`. Forwarded project commands use the remote host’s RPC check.
 
 1. **Declarations.** The upstream change reclassifies 63 existing language commands as `trusted_file` and three server controls as `outside_project`. Use the incoming declarations for commands already present. Keep the existing `outside_restricted` definitions for tool list, tool installation and plugin web pages. Applying that weaker rule to all six would grant server controls in a window without a project. Keep both Maven lookups trusted and both Lite-only actions. The later range command and other new commands stay with the incoming sync.
 2. **Enforcement.** Keep [host authorization](../crates/ide-host/src/trust.rs) authoritative. Adopt the upstream call shape at Tauri and both RPC dispatch points. Document arguments, path aliases and saved decisions never grant trust. Use the existing project check for both new classes. Do not add a second allowlist, rewrite labels in the verifier, or bypass the remote connection check. Test actual registration and dispatch.

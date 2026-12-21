@@ -1817,6 +1817,7 @@ impl Host {
         history.set_retention(history_retention(&effective));
         let index = ProjectIndex::unindexed(&dir, languages.clone(), self.syntax(), sink.clone())?;
         let lsp = LspManager::new(dir.clone(), languages.clone(), sink.clone());
+        lsp.set_execution_allowed(false);
         lsp.set_servers_hook(Box::new(|_, _| Vec::new()));
         let syntax = Arc::new(SyntaxCache::new(self.syntax()));
         documents.add_observer(Arc::new(SyntaxObserver(syntax.clone())));
