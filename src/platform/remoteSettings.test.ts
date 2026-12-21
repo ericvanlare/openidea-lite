@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CLIENT_SETTINGS_KEYS } from "./clientSettings";
+import { CLIENT_SETTINGS_KEYS, quietNotifications } from "./clientSettings";
 import { commands, call, type Settings } from "./ipc";
 import { loadSettings, useProject } from "./project";
 import {
@@ -97,8 +97,11 @@ describe("remote client settings", () => {
     });
     try {
       const project = await commands.projectCurrent();
-      expect(project?.settings.lite).toMatchObject({ notifications: enabled, diagnostics: true });
+      expect(project?.settings.lite).toEqual({ notifications: !enabled, diagnostics: true });
+      expect(quietNotifications({ ...project!.settings })).toBe(!enabled);
+      expect(quietNotifications(JSON.parse(JSON.stringify(project!.settings)))).toBe(enabled);
       await loadSettings();
+      expect(useProject.getState().settings?.lite).toBeUndefined();
       notify({ level: "error", group: "plugins", title: "Remote failure", system: false });
       expect(useNotifications.getState().items[0]).toMatchObject({ logged: true, read: !enabled, balloon: enabled });
       notify({ level: "info", title: "Saved", userInitiated: true, system: false });

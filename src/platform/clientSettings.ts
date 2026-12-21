@@ -1,3 +1,12 @@
+import type { Settings } from "@/bindings";
+
+// Keep the desktop override on the snapshot through UI copies, out of JSON and the host's optional Lite policy.
+export const desktopAlerts = Symbol("desktopAlerts");
+
+export function quietNotifications(settings: (Settings & { [desktopAlerts]?: boolean }) | null): boolean {
+  return (settings?.[desktopAlerts] ?? settings?.lite?.notifications) === false;
+}
+
 /** Settings model ownership: these UI preferences belong to the client, including their descendants.
  * Mixed sections deliberately list individual keys so project/tooling settings stay on the host.
  * Keep this module dependency-free: the transport also consumes this metadata.
