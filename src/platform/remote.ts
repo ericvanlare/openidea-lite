@@ -22,7 +22,7 @@ import {
   type RemoteTarget,
   type RemoteUpgradeResult,
 } from "./ipc";
-import { isClientSetting, overlayClientSettings } from "./clientSettings";
+import { desktopAlerts, isClientSetting, overlayClientSettings } from "./clientSettings";
 import type { Settings } from "./ipc";
 import { usePlatform } from "./platformInfo";
 import { basename, useProject } from "./project";
@@ -133,7 +133,7 @@ async function clientSettings<T extends Settings>(settings: T): Promise<T> {
   if (!local?.lite || hasMachineRoute()) return merged;
   // The global editing snapshot may already contain the next launch's preference.
   desktopNotifications ??= (await invokeLocal<Settings>("settings_get")).lite?.notifications === true;
-  return { ...merged, lite: { ...merged.lite, notifications: desktopNotifications } };
+  return { ...merged, [desktopAlerts]: desktopNotifications };
 }
 
 /** Commands that answer with the project and its effective settings. */

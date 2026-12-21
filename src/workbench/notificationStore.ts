@@ -5,6 +5,7 @@ import { call, commands, isTauri, onIdeEvent } from "@/platform/ipc";
 import { buildToolRecovery } from "@/platform/buildToolRecovery";
 import { tx, txTemplate } from "@/platform/i18n";
 import { useProject } from "@/platform/project";
+import { quietNotifications } from "@/platform/clientSettings";
 import { playTone } from "@/platform/sound";
 import type { NotificationService } from "./contributions";
 
@@ -169,7 +170,7 @@ export function notify(n: Parameters<NotificationService["notify"]>[0]): number 
   const prefs = notificationPrefs(group);
   // External edits to a dirty buffer always need a decision before saving.
   const important = n.userInitiated === true || n.key?.startsWith("disk-conflict:") === true;
-  const quiet = !important && useProject.getState().settings?.lite?.notifications === false;
+  const quiet = !important && quietNotifications(useProject.getState().settings);
   const balloon = important || (!quiet && prefs.balloons && prefs.display !== "none");
   // Some commands omit userInitiated, so retain their failures in history.
   const logged = quiet || prefs.log;

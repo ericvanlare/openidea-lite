@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { AgentEvent, AgentStatus, AgentTask } from "@/bindings";
+import { desktopAlerts } from "@/platform/clientSettings";
 import { useProject } from "@/platform/project";
 import { useActiveWorkspace } from "@/platform/phoneWorkspace";
 import { holdTaskbarFlash, releaseTaskbarFlash } from "@/workbench/taskbarFlash";
@@ -113,6 +114,13 @@ it("asks for attention when a request arrives, with settings that lack the key",
   ask("one");
   expect(backend.request).toHaveBeenCalledTimes(1);
   expect(backend.flash).not.toHaveBeenCalled();
+});
+
+it("honors the desktop's override when the remote host lacks Lite settings", () => {
+  const settings = { ...useProject.getState().settings!, [desktopAlerts]: false };
+  useProject.setState({ settings });
+  ask("one");
+  expect(backend.request).not.toHaveBeenCalled();
 });
 
 it("respects Lite's quiet policy even when the taskbar setting is enabled", () => {

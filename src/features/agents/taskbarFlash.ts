@@ -5,13 +5,13 @@
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { call, commands, isTauri } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
+import { quietNotifications } from "@/platform/clientSettings";
 import { holdsTaskbarFlash, holdTaskbarFlash, releaseTaskbarFlash } from "@/workbench/taskbarFlash";
 import { useAgents } from "./storeState";
 
 const wanted = () => {
   const settings = useProject.getState().settings;
-  if (settings?.lite?.notifications === false || settings?.notifications?.flashTaskbarOnAgentRequest === false)
-    return false;
+  if (quietNotifications(settings) || settings?.notifications?.flashTaskbarOnAgentRequest === false) return false;
   const { tasks, quietTasks } = useAgents.getState();
   return [...tasks.values()].some((task) => task.status === "needsInput" && !quietTasks.has(task.id));
 };
