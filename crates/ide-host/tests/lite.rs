@@ -337,9 +337,11 @@ async fn lite_loose_files_never_gain_project_permissions() {
     {
         let link = base.join("link");
         std::os::unix::fs::symlink(&nested, &link).unwrap();
-        let alias = host.open_light("alias", &link.join("two.py")).unwrap();
+        let path = link.join("two.py");
+        let alias = host.open_light("alias", &path).unwrap();
+        let linked = ops::doc::doc_open(&host, "alias", path).await.unwrap();
         assert!(!alias.is_trusted());
-        assert!(host.authorize_call("alias", TrustedFile, &json!({"doc": second.id})).is_err());
+        assert!(host.authorize_call("alias", TrustedFile, &json!({"doc": linked.id})).is_err());
     }
     assert!(host.open_project("trusted", &root).unwrap().is_trusted());
     assert!(!host.open_project("restricted", &nested).unwrap().is_trusted());
@@ -365,10 +367,11 @@ async fn lite_loose_files_never_gain_project_permissions() {
         assert_eq!(err.kind, ErrorKind::Unavailable);
         assert!(err.message.contains("Restricted Mode"));
     }
-    let options =
-        ide_lsp::types::FormatOptions { tab_size: 2, insert_spaces: true, on_save: false, tool: None, lsp_only: true };
-    let error = ops::lsp::lsp_format(&host, "loose", doc.id, None, options).await.unwrap_err();
-    assert!(error.message.contains("Restricted Mode"));
+    for (lsp_only, on_save) in [(true, false), (false, false), (false, true)] {
+        let options = ide_lsp::types::FormatOptions { tab_size: 2, insert_spaces: true, on_save, tool: None, lsp_only };
+        let error = ops::lsp::lsp_format(&host, "loose", doc.id, None, options).await.unwrap_err();
+        assert!(error.message.contains("Restricted Mode"));
+    }
 
     let changes = ChangeSet { changes: vec![TextChange { from: 0, to: 0, insert: "#\n".into() }] };
     let version = ops::doc::doc_edit(&host, "loose", doc.id, doc.version, changes).await.unwrap();
