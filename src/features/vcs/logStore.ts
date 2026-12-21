@@ -3,7 +3,7 @@ import { branchesByRepo, commitKey, commitRepo, mergeRepoLogs, type RepoCommit }
 import { create } from "zustand";
 import { useContext } from "react";
 import { LogIdContext } from "./logContext";
-import { logRead } from "./log/reads";
+import { logConfig, logIdentity, logRead } from "./log/reads";
 import { isPowerSaveMode } from "@/platform/editorSettings";
 import { setContext } from "@/platform/context";
 import { maybeEditorService, notifications } from "@/workbench/contributions";
@@ -232,8 +232,7 @@ let me: { repo: string | null; value: Promise<string | null> } | null = null;
 function currentUser(): Promise<string | null> {
   const repo = currentRepo();
   if (me?.repo !== repo) {
-    const get = (key: string) => logRead(() => call(commands.vcsConfigGet(repo, key))).catch(() => null);
-    me = { repo, value: get("user.email").then(async (email) => email || (await get("user.name"))) };
+    me = { repo, value: logConfig(repo, "user.email").then((email) => email || logConfig(repo, "user.name")) };
   }
   return me.value;
 }
@@ -1222,6 +1221,8 @@ function loadPage(replace: boolean, id: string, before = false): Promise<void> {
   const existing = loadPromises.get(id);
   if (existing) return existing;
   const gen = s.generation;
+  const current = () => logState(id).generation === gen;
+  const read = <T>(run: () => Promise<T>) => logRead(run, current);
   const f = s.filters;
   // Settings › Version Control › Limit history to N rows (file / folder history).
   const vcs = workflowSettings().vcs;
@@ -1246,7 +1247,6 @@ function loadPage(replace: boolean, id: string, before = false): Promise<void> {
         return;
       }
       const limit = Math.min(replace ? Math.max(PAGE, s.commits.length) : PAGE, cap - loaded);
-      const current = () => logState(id).generation === gen;
       const nonNullRoots = roots.filter((r): r is string => !!r);
       const projectRoots = useVcs.getState().roots;
       // The Paths filter can narrow a multi-repository project to a single root: ownership
@@ -1297,15 +1297,9 @@ function loadPage(replace: boolean, id: string, before = false): Promise<void> {
               ? f.branches.filter((ref) => !knownRefs.has(ref) || (repo && refs[repo]?.some((b) => b.name === ref)))
               : f.branches;
           if (f.branches.length && !branches.length) return [];
-          const previous = s.commits.filter((c) => commitRepo(c) === repo) as RepoCommit[];
-          // Keep the same identity while paging. A reload always reads Git config again.
-          const identity = !replace && isPowerSaveMode() ? previous[0] : undefined;
-          const config = (key: string) =>
-            logRead(() => call(commands.vcsConfigGet(repo, key)), current).catch(() => null);
-          const [userEmail, userName] =
-            identity?.user && identity.userName
-              ? [identity.user, identity.userName]
-              : await Promise.all([config("user.email"), config("user.name")]);
+          const previous = s.commits.filter((c) => commitRepo(c) === repo);
+          const [userEmail, userName] = await logIdentity(repo, replace ? undefined : previous[0], current);
+          if (!current()) return [];
           const user = userEmail || userName;
           // A person's older spellings and addresses: their commits show under the entry picked.
           const identities = f.authors.length
@@ -1324,7 +1318,7 @@ function loadPage(replace: boolean, id: string, before = false): Promise<void> {
             identities,
           );
           if (f.authors.length && !ownAuthors.length) return [];
-          if (!current()) return [];
+          if (logState(id).generation !== gen) return [];
           const firstPosition = previous[0]?.logPosition ?? 0;
           if (before && !firstPosition) return [];
           const vcsState = useVcs.getState();
@@ -1397,10 +1391,10 @@ function loadPage(replace: boolean, id: string, before = false): Promise<void> {
               sinceMs: f.date?.after ?? null,
               untilMs: f.date?.before ?? null,
             };
-            return logRead(() => {
+            return read(() => {
               requests.add(request);
               return call(commands.vcsLog(repo, query)).finally(() => requests.delete(request));
-            }, current);
+            });
           };
           let page: RepoCommit[] = await fetchPage(boundary);
           if (boundary && page.at(-1)?.id === boundary) {
@@ -1411,19 +1405,17 @@ function loadPage(replace: boolean, id: string, before = false): Promise<void> {
               let labels: Map<string, string[]> | null = null;
               if (commitRefsSupported && typeof commands.vcsCommitRefs === "function") {
                 const ids = previous.map((c) => c.id);
-                const byCommit = await logRead(() => call(commands.vcsCommitRefs(repo, ids)), current).catch(
-                  (e: unknown) => {
-                    const msg = e instanceof Error ? e.message : String(e);
-                    if (/unknown command|method not found|not implemented|is not available/i.test(msg)) {
-                      commitRefsSupported = false;
-                    }
-                    return null;
-                  },
-                );
+                const byCommit = await read(() => call(commands.vcsCommitRefs(repo, ids))).catch((e: unknown) => {
+                  const msg = e instanceof Error ? e.message : String(e);
+                  if (/unknown command|method not found|not implemented|is not available/i.test(msg)) {
+                    commitRefsSupported = false;
+                  }
+                  return null;
+                });
                 if (byCommit) labels = new Map(Object.entries(byCommit));
               }
               if (!labels) {
-                const decorations = await logRead(() => call(commands.vcsLogRefs(repo)), current).catch(() => null);
+                const decorations = await read(() => call(commands.vcsLogRefs(repo))).catch(() => null);
                 if (decorations) {
                   labels = new Map<string, string[]>();
                   for (const [name, commitId] of Object.entries(decorations))
@@ -1452,6 +1444,7 @@ function loadPage(replace: boolean, id: string, before = false): Promise<void> {
               } else page = await fetchPage(null);
             } else page = await fetchPage(null);
           }
+          if (!current()) return [];
           loadedHead.set(headKey, { head: currentHead, headCommit: currentHeadCommit });
           const exactBranches = repo ? (refs[repo] ?? cachedGitBranches(repo)) : undefined;
           // Without a refs token the mounted tree already reads all roots. Reuse that list in Power Save Mode.

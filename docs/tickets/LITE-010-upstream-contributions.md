@@ -11,15 +11,21 @@
 
 ## Git remote links
 
-The remote menu subscribes to both repository roots and the selected tracking branch. When both arrive in the same turn, the first refresh is already obsolete. A separate problem occurs when a slow reply replaces the URL for a newer branch.
+In a clean upstream checkout at `377662887`, the menu read 144 repositories twice when roots and the tracking branch arrived together. The standalone patch waited one microtask and made 144 reads instead of 288, with all 144 previews correct. Four regressions failed before the fix and all 11 menu tests passed afterward. They cover duplicate reads, late replies, switching repositories on the same tracking branch and disposal. CPU time remains unmeasured.
 
-A headless test used 144 mock roots and checked all 144 link previews. The original menu made 288 remote reads. Waiting one microtask and discarding superseded refreshes took 144 reads and kept the correct link when replies finished in reverse order. Both new cases failed before the isolated fix and all nine menu tests passed afterward. The test counts calls. CPU time remains unmeasured. GitHub account discovery is separate.
+Both target files still matched upstream `a72e4c746`. The patch needs no Lite settings. Get approval before submitting it upstream. If adopted, retire the duplicate refresh logic and keep Lite’s [two-read queue](../../src/features/vcs/log/reads.ts) and [regressions](../../src/features/vcs/__tests__/logPowerSave.test.tsx).
 
-The experiment used the accepted menu and tests from `377662887` in the Lite harness. Both files still matched upstream `63a54f3ed`. The isolated fix needs no Lite settings or concurrency limit. Check it in an upstream checkout before proposing it. After adoption, remove only the overlapping refresh logic. Keep Lite’s Power Save queue and [startup and stale-reply tests](../../src/features/vcs/__tests__/logPowerSave.test.tsx).
+## Git Log
+
+Against `377662887`, moving identity reads into Lite’s queue helper reduced the [log store](../../src/features/vcs/logStore.ts) diff from 56 to 37 added and deleted lines combined (76 to 69 counting the helper). Replacing an author filter during config reads now starts zero obsolete history scans instead of three in the three-root test. The replacement still returns all three tips. Reuse complete identities only while paging. Reload must read fresh config.
+
+The rehearsal against `a72e4c746` still found two overlaps. Keep upstream’s branch and tag routing and retry. Check for superseded loads between asynchronous reads and before saving the loaded head. Retire the queue only when overlapping panels still stay within two reads in Power Save Mode, with fresh results and cancellation intact.
 
 ## Git status
 
-[Upstream’s shared worker budget](https://github.com/l0ng-ai/openidea/commit/155eff183ef090821f97c02d73a587194879569c) can still assign several workers to one repository. Once integrated, compare that scheduler alone with the smallest adjustment needed for Lite’s one-worker Power Save preference. Repeat the [status benchmark](LITE-001-git-refresh.md#status-prototype) and overlap a large root with smaller ones and cancellation. Require identical results, fresh data and comparable peak and total CPU before retiring the adjustment. Git Log has its own two-read limit.
+[Upstream’s scheduler](https://github.com/l0ng-ai/openidea/commit/155eff183ef090821f97c02d73a587194879569c) is pending integration. Keep its shared budget, coalescing and cancellation. The proposed adjustment requests one worker per local full-tree scan on macOS in Power Save Mode before acquiring a slot. The isolated request calculation passed 3,072 cases including toggling the preference. The full scheduler still needs verification.
+
+After integration run `cargo test --locked -p ide-vcs --lib status::tests::status_` and repeat the [macOS status benchmark](LITE-001-git-refresh.md#status-prototype) with and without the adjustment. Overlap a large root with smaller ones and cancel a request. Require identical fresh results and comparable peak and total CPU before retiring the adjustment. Git Log’s limit is independent.
 
 ## Acceptance
 
