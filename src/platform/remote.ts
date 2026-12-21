@@ -6,7 +6,7 @@ import { confirmProjectTrust } from "./projectTrust";
  * the generated bindings, so features call `commands.*` as usual.
  */
 import { Channel, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
-import { invokeLocal, setInvokeRoute, type InvokeRoute } from "./tauriCore";
+import { hasMachineRoute, invokeLocal, setInvokeRoute, type InvokeRoute } from "./tauriCore";
 import { create } from "zustand";
 import {
   call,
@@ -124,9 +124,16 @@ export function localGlobalSettings(): Promise<Settings> {
   return isTauri() ? invokeLocal<Settings>("settings_get_global") : commands.settingsGetGlobal();
 }
 
+let desktopNotifications: boolean | undefined;
+
 /** All effective settings responses use the same client overlay, including writes and project snapshots. */
 async function clientSettings<T extends Settings>(settings: T): Promise<T> {
-  return overlayClientSettings(settings, await invokeLocal<Settings>("settings_get_global"));
+  const local = await invokeLocal<Settings>("settings_get_global");
+  const merged = overlayClientSettings(settings, local);
+  if (!local?.lite || hasMachineRoute()) return merged;
+  // The global editing snapshot may already contain the next launch's preference.
+  desktopNotifications ??= (await invokeLocal<Settings>("settings_get")).lite?.notifications === true;
+  return { ...merged, lite: { ...merged.lite, notifications: desktopNotifications } };
 }
 
 /** Commands that answer with the project and its effective settings. */
@@ -168,6 +175,7 @@ const route: InvokeRoute = (cmd, args, options) => {
  * server answers, as the desktop backend knows them (not as the server reports them).
  */
 export function enableRemote(session: RemoteSession) {
+  desktopNotifications = undefined;
   routed = new Set(session.commands);
   const takenOver = session.takenOver === true;
   setInvokeRoute(route);
