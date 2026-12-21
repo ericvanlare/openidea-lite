@@ -30,9 +30,16 @@ Retain trust and desktop-only checks. The incoming mobile change at `795bd2b75` 
 
 ## Patch retirement
 
-Keep a small TOML inventory of recurring differences. Group related files by behavior, with representative paths, a test and a condition for removal or a reason to retain the difference. Begin with activation, indexing, Git, notifications, Markdown, permissions and distribution. Add a record when making a new exception. This is maintenance data, separate from application settings.
+Keep a small [TOML inventory](patches.toml) of recurring differences. Group related files by behavior, with representative paths, a test and a condition for removal or a reason to retain the difference. Begin with activation, indexing, Git, notifications, Markdown, permissions and distribution. Add a record when making a new exception. This is maintenance data, separate from application settings.
 
 Run a read-only report from a trusted checkout on two full commit IDs already available locally. Compare both with their unique merge base. Flag tracked paths changed upstream, including changes that merged cleanly. Distinguish paths already identical at both tips. Use local Git with lazy fetch, external diff, text conversion and rename detection disabled. Read NUL-delimited names, match literal paths in memory and count a rename away as a deletion. A match only prompts a review. No path match means no evidence about behavior elsewhere. Reject missing or ambiguous inputs. Never execute incoming code, fetch, modify branches, grant access or remove patches. Keep the report independent of the trusted sync verifier and scheduled jobs. Test a missing required object without contacting a remote and a rename away from a tracked path. Validate the report on local fixtures before proposing automated delivery.
+
+Run from the root of a trusted checkout with Python 3.11+ and Git supporting `--no-lazy-fetch`. Supply both full commit IDs from the same comparison. The [report](patches.py) reads the inventory next to the script. Each match describes a path at the two tips, before resolution. An identical path can still have different callers.
+
+```sh
+python3 -B lite/patches.py "$LITE_SHA" "$UPSTREAM_SHA"
+python3 -B -m unittest discover -s lite -p test_sync.py -k advisory
+```
 
 ## Next decisions
 

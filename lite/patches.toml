@@ -1,0 +1,54 @@
+# Representative paths for LITE-015. Each check is evidence to collect before removing a guard.
+[activation]
+paths = ["src/features/index.ts", "crates/ide-workspace/src/settings.rs"]
+reason = "Global preferences survive upgrades and a project cannot enable a service."
+check = "crates/ide-workspace/tests/lite.rs"
+decision = "Keep desktop defaults until the upstream loader enforces global scope across reloads."
+
+[endpoints]
+paths = ["src/features/http-client/endpointsWindow/store.ts"]
+reason = "A filename index must not start source scans. Manual refresh stays available."
+check = "src/features/http-client/endpointsWindow/preload.test.ts"
+decision = "Retire when upstream skips disabled, remote and web preloads and cancels stale work."
+
+[index]
+paths = ["crates/ide-host/src/project.rs", "crates/ide-index/src/worker.rs"]
+reason = "Warm file search without symbol indexing, source reads or persistence."
+check = "crates/ide-host/tests/lite.rs"
+decision = "Retire when upstream supplies an equivalent filename-only mode."
+
+[git]
+paths = ["src/features/vcs/logStore.ts", "src/features/vcs/store.ts", "src/features/vcs/openOnRemote.ts"]
+reason = "Bound overlapping Power Save reads and discard stale results."
+check = "src/features/vcs/__tests__/logPowerSave.test.tsx"
+decision = "Retire equivalent parts after checking two concurrent reads, fresh links and ordered rows."
+
+[status]
+paths = ["crates/ide-vcs/src/status.rs"]
+reason = "Limit CPU during full local Git status scans on macOS."
+check = "docs/tickets/LITE-001-git-refresh.md#status-prototype"
+decision = "Compare overlapping scans, cancellation, CPU and result parity before dropping the limit."
+
+[attention]
+paths = ["src/workbench/notificationStore.ts", "src/features/agents/taskbarFlash.ts"]
+reason = "Avoid unsolicited attention while keeping explicit outcomes visible."
+check = "src/workbench/notificationStore.test.ts"
+decision = "Retire only if quiet delivery still preserves user actions and conflicts."
+
+[markdown]
+paths = ["src/features/viewers/markdown/richEditor/MarkdownRichEditor.tsx"]
+reason = "Reveal source near the cursor without changing the document."
+check = "src/features/viewers/markdown/richEditor/liveSource.test.ts"
+decision = "Compare round trips, cursor behavior and undo before adopting an upstream equivalent."
+
+[permissions]
+paths = ["crates/ide-host/src/trust.rs", "crates/ide-host/src/catalogue.rs", "src-tauri/src/commands/plugin.rs", "src-tauri/src/mobile.rs"]
+reason = "Keep existing command and project authority across clients."
+check = "src-tauri/src/commands/mod.rs"
+decision = "Require separate review of effective permissions. Never infer authorization from a match."
+
+[distribution]
+paths = ["src-tauri/tauri.conf.json", "src-tauri/build.rs", "src-tauri/src/commands/window.rs", "src-tauri/src/updates.rs"]
+reason = "Keep identity, packaging and update routing under Lite control."
+check = "src-tauri/src/commands/window.rs"
+decision = "Retain product ownership. Review any packaging change separately."

@@ -20,7 +20,7 @@ Packaging and update tests can start while nightlies run. Use the same signed, n
 
 | Ticket                                                                          | Status            | Next step                                                                                                                     |
 | ------------------------------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| [LITE-015 · Sustainable syncs](tickets/LITE-015-sustainable-integration.md)     | In progress       | [Design](../lite/INTEGRATION.md) and first trial with HTTP endpoint preload.                                                  |
+| [LITE-015 · Sustainable syncs](tickets/LITE-015-sustainable-integration.md)     | In progress       | [Endpoint pilot](tickets/LITE-015-sustainable-integration.md#pilot). Verify remote guards at the next sync.                   |
 | [LITE-011 · Window close crash](tickets/LITE-011-window-close-crash.md)         | Waiting for repro | If it recurs, [compare the crash and close logs](tickets/LITE-011-window-close-crash.md#if-it-happens-again).                 |
 | [LITE-007 · Reproducible benchmarks](tickets/LITE-007-benchmarks.md)            | Verifying         | [Idle memory results](tickets/LITE-007-benchmarks.md#ten-minute-idle-memory). Check the first two compatible nightly reports. |
 | [LITE-008 · Upstream synchronization](tickets/LITE-008-upstream-sync.md)        | Verifying         | [Fixed snapshots](tickets/LITE-008-upstream-sync.md#fixed-snapshot) and private repair drafts. Verify a live merge and build. |
