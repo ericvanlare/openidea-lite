@@ -15,7 +15,7 @@ import {
   useRemote,
   useRemoteProgress,
 } from "./remote";
-import { invoke as routedInvoke } from "./tauriCore";
+import { invoke as routedInvoke, setMachineRoute } from "./tauriCore";
 
 const handlers = vi.hoisted(() => new Map<string, () => void>());
 vi.mock("./ipc", async (original) => ({
@@ -71,6 +71,44 @@ afterEach(() => {
 });
 
 describe("remote client settings", () => {
+  it("does not copy a paired desktop's Lite policy onto a phone", async () => {
+    setMachineRoute((cmd) =>
+      cmd === "settings_get_global" ? Promise.resolve({ ...local, lite: { notifications: false } }) : null,
+    );
+    try {
+      await loadSettings();
+      expect(useProject.getState().settings?.lite).toBeUndefined();
+    } finally {
+      setMachineRoute(null);
+    }
+  });
+
+  it.each([false, true])("uses the running desktop's notification policy (%s) for remote projects", async (enabled) => {
+    const { notify, useNotifications } = await import("@/workbench/notificationStore");
+    invoke.mockImplementation(async (cmd: string, args?: { cmd?: string }) => {
+      if (cmd === "remote_invoke") {
+        return JSON.stringify(
+          args?.cmd === "project_current"
+            ? { root: "/remote", settings: { ...remote, lite: { notifications: !enabled, diagnostics: true } } }
+            : remote,
+        );
+      }
+      return { ...local, lite: { notifications: cmd === "settings_get" ? enabled : !enabled } };
+    });
+    try {
+      const project = await commands.projectCurrent();
+      expect(project?.settings.lite).toMatchObject({ notifications: enabled, diagnostics: true });
+      await loadSettings();
+      notify({ level: "error", group: "plugins", title: "Remote failure", system: false });
+      expect(useNotifications.getState().items[0]).toMatchObject({ logged: true, read: !enabled, balloon: enabled });
+      notify({ level: "info", title: "Saved", userInitiated: true, system: false });
+      expect(useNotifications.getState().items[0]).toMatchObject({ read: false, balloon: true });
+      expect(invoke.mock.calls.filter(([cmd]) => cmd === "settings_get")).toHaveLength(1);
+    } finally {
+      useNotifications.setState({ items: [] });
+    }
+  });
+
   it("routes window reports through the commands advertised by the remote host", async () => {
     enableRemote({
       target: { kind: "ssh", config: "test" },
