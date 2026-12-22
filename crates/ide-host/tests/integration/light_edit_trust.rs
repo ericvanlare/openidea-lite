@@ -45,3 +45,19 @@ async fn lite_rpc_has_no_loose_file_grant_even_for_a_trusted_caller() {
     assert!(!host.project("loose").unwrap().is_trusted());
     host.shutdown().await;
 }
+
+#[test]
+fn lite_trusted_file_bindings_name_the_document() {
+    use ide_host::catalogue::TrustClass;
+    let bindings =
+        fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/bindings.ts")).unwrap();
+    let rpc = Dispatcher::standard();
+    let commands: Vec<_> =
+        rpc.commands().into_iter().filter(|name| rpc.trust(name) == Some(TrustClass::TrustedFile)).collect();
+    assert!(commands.contains(&"lsp_format") && commands.contains(&"lsp_completion"));
+    for command in commands {
+        let invocation = format!("(\"{command}\",");
+        let args = bindings.lines().find_map(|line| line.split_once(&invocation)).unwrap().1;
+        assert!(args.split(|c: char| !c.is_alphanumeric() && c != '_').any(|key| key == "doc"), "{command}");
+    }
+}
