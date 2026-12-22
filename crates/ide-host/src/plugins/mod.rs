@@ -1026,7 +1026,7 @@ impl PluginHost {
             .ui
             .snapshot_with_ids()
             .into_iter()
-            .filter(|(_, c)| live_ids.contains(c.plugin_id.as_str()))
+            .filter(|(_, c)| self.offers_ui_point(&c.point) && live_ids.contains(c.plugin_id.as_str()))
             .filter_map(|(seq, mut c)| {
                 let generation = activations.get(c.plugin_id.as_str())?;
                 // The first Open may activate the plugin itself. Keep that mount,
@@ -1209,8 +1209,19 @@ impl PluginHost {
         Ok(self.info(&plugin))
     }
 
+    pub(crate) fn keep_builtin_merge_editor(&self) {
+        self.shared.builtin_merge_only.store(true, Ordering::Relaxed);
+    }
+
+    fn offers_ui_point(&self, point: &str) -> bool {
+        point != "mergeEditor" || !self.shared.builtin_merge_only.load(Ordering::Relaxed)
+    }
+
     /// UI contributions of one point (all live plugins).
     pub fn ui_items(&self, point: &str) -> Vec<UiContribution> {
+        if !self.offers_ui_point(point) {
+            return Vec::new();
+        }
         self.ui.items(point, None)
     }
 
@@ -4741,6 +4752,35 @@ mod tests {
         assert_eq!(generation(), after);
         assert!(host.reclaim(&plugin, &fresh));
         assert!(matches!(fresh.submit(None, |_| Ok(())), Err(ActorError::Stopped)));
+    }
+
+    #[tokio::test]
+    async fn lite_plugin_grants_do_not_include_merge_resolution() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugins = Arc::new(
+            PluginHost::new(tmp.path().join("plugins"), Arc::new(|_: Option<&str>, _| {}), Limits::default()).unwrap(),
+        );
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ide-plugin/tests/fixtures/change-review");
+        plugins.install_from_dir(&fixture, &Consent::all()).unwrap();
+        let plugin = plugins.get("change-review").unwrap();
+        let api = api::PluginApi { pkg: plugin.pkg.clone(), shared: plugins.shared.clone() };
+        let _item = plugins.ui.insert(UiContribution {
+            plugin_id: plugin.id().to_owned(),
+            point: "mergeEditor".into(),
+            key: "open".into(),
+            decl: serde_json::json!({ "command": "open" }),
+        });
+        let listed = || plugins.list(None).ui.into_iter().any(|c| c.point == "mergeEditor");
+        assert!(listed());
+        let host = crate::Host::new(crate::HostConfig::for_test(tmp.path()));
+        host.set_plugin_host(&plugins);
+        assert!(
+            matches!(api.require_api("vcs.mark-resolved", 26), Err(HostError::Denied(op)) if op == "vcs.mark-resolved")
+        );
+        assert!(!listed());
+        assert!(plugins.ui_items("mergeEditor").is_empty());
+        assert!(api.require_api("extension points", 5).is_ok());
+        assert!(plugins.list(None).ui.iter().any(|c| c.key == "changes"));
     }
 
     #[test]

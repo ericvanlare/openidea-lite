@@ -1077,6 +1077,7 @@ type SettingSnapshots = BTreeMap<(Option<String>, String), BTreeMap<String, Stri
 
 /// State shared by the host and every plugin's [`PluginApi`].
 pub(super) struct Shared {
+    pub builtin_merge_only: AtomicBool,
     pub sink: Arc<dyn PluginEventSink>,
     pub websockets: super::websocket::WebSocketHub,
     pub workspace: RwLock<Option<Arc<dyn PluginWorkspace>>>,
@@ -1199,6 +1200,7 @@ impl Shared {
         registry: Arc<ide_extension::ExtensionRegistry>,
     ) -> Arc<Self> {
         Arc::new(Self {
+            builtin_merge_only: AtomicBool::new(false),
             providers,
             ui,
             registry,
@@ -3292,6 +3294,11 @@ impl HostApi for PluginApi {
         Ok(())
     }
     fn require_api(&self, what: &str, minor: u64) -> Result<(), HostError> {
+        // The WIT import checks this before dispatch. An existing vcs.write grant
+        // must not let a plugin stage Git conflicts or resolve SVN conflicts.
+        if what == "vcs.mark-resolved" && self.shared.builtin_merge_only.load(Ordering::Relaxed) {
+            return Err(HostError::Denied(what.into()));
+        }
         self.pkg.manifest.needs_api(what, minor).map_err(HostError::Invalid)
     }
 

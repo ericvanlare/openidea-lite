@@ -16,6 +16,12 @@ When a check or tool fails, keep the work for inspection. Defer transient failur
 
 Before paging, state the actual choice and its consequences. A missing test, a policy mismatch or changed inputs alone need technical work. Try the approved preservation path first. If still blocked, record the gate and remedy privately, defer and recheck. Reuse the same case for the same outstanding decision across revisions. Escalate unresolved review objections and changes that genuinely need authorization.
 
+### Existing plugin permissions
+
+Keep the scope of existing grants when upstream adds an optional operation. If the sync cannot safely separate it from other changes, preserve the current build and prepare a narrow, independently reviewed repair outside the sync. Record the blocker, next attempt and owner of the repair. Escalate an unresolved veto, an urgent safety concern or a choice without a safe default.
+
+For [plugin merge editors](https://github.com/l0ng-ai/openidea/pull/11936), keep conflict resolution in the built-in editor. A plugin’s existing `vcs.write` grant cannot stage a Git conflict or resolve an SVN conflict. Verify both desktop and remote hosts, the plugin import and the fallback for a saved editor. On the first sync with API 1.26, require the [hosted test](../../crates/ide-host/tests/lite.rs) to exercise the real plugin fixture. Retire the restriction only after reviewing a separate grant for that operation.
+
 ## Fixed snapshot
 
 At the start of the run, save the first observed Lite base and upstream tip `U` in a private, write-once record. Reuse that pair for preparation, verification, recovery and any requested exclusion. Pass `--snapshot U` to the trusted helper throughout. The Lite base must stay current. The verifier traces prior upstream parents from the first Lite commit, including merges inside PRs. Each must remain on the snapshot’s first-parent chain. Stop on rewritten history, an already integrated snapshot or a changed common base. Without the flag both tips must still match exactly.

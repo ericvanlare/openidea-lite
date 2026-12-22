@@ -398,3 +398,85 @@ async fn lite_loose_files_never_gain_project_permissions() {
     }
     host.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lite_only_the_builtin_editor_can_mark_a_conflict_resolved() {
+    use ide_host::plugins::{Consent, HostWorkspace, PluginEvent, PluginHost, commands::plugin_run_command};
+    use std::path::Path;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let base = dunce::canonicalize(tmp.path()).unwrap();
+    let root = base.join("repo");
+    fs::create_dir(&root).unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .current_dir(&root)
+            .env("GIT_CONFIG_GLOBAL", "")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.invalid"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?} {}", String::from_utf8_lossy(&out.stderr));
+        out.stdout
+    };
+    git(&["init", "-qb", "main"]);
+    let file = root.join("a.txt");
+    // Feed three distinct blobs to Git's three-way index merge without invoking a merge driver.
+    for text in ["base", "theirs", "ours"] {
+        fs::write(&file, text).unwrap();
+        git(&["add", "a.txt"]);
+        git(&["commit", "-qm", text]);
+    }
+    git(&["read-tree", "-i", "-m", "HEAD^^", "HEAD", "HEAD^"]);
+    let unmerged = || git(&["ls-files", "--unmerged"]);
+    let conflict = unmerged();
+    assert!(!conflict.is_empty());
+
+    let host = Arc::new(Host::new(common::host_config(&base)));
+    host.open_project("main", &root).unwrap();
+    ops::project::project_trust_set(&host, root.clone(), true, false).await.unwrap();
+    host.project("main").unwrap().refresh_repositories();
+
+    // As soon as the plugin import lands, exercise its real guest with vcs.write already granted.
+    if ide_extension::ENGINE_VERSION == "1.25.0" {
+        assert!(!include_str!("../../../wit/workspace.wit").contains("mark-resolved"));
+    } else {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let received = events.clone();
+        let sink = move |_: Option<&str>, e: PluginEvent| {
+            received.lock().unwrap().push(serde_json::to_value(e).unwrap()["type"].clone());
+        };
+        let plugins = Arc::new(PluginHost::new(base.join("plugins"), Arc::new(sink), Default::default()).unwrap());
+        host.set_plugin_host(&plugins);
+        plugins.set_workspace(Some(Arc::new(HostWorkspace(Arc::downgrade(&host)))));
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ide-plugin/tests/fixtures/merge-editor");
+        plugins.install_from_dir(&fixture, &Consent::all()).unwrap();
+        assert!(!plugins.list(None).ui.iter().any(|c| c.point == "mergeEditor"));
+        let error = plugin_run_command(
+            &host,
+            &plugins,
+            "main",
+            "test.merge-editor".into(),
+            "open".into(),
+            Some(ide_core::ipc_path::to_ipc(&file)),
+            None,
+            Some(vec![file.clone()]),
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.kind, ide_core::error::ErrorKind::PermissionDenied);
+        assert!(error.message.contains("vcs.mark-resolved"), "{error:?}");
+        assert_eq!(unmerged(), conflict);
+        assert!(!events.lock().unwrap().iter().any(|e| e == "conflictResolved"));
+    }
+
+    fs::write(&file, "resolved").unwrap();
+    ops::vcs::vcs_mark_resolved(&host, "main", vec![file]).await.unwrap();
+    assert!(unmerged().is_empty());
+    assert_eq!(git(&["show", ":a.txt"]), b"resolved");
+    host.shutdown().await;
+}

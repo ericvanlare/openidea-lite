@@ -25,7 +25,7 @@ Packaging and update tests can start while nightlies run. Use the same signed, n
 | [LITE-015 · Sustainable syncs](tickets/LITE-015-sustainable-integration.md)         | In progress       | [Endpoint pilot](tickets/LITE-015-sustainable-integration.md#pilot). Verify remote guards at the next sync.                   |
 | [LITE-011 · Window close crash](tickets/LITE-011-window-close-crash.md)             | Waiting for repro | If it recurs, [compare the crash and close logs](tickets/LITE-011-window-close-crash.md#if-it-happens-again).                 |
 | [LITE-007 · Reproducible benchmarks](tickets/LITE-007-benchmarks.md)                | Verifying         | [Idle memory results](tickets/LITE-007-benchmarks.md#ten-minute-idle-memory). Verify the first two Lite-only reports.         |
-| [LITE-008 · Upstream synchronization](tickets/LITE-008-upstream-sync.md)            | Verifying         | [Fixed snapshots](tickets/LITE-008-upstream-sync.md#fixed-snapshot) and private repair drafts. Verify a live merge and build. |
+| [LITE-008 · Upstream synchronization](tickets/LITE-008-upstream-sync.md)            | Verifying         | Verify [plugin permissions](tickets/LITE-008-upstream-sync.md#existing-plugin-permissions) in the next sync and hosted build. |
 | [LITE-009 · Test isolation](tickets/LITE-009-test-isolation.md)                     | Planned           | Keep desktop prompts and relaunch tests in a dedicated macOS session.                                                         |
 | [LITE-010 · Upstream contributions](tickets/LITE-010-upstream-contributions.md)     | In progress       | [Remote links PR](https://github.com/l0ng-ai/openidea/pull/12112) submitted. Verify status at sync.                           |
 

@@ -457,6 +457,8 @@ impl Host {
 
     /// Associates the plugin runtime that executes this host's project operations.
     pub fn set_plugin_host(&self, plugins: &Arc<plugins::PluginHost>) {
+        // Both desktop and remote hosts bind here before loading plugins.
+        plugins.keep_builtin_merge_editor();
         *self.plugin_host.write() = Arc::downgrade(plugins);
     }
     pub(crate) fn plugin_host(&self) -> Option<Arc<plugins::PluginHost>> {
