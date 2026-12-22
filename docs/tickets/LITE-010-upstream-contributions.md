@@ -19,13 +19,13 @@ Lite now uses [upstream’s implementation](https://github.com/l0ng-ai/openidea/
 
 ## Git branches and stashes
 
-**[Submitted upstream in #12307](https://github.com/l0ng-ai/openidea/pull/12307).** A delayed status refresh can put the previous repository’s branches in the current popup or overwrite a list opened during the scan. Stashes are requested before the scan and branches after it, so each result needs its own repository check.
+**[Merged upstream in #12307](https://github.com/l0ng-ai/openidea/pull/12307) and adopted in Lite.** A delayed status refresh can put the previous repository’s branches in the current popup or overwrite a list opened during the scan. Stashes are requested before the scan and branches after it, so each result needs its own repository check.
 
 Three new cases failed on upstream `37537169a`. All 29 tests in `src/features/vcs/store.switch.test.ts` passed with the fix. In headless Chromium, the `service` popup showed `api-release` before the fix and `service-release` afterward in both themes.
 
-Lite `468a08ede` still failed three cases with the proposed tests. A merge can select a different repository without clearing the lists, and cached branches can miss a ref change with or without a switch. In a disposable copy, using the reviewed refresh logic with [Lite’s shared queue](../../src/features/vcs/log/reads.ts) passed all 40 regular switch and Power Save tests. The optional benchmark was off.
+Three cases failed on Lite `cac9ce7ea`. A merge could select another repository without clearing the old lists, and cached branches could miss a ref change with or without a switch. The [refresh logic](../../src/features/vcs/store.ts) and [switch tests](../../src/features/vcs/store.switch.test.ts) now match [the upstream fix](https://github.com/l0ng-ai/openidea/commit/a34d1299e1a94928498e0ceb8f19a2691f2d6adc). All 40 regular switch and Power Save tests passed. In headless Chromium, the open popup updated from `release-1` to `release-2` in both themes.
 
-If merged, compare upstream’s fix with [Lite’s store](../../src/features/vcs/store.ts). Keep the queue and project cancellation. Retire the local refresh checks only after rerunning `pnpm exec vitest run src/features/vcs/store.switch.test.ts src/features/vcs/__tests__/logPowerSave.test.tsx` with the new cases.
+Rehearsing the merge with upstream `6a40b44fa` reduced conflicts in these two files from four to zero. Keep [Lite’s shared queue](../../src/features/vcs/log/reads.ts) and cancellation on project changes. Recheck any upstream revisions with `pnpm exec vitest run src/features/vcs/store.switch.test.ts src/features/vcs/__tests__/logPowerSave.test.tsx`. Retire the queue only when upstream also limits concurrent reads across panels and skips stale work.
 
 ## Git Log
 
