@@ -11,9 +11,11 @@
 
 ## Git remote links
 
-In a clean upstream checkout at `377662887`, the menu read 144 repositories twice when roots and the tracking branch arrived together. The standalone patch waited one microtask and made 144 reads instead of 288, with all 144 previews correct. Four regressions failed before the fix and all 11 menu tests passed afterward. They cover duplicate reads, late replies, switching repositories on the same tracking branch and disposal. CPU time remains unmeasured.
+**Submitted in [openidea#12112](https://github.com/l0ng-ai/openidea/pull/12112).** Copy Link and Open In can point at the wrong repository when an old remote lookup finishes last. The standalone fix combines updates from the same status refresh and uses the repository that supplied the branch. It has no Lite dependencies.
 
-Both target files still matched upstream `a72e4c746`. The patch needs no Lite settings. Get approval before submitting it upstream. If adopted, retire the duplicate refresh logic and keep Lite’s [two-read queue](../../src/features/vcs/log/reads.ts) and [regressions](../../src/features/vcs/__tests__/logPowerSave.test.tsx).
+Five new tests failed before the fix on upstream `78bc7ea6f` and again on [`b8a601f0a`](https://github.com/l0ng-ai/openidea/commit/b8a601f0a4ab36167311dabd8fe9a76e1876762e). All 12 passed afterward with `pnpm exec vitest run src/features/vcs/__tests__/copyRemoteLink.test.ts`. One simulated update across 144 repositories made 288 lookups before and 144 after, with all 144 previews correct. In headless Chromium, delaying the old reply reproduced the wrong preview and clipboard request. Both pointed to the fork after the fix.
+
+If upstream adopts the fix, remove the overlapping refresh logic at the next sync. Retain Lite’s [two-read queue](../../src/features/vcs/log/reads.ts) and [regression tests](../../src/features/vcs/__tests__/logPowerSave.test.tsx). Verify both link correctness and the shared limit before retiring any patch.
 
 ## Git Log
 
