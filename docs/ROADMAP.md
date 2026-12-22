@@ -27,7 +27,7 @@ Packaging and update tests can start while nightlies run. Use the same signed, n
 | [LITE-007 · Reproducible benchmarks](tickets/LITE-007-benchmarks.md)                | Verifying         | [Idle memory results](tickets/LITE-007-benchmarks.md#ten-minute-idle-memory). Verify the first two Lite-only reports.         |
 | [LITE-008 · Upstream synchronization](tickets/LITE-008-upstream-sync.md)            | Verifying         | Verify [plugin permissions](tickets/LITE-008-upstream-sync.md#existing-plugin-permissions) in the next sync and hosted build. |
 | [LITE-009 · Test isolation](tickets/LITE-009-test-isolation.md)                     | Planned           | Keep desktop prompts and relaunch tests in a dedicated macOS session.                                                         |
-| [LITE-010 · Upstream contributions](tickets/LITE-010-upstream-contributions.md)     | In progress       | [Branch lists #12307](https://github.com/l0ng-ai/openidea/pull/12307). Check Lite’s queue on adoption. Compare Git status.    |
+| [LITE-010 · Upstream contributions](tickets/LITE-010-upstream-contributions.md)     | In progress       | [Branch lists #12307](https://github.com/l0ng-ai/openidea/pull/12307) merged and adopted. Recheck Git status on sync.         |
 
 ## Parked
 

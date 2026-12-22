@@ -649,7 +649,7 @@ function refreshStatus(checkRefs: boolean, scopedRepos?: readonly string[]): Pro
       const [branch, stashes] = selected.values;
       const operations = Object.fromEntries(activeRoots.filter((r) => r.operation).map((r) => [r.root, r.operation!]));
       // `null` (before the first refresh) is the primary repository, listed first.
-      const shown = s.repo && roots.includes(s.repo) ? s.repo : (roots[0] ?? null);
+      const shown = currentState.repo && roots.includes(currentState.repo) ? currentState.repo : roots[0]!;
       const repo = attentionRepo(shown, s.operations, operations) ?? shown;
       const heads = Object.fromEntries(
         activeRoots.map((r) => [
@@ -667,11 +667,14 @@ function refreshStatus(checkRefs: boolean, scopedRepos?: readonly string[]): Pro
       const resolvedConflicts = new Set(activeRoots.flatMap((r) => r.resolvedConflicts ?? []));
       useVcs.setState({
         ...ownership,
+        ...(!sameRoots && { roots }),
         operations,
         heads,
         resolvedConflicts,
       });
-      if (repo !== s.repo || !sameRoots) useVcs.setState({ roots: sameRoots ? s.roots : roots, repo });
+      // A new operation can switch repositories just like a selection in the branch popup.
+      if (repo !== shown) void selectRepo(repo);
+      else if (repo !== currentState.repo) useVcs.setState({ repo });
       // The root selected now: another may have been selected while this refresh ran.
       setContext("vcsKind", kindOf({ kinds }, useVcs.getState().repo ?? repo));
       setContext(
@@ -704,29 +707,23 @@ function refreshStatus(checkRefs: boolean, scopedRepos?: readonly string[]): Pro
       // when the branches popup opens (`loadBranches`), never in a background refresh, so an
       // offline server or a login prompt cannot hold up the Changes view.
       const needBranches =
-        s.branchesLoaded &&
         liveState.branchesLoaded &&
         selectedRepo !== null &&
-        selectedRepo === queriedRepo &&
         kindOf(liveState, selectedRepo) === "git" &&
-        (changedSet.has(selectedRepo) ||
-          nextServerRefsKeys[selectedRepo] === undefined ||
-          cachedGitBranches(selectedRepo) === undefined);
+        // Without a refs token, don't repeat a lookup first made during this scan.
+        (nextServerRefsKeys[selectedRepo] === undefined
+          ? selectedRepo === queriedRepo && s.branchesLoaded
+          : changedSet.has(selectedRepo) || cachedGitBranches(selectedRepo) === undefined);
       const branches = needBranches ? await branchLines(selectedRepo, false) : null;
       if (generation !== projectGeneration) return;
-      // The user may have selected another root while the status or branch request was pending.
-      const stillSelected = currentRepoRoot() === queriedRepo;
+      // Stashes were requested before the status scan, branches after it. Each needs its own root check.
+      const current = currentRepoRoot();
       useVcs.setState((state) => ({
-        ...(stillSelected &&
+        ...(current === selectedRepo &&
           branches && { branches: sameBranches(state.branches, branches) ? state.branches : branches }),
-        ...(stillSelected && stashes && { stashes }),
+        ...(current === queriedRepo && stashes && { stashes }),
         error: null,
       }));
-      // Branch info and branches above are of another repository: load the selected one's.
-      if (repo !== shown || (s.repo && repo !== s.repo)) {
-        useVcs.setState({ branchesLoaded: false, stashesLoaded: false });
-        void refreshNow();
-      }
     } catch (e) {
       if (generation === projectGeneration) {
         useVcs.setState({ error: e instanceof Error ? e.message : String(e) });
