@@ -11,11 +11,11 @@
 
 ## Git remote links
 
-**Submitted in [openidea#12112](https://github.com/l0ng-ai/openidea/pull/12112).** Copy Link and Open In can point at the wrong repository when an old remote lookup finishes last. The standalone fix combines updates from the same status refresh and uses the repository that supplied the branch. It has no Lite dependencies.
+**[Merged upstream](https://github.com/l0ng-ai/openidea/pull/12112) and adopted in Lite.** Copy Link and Open In can point at the wrong repository when an old remote lookup finishes last. The standalone fix combines updates from the same status refresh and uses the repository that supplied the branch. It has no Lite dependencies.
 
 Five new tests failed before the fix on upstream `78bc7ea6f` and again on [`b8a601f0a`](https://github.com/l0ng-ai/openidea/commit/b8a601f0a4ab36167311dabd8fe9a76e1876762e). All 12 passed afterward with `pnpm exec vitest run src/features/vcs/__tests__/copyRemoteLink.test.ts`. One simulated update across 144 repositories made 288 lookups before and 144 after, with all 144 previews correct. In headless Chromium, delaying the old reply reproduced the wrong preview and clipboard request. Both pointed to the fork after the fix.
 
-If upstream adopts the fix, remove the overlapping refresh logic at the next sync. Retain Lite’s [two-read queue](../../src/features/vcs/log/reads.ts) and [regression tests](../../src/features/vcs/__tests__/logPowerSave.test.tsx). Verify both link correctness and the shared limit before retiring any patch.
+Lite now uses [upstream’s implementation](https://github.com/l0ng-ai/openidea/commit/6fb0a1b02c31e8ff7d1a0925f68ed6c4e8109d25) and its tests. Only the import and call to [the shared Git queue](../../src/features/vcs/log/reads.ts) differ in the implementation. Keep that call until upstream limits concurrent startup reads across features and skips obsolete work. The [Power Save tests](../../src/features/vcs/__tests__/logPowerSave.test.tsx) check the shared limit and remote choice when switching repositories.
 
 ## Git Log
 

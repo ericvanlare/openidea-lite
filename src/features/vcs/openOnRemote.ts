@@ -5,7 +5,6 @@
  */
 import { executeAction, type Action } from "@/platform/actions";
 import { writeClipboardText } from "@/platform/clipboard";
-import { isPowerSaveMode } from "@/platform/editorSettings";
 import { tx } from "@/platform/i18n";
 import { notifications, registerMenuGroup } from "@/workbench/contributions";
 import { openUrl } from "./issueLinks";
@@ -21,27 +20,37 @@ interface Target {
   endLine?: number;
 }
 
-/** Root → its remote's URL (null: none), read when the repositories change. */
-const remoteUrls = new Map<string, string | null>();
+const remoteUrls = new Map<string, { remote: string; url: string | null }>();
+let generation = 0;
 
-/** The remote a root's files open on: the selected repository's upstream remote, else `origin`. */
+// Selection can change before status publishes the new repository's branch.
+function trackingBranch(root: string) {
+  const { branchRoot, branch } = useVcs.getState();
+  return root === branchRoot ? branch?.upstream : null;
+}
+
 function remoteName(root: string): string {
-  const { repo, branch } = useVcs.getState();
-  const upstream = root === repo ? branch?.upstream : null;
+  const upstream = trackingBranch(root);
   return upstream ? upstream.slice(0, upstream.indexOf("/")) : "origin";
 }
 
-async function readRemoteUrl(root: string, current = () => true): Promise<string | null> {
-  const url = await remoteWebSource(root, remoteName(root));
-  if (current()) remoteUrls.set(root, url);
+function cachedUrl(root: string): string | null {
+  const cached = remoteUrls.get(root);
+  return cached?.remote === remoteName(root) ? cached.url : null;
+}
+
+async function readRemoteUrl(root: string): Promise<string | null> {
+  const id = generation;
+  const remote = remoteName(root);
+  const url = await remoteWebSource(root, remote);
+  if (id === generation) remoteUrls.set(root, { remote, url });
   return url;
 }
 
 function revision(root: string): string | null {
-  const { repo, branch, heads } = useVcs.getState();
-  const upstream = root === repo ? branch?.upstream : null;
+  const upstream = trackingBranch(root);
   if (upstream) return upstream.slice(upstream.indexOf("/") + 1);
-  return heads[root]?.headCommit ?? null;
+  return useVcs.getState().heads[root]?.headCommit ?? null;
 }
 
 function targetArg(arg: unknown): Target | null {
@@ -51,14 +60,13 @@ function targetArg(arg: unknown): Target | null {
 }
 
 /** The target's page on its remote, from the remote URL read for its root (`url`). */
-function pageFor(target: Target, root: string, url: string | null | undefined): string | null {
-  const rev = revision(root);
+function pageFor(target: Target, root: string, rev: string | null, url: string | null): string | null {
   return url && rev ? fileWebUrl(url, rev, target.path.slice(root.length).replace(/^\/+/, ""), target) : null;
 }
 
 async function remotePage(target: Target): Promise<string | null> {
   const root = rootOf(target.path, useVcs.getState().roots);
-  return root ? pageFor(target, root, remoteUrls.get(root) ?? (await readRemoteUrl(root))) : null;
+  return root ? pageFor(target, root, revision(root), cachedUrl(root) ?? (await readRemoteUrl(root))) : null;
 }
 
 function noPage() {
@@ -117,20 +125,19 @@ export const openOnRemoteActions: Action[] = [
 
 /** Open In › <hosting>, for files and directories inside a repository with a web remote. */
 export function registerOpenOnRemote(): () => void {
-  let generation = 0;
   const refresh = async (roots: readonly string[]) => {
+    // Status publishes roots and tracking branch separately in the same turn.
     const id = ++generation;
-    const current = () => id === generation;
-    // Status publishes roots and the selected upstream separately in the same turn.
-    if (isPowerSaveMode()) await Promise.resolve();
-    if (!current()) return;
+    await Promise.resolve();
+    if (id !== generation) return;
     for (const root of [...remoteUrls.keys()]) if (!roots.includes(root)) remoteUrls.delete(root);
-    for (const root of roots) void logRead(() => readRemoteUrl(root, current), current).catch(() => undefined);
+    const current = () => id === generation;
+    for (const root of roots) void logRead(() => readRemoteUrl(root), current).catch(() => undefined);
   };
   void refresh(useVcs.getState().roots);
   const unsubscribe = useVcs.subscribe((s, prev) => {
     const upstream = s.branch?.upstream;
-    const movedFork = s.repo !== prev.repo && upstream && !upstream.startsWith("origin/");
+    const movedFork = s.branchRoot !== prev.branchRoot && upstream && !upstream.startsWith("origin/");
     if (s.roots !== prev.roots || upstream !== prev.branch?.upstream || movedFork) void refresh(s.roots);
   });
   const unregister = registerMenuGroup({
@@ -140,12 +147,12 @@ export function registerOpenOnRemote(): () => void {
       if (paths.length !== 1) return [];
       const path = paths[0]!;
       const root = rootOf(path, useVcs.getState().roots);
-      const url = root ? remoteUrls.get(root) : null;
+      const url = root ? cachedUrl(root) : null;
       const hosting = url ? remoteHosting(url) : null;
       if (!root || !hosting) return [];
       const target: Target = { path, dir: dirs?.[0] ?? false, line, endLine };
       if (menu === "copyPath") {
-        const page = pageFor(target, root, url);
+        const page = pageFor(target, root, revision(root), url);
         if (!page) return [];
         return [
           {
