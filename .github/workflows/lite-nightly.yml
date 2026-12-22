@@ -15,6 +15,10 @@ on:
         description: Rebuild inputs already shipped
         type: boolean
         default: false
+      fast_profile:
+        description: Measure a faster build without retaining a candidate
+        type: boolean
+        default: false
       candidate_recipient:
         description: Optional public encryption certificate from lite/candidate.py request (never a secret)
         type: string
@@ -23,7 +27,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: lite-nightly
+  group: ${{ inputs.fast_profile && 'lite-profile' || 'lite-nightly' }}
   cancel-in-progress: false
 env:
   PUBLISH: "false"
@@ -34,7 +38,11 @@ jobs:
     if: github.repository == 'ericvanlare/openidea-lite' && github.ref == 'refs/heads/lite'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     outputs:
+      git_history: ${{ steps.git_history.outputs.reports }}
       build: ${{ steps.source.outputs.build }}
       tree: ${{ steps.source.outputs.tree }}
     steps:
@@ -47,6 +55,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FORCE: ${{ inputs.force == true }}
         run: python3 lite/nightly.py plan
+      - name: Fetch earlier Git Log reports
+        continue-on-error: true
+        timeout-minutes: 2
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run list -R "$GITHUB_REPOSITORY" --workflow lite-nightly.yml --branch lite --status success \
+            --limit 100 --json databaseId,number | jq -r 'map(select(.number < (env.GITHUB_RUN_NUMBER | tonumber)))
+              | sort_by(.number) | reverse | .[:12][] | "\(.number) \(.databaseId)"' |
+          while read -r number id; do
+            gh run download "$id" -R "$GITHUB_REPOSITORY" -n lite-git-log -D "$RUNNER_TEMP/git-log/$number" ||
+              echo "No Git Log report for run $id"
+          done
+      - name: Select Git Log medians
+        id: git_history
+        continue-on-error: true
+        run: python3 -B lite/git_log_benchmark.py --history "$RUNNER_TEMP/git-log" >> "$GITHUB_OUTPUT"
 
   verify:
     needs: plan
@@ -56,8 +82,6 @@ jobs:
     permissions:
       contents: read
       actions: read
-    outputs:
-      git_history: ${{ steps.git_history.outputs.reports }}
     env: &candidate
       OPENIDEA_BUILD: ${{ needs.plan.outputs.tree }}
     steps:
@@ -75,30 +99,12 @@ jobs:
             gh run download "$id" -R "$GITHUB_REPOSITORY" -n lite-perf -D "$RUNNER_TEMP/history/$index" ||
               echo "No report for run $id"
           done
-      - name: Fetch earlier Git Log reports
-        continue-on-error: true
-        timeout-minutes: 2
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run list -R "$GITHUB_REPOSITORY" --workflow lite-nightly.yml --branch lite --status success \
-            --limit 100 --json databaseId,number | jq -r 'map(select(.number < (env.GITHUB_RUN_NUMBER | tonumber)))
-              | sort_by(.number) | reverse | .[:12][] | "\(.number) \(.databaseId)"' |
-          while read -r number id; do
-            gh run download "$id" -R "$GITHUB_REPOSITORY" -n lite-git-log -D "$RUNNER_TEMP/git-log/$number" ||
-              echo "No Git Log report for run $id"
-          done
       - *checkout
       - &verify-tree
         name: Verify the planned Lite checkout
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git write-tree)" = "$OPENIDEA_BUILD"
-      - name: Select Git Log medians
-        id: git_history
-        continue-on-error: true
-        run: python3 -B lite/git_log_benchmark.py --history "$RUNNER_TEMP/git-log" >> "$GITHUB_OUTPUT"
       - &node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with: { node-version: 22.23.5, package-manager-cache: false }
@@ -142,7 +148,9 @@ jobs:
           overwrite: true
 
   build:
-    needs: [plan, verify]
+    name: ${{ inputs.fast_profile && 'compiler-experiment' || 'build' }}
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     runs-on: &mac-host >-
       ${{ (inputs.macos == 'macos-latest' || (!inputs.macos && github.run_attempt == '2')) && 'macos-latest' ||
           (inputs.macos == 'macos-15' || (!inputs.macos && github.run_attempt == '4')) && 'macos-15' || 'macos-15-intel' }}
@@ -166,14 +174,18 @@ jobs:
       - *rust
       - name: Prepare candidate encryption
         if: &candidate-only >-
-          ${{ (github.event_name == 'workflow_dispatch' && inputs.candidate_recipient != '') ||
+          ${{ (github.event_name == 'workflow_dispatch' && !inputs.fast_profile && inputs.candidate_recipient != '') ||
               (github.event_name == 'schedule' && vars.LITE_CANDIDATE_RECIPIENT != '') }}
         run: test -x "$(brew --prefix openssl@3)/bin/openssl" || brew install openssl@3
       - *prepare
       - name: Compile without release credentials
         run: |
           rustup target add aarch64-apple-darwin
+          if [[ "${{ inputs.fast_profile }}" == true ]]; then
+            export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_OPT_LEVEL=2
+          fi
           python3 lite/nightly.py build
+          stat -f 'Executable size: %z bytes' target/aarch64-apple-darwin/release/openidea >> "$GITHUB_STEP_SUMMARY"
           test "$(lipo -archs target/aarch64-apple-darwin/release/openidea)" = arm64
       - name: Check release privacy before artifact upload
         run: python3 -B -m lite.privacy target/aarch64-apple-darwin/release/openidea
@@ -202,7 +214,7 @@ jobs:
         shell: bash
         env:
           STARTED: ${{ steps.host.outputs.started }}
-          GIT_LOG_HISTORY: ${{ needs.verify.outputs.git_history }}
+          GIT_LOG_HISTORY: ${{ needs.plan.outputs.git_history }}
           CARGO_TARGET_DIR: ${{ runner.temp }}/git-log-target
           CARGO_PROFILE_RELEASE_LTO: "off"
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"

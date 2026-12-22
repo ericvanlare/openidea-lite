@@ -26,7 +26,7 @@ The first change ends at a **verified private package set**. An operator still r
 
 The release operator reviews changes to the signer, workflow, app, dependencies and policy before signing. The hosted builder and its inputs remain trusted for what they compile. Encryption protects the handoff after compilation. Neither encryption nor a green run proves the app is safe. The sync agent may propose repairs but cannot approve a change to its own trust policy. Keep GitHub publishing authority, Apple credentials, transfer keys and each channel's updater key separate. Never expose credentials to PR builds, test guests or agent prompts.
 
-The first stage compiles with empty update endpoints. These packages cannot enroll users or become an updater-enabled release. The workflow has no `LITE_PUBLISH` switch, plaintext upload, signing job or release command. A future release needs a separately reviewed publisher and the [two-channel client](UPDATES.md#one-build-two-channels).
+The [public Nightly design](PUBLIC-NIGHTLIES.md) covers direct downloads with manual updates. The first stage compiles with empty update endpoints. These packages cannot enroll users or become an updater-enabled release. The workflow has no `LITE_PUBLISH` switch, plaintext upload, signing job or release command. A future release needs a separately reviewed publisher and the [two-channel client](UPDATES.md#one-build-two-channels).
 
 ## Promotion contract for the next stage
 
@@ -40,7 +40,7 @@ The first stage compiles with empty update endpoints. These packages cannot enro
 
 ### Verification first
 
-[Lite nightly](../.github/workflows/lite-nightly.yml) runs at 10:23 PM Pacific. Intel cross-compiles for Apple Silicon. [Allocation retries](../.github/workflows/lite-retry.yml) at 12:23, 2:23 and 4:23 AM Pacific require explicit failure to acquire a runner on the latest scheduled run at the current revision. Attempts use Intel, native, Intel, then native. An [upstream conflict](../docs/tickets/LITE-008-upstream-sync.md) can delay integration while the current fork continues to verify.
+[Lite nightly](../.github/workflows/lite-nightly.yml) runs at 10:23 PM Pacific. After planning, Linux verifies Lite while Intel cross-compiles for Apple Silicon. Require both to pass in the same attempt. [Allocation retries](../.github/workflows/lite-retry.yml) at 12:23, 2:23 and 4:23 AM Pacific require explicit failure to acquire a runner on the latest scheduled run at the current revision. Attempts use Intel, native, Intel, then native. An [upstream conflict](../docs/tickets/LITE-008-upstream-sync.md) can delay integration while the current fork continues to verify.
 
 ### Provision once
 

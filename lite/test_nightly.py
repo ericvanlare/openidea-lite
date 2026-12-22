@@ -181,6 +181,18 @@ class Nightly(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "privacy"):
             privacy.scan(self.tmp / n.ARCHIVE)
 
+    def test_parallel_build_and_experiment(self):
+        workflow = Path(".github/workflows/lite-nightly.yml").read_text()
+        self.assertEqual(workflow.count("    needs: plan\n    if: needs.plan.outputs.build == 'true'"), 2)
+        self.assertNotIn("needs.verify.", workflow)
+        self.assertIn("inputs.fast_profile && 'compiler-experiment' || 'build'", workflow)
+        self.assertIn("!inputs.fast_profile && inputs.candidate_recipient", workflow)
+        self.assertIn("if: *candidate-only", workflow)
+        retry = Path(".github/workflows/lite-retry.yml").read_text()
+        self.assertIn('["plan","verify"]', retry)
+        self.assertIn("runs?branch=lite&event=schedule&per_page=1", retry)
+        self.assertIn('actions/runs/$run/rerun', retry)
+
     def test_build_has_no_publication_path(self):
         workflow = Path(".github/workflows/lite-nightly.yml").read_text()
         for forbidden in ("contents: write", "secrets.", "LITE_PUBLISH", "lite-binary-", "nightly.py publish"):
