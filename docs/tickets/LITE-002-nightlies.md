@@ -18,6 +18,12 @@ The [unified pipeline](../../lite/RELEASES.md#one-run) ends at a verified privat
 - A fresh install and an in-app upgrade between two signed builds work on a clean Mac. A failed run leaves the previous release available. Local builds keep updates disabled.
 - Document first setup, conflicts, recovery and verification. Keep the branch, installed apps and upstream release matrix independent of each run.
 
+## Direct Nightly downloads
+
+The [promotion controller](../../lite/PUBLIC-NIGHTLIES.md#rehearsing-one-candidate) prepares separate signing and publication requests. Each approval names the exact workflow attempt, controller and reviewed tip. A newer Lite commit requires review of the changes since the candidate. The verified packages can be reused. Only a separate release decision covering the tested bytes can expose a DMG and ZIP. Direct Nightlies have manual updates. Stable, its updater and Homebrew stay separate.
+
+The offline rehearsal covers interrupted transfers, approval changes, mismatched assets and a repeated publication. Verify a real encrypted handoff, stock installation and upgrade, independent approvals and tag protection before rollout. Keep the timer off until the first download is confirmed.
+
 ## Build time
 
 [Run 16](https://github.com/ericvanlare/openidea-lite/actions/runs/50991510723) spent 31 minutes verifying and 219 minutes building. Start both jobs after planning. A candidate requires the entire workflow to pass, even if its encrypted artifact arrives first. Retry a confirmed runner allocation failure only after Linux succeeds, using a full rerun so the attempt matches.

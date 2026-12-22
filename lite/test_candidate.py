@@ -133,8 +133,8 @@ class Candidate(unittest.TestCase):
         self.prepare()
         real = c.download
 
-        def rerun(*args):
-            result = real(*args)
+        def rerun(*args, **kwargs):
+            result = real(*args, **kwargs)
             self.job["run_attempt"] += 1
             return result
 

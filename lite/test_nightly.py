@@ -50,6 +50,28 @@ class Nightly(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "key changed"):
             n.should_build(dict(new, key_sha256="another matching pair"), old, force=True)
 
+    def test_direct_download_channel_is_numeric_and_separate(self):
+        def release(number, **extra):
+            return dict(tag_name=n.NIGHTLY + str(number), target_commitish="a", prerelease=True,
+                        immutable=True, **extra)
+        pages = [[dict(tag_name="lite-stable-1.0.99"), release(11, draft=True), release(9, draft=False)],
+                 [release(10, draft=False)]]
+        record = dict(lite="a", tree="b", version="1.0.10")
+        with patch.object(n, "run", side_effect=[json.dumps(pages), json.dumps(record)]) as run:
+            prior = n.previous_nightly()
+            self.assertIn("--paginate", run.call_args_list[0].args)
+            self.assertIn(n.NIGHTLY + "10", run.call_args.args)
+        new = dict(record, key_sha256=None, version="1.0.12")
+        self.assertFalse(n.should_build(new, prior))
+        self.assertTrue(n.should_build(new, prior, True))
+        with patch.object(n, "run", return_value=json.dumps([pages[1]] * 2)), self.assertRaisesRegex(SystemExit, "Ambiguous"):
+            n.previous_nightly()
+        with patch.object(n, "run", return_value=json.dumps([[pages[0][1]]])):
+            self.assertIsNone(n.previous_nightly())
+        with patch.object(n, "run", side_effect=[json.dumps(pages), json.dumps(dict(record, lite="wrong"))]), \
+                self.assertRaisesRegex(SystemExit, "source"):
+            n.previous_nightly()
+
     def test_published_metadata(self):
         with patch.object(n, "run", return_value="[]"):
             self.assertIsNone(n.previous())
@@ -80,7 +102,8 @@ class Nightly(unittest.TestCase):
         tree = n.run("git", "rev-parse", "HEAD^{tree}")
         # No upstream remote or network needed, even on a first build.
         with patch.dict(os.environ, GITHUB_SHA=head, GITHUB_OUTPUT="out", GITHUB_STEP_SUMMARY="summary"), \
-                patch.object(n, "check_head") as check_head, patch.object(n, "previous", return_value=None):
+                patch.object(n, "check_head") as check_head, patch.object(n, "previous", return_value=None), \
+                patch.object(n, "previous_nightly", return_value=None):
             n.plan()
             check_head.assert_called_once()
             self.assertEqual(Path("out").read_text().splitlines(), [f"tree={tree}", "build=true"])
