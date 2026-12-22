@@ -1,6 +1,6 @@
 # LITE-002 · Ship Apple Silicon nightlies
 
-**Status** Private pipeline · Scheduled handoff verified · [Roadmap](../ROADMAP.md) · [Engineering design](../../lite/RELEASES.md)
+**Status** Private builds · [Public Nightly design](../../lite/PUBLIC-NIGHTLIES.md) · [Roadmap](../ROADMAP.md) · [Engineering design](../../lite/RELEASES.md)
 
 Build and verify an Apple Silicon candidate from the pinned Lite revision. A failed build or signing attempt must leave the last working download available.
 
@@ -17,6 +17,12 @@ The [unified pipeline](../../lite/RELEASES.md#one-run) ends at a verified privat
 - Sign private candidates locally. Only an explicitly enabled, protected release job can publish. Check the shipped archive, updater signature, version, checksums and source record before promotion.
 - A fresh install and an in-app upgrade between two signed builds work on a clean Mac. A failed run leaves the previous release available. Local builds keep updates disabled.
 - Document first setup, conflicts, recovery and verification. Keep the branch, installed apps and upstream release matrix independent of each run.
+
+## Build time
+
+[Run 16](https://github.com/ericvanlare/openidea-lite/actions/runs/50991510723) spent 31 minutes verifying and 219 minutes building. Start both jobs after planning. A candidate requires the entire workflow to pass, even if its encrypted artifact arrives first. Retry a confirmed runner allocation failure only after Linux succeeds, using a full rerun so the attempt matches.
+
+Manual `fast_profile` measures a separate Mac build with 16 codegen units, optimization level 2 and link-time optimization off. It cannot retain a candidate. Compare elapsed time and size with the standard profile on the same inputs. Keep the shipped settings until runtime comparisons pass.
 
 ## Release privacy
 

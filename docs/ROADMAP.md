@@ -6,7 +6,7 @@
 
 | Ticket                                                                          | Status          | Next step                                                                                                                                                                      |
 | ------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [LITE-002 · Apple Silicon nightlies](tickets/LITE-002-nightlies.md)             | Private testing | [Run 14](tickets/LITE-002-nightlies.md#rollout-evidence) passed the scheduled handoff without rebuilding. Confirm retention stops after the trial.                             |
+| [LITE-002 · Apple Silicon nightlies](tickets/LITE-002-nightlies.md)             | Private testing | Verify [parallel builds](tickets/LITE-002-nightlies.md#build-time) and rehearse [public downloads](../lite/PUBLIC-NIGHTLIES.md).                                               |
 | [LITE-004 · Install Lite on macOS](tickets/LITE-004-distribution.md)            | Tested in VM    | [1.0.12](tickets/LITE-004-distribution.md#install-rehearsal-on-macos-2662) passed Finder and Homebrew. Recheck Spotlight and migration from source on a stock Mac with SIP on. |
 | [LITE-005 · Update Lite without interrupting work](tickets/LITE-005-updates.md) | Private testing | [Signed 1.0.12 to 1.0.14 replacement](tickets/LITE-005-updates.md#signed-upgrade-from-1012-to-1014) tested in a VM. Verify direct enrollment, in-app updates and recovery.     |
 
