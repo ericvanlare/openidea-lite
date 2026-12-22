@@ -54,14 +54,14 @@ function writeBrandAssets() {
       svg(1024, 1024, "0 0 512 512", grey, "OpenIDEA Dogfood"),
     );
   }
+  // Poppy changes only the tile and rim. Keep Blink's original face and braces.
   const dev = artwork
-    .replace("#fff480", "#9fe3ff")
-    .replace("#ffdf41", "#5bb6ff")
-    .replace("#ffbb15", "#2775ff")
-    .replace("#fffcf1", "#f1fdff")
-    .replace("#f89706", "#147ff8")
-    .replace("#c66d02", "#1041bb")
-    .replace("#191612", "#081936");
+    .replace("#fff480", "#ff9884")
+    .replace("#ffdf41", "#ff6150")
+    .replace("#ffbb15", "#f63c30")
+    .replace("#fffcf1", "#ffffff")
+    .replace("#f89706", "#f63c30")
+    .replace("#c66d02", "#bd3029");
   writeFileSync(join(source, "openidea-dev.svg"), svg(1024, 1024, "0 0 512 512", dev, "OpenIDEA Lite Dev"));
   copyFileSync(join(source, "openidea.svg"), join(source, "openidea-small.svg"));
   const favicon = svg(64, 64, "0 0 128 128", mark(6, 116));

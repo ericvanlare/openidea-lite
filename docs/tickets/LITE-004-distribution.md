@@ -88,7 +88,7 @@ The guests used private loopback downloads and had developer tools, Gatekeeper e
 
 Check both `~/Applications` and `/Applications` for `OpenIDEA Lite.app`. Quit Lite and keep your profile. Replace a manual copy in place, or move it aside before switching to Homebrew. Use Homebrew to remove a cask installation before switching back.
 
-The [source installer](../../README.md#install-on-macos) builds the blue `OpenIDEA Lite Dev.app` with identifier `local.openidea.lite.dev`. It stops if it finds a system copy of Dev before or during a build. The yellow app keeps `local.openidea.lite`, including the profile used by older local builds. Use each app’s bundled launcher to leave the existing `openidea` command alone.
+The [source installer](../../README.md#install-on-macos) builds `OpenIDEA Lite Dev.app` with a poppy red icon and identifier `local.openidea.lite.dev`. It stops if it finds a system copy of Dev before or during a build. The yellow app keeps `local.openidea.lite`, including the profile used by older local builds. Use each app’s bundled launcher to leave the existing `openidea` command alone.
 
 ## Done when
 
