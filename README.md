@@ -40,7 +40,7 @@ cd openidea-lite
 ./lite/install_macos.py
 ```
 
-The [installer](lite/install_macos.py) runs tests, builds the app, signs it locally, and verifies it. Open **OpenIDEA Lite Dev** in `~/Applications`. Look for the blue icon.
+The [installer](lite/install_macos.py) runs tests, builds the app, signs it locally, and verifies it. Open **OpenIDEA Lite Dev** in `~/Applications`. Look for the poppy red icon.
 
 Dev can run alongside the yellow **OpenIDEA Lite** app. Each has its own settings, recent projects, and window state. Older source builds used the yellow app’s name and profile. The installer leaves that app and its profile in place.
 
