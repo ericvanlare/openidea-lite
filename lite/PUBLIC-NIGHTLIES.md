@@ -6,7 +6,7 @@ Engineering design for [LITE-002](../docs/tickets/LITE-002-nightlies.md) · [Pri
 
 Publish a versioned Apple Silicon DMG and ZIP as a GitHub **prerelease**. People install updates manually. Keep the updater disconnected, Stable human-approved and Homebrew on Stable. This is a separate download channel. The [two-channel contract](RELEASES.md#promotion-contract-for-the-next-stage) still applies before shipping an updater feed. A successful night ends with a verified download or an explicit private reason for holding it.
 
-The first run uses the existing signing Mac and an isolated test Mac. Moving signing to a dedicated host is optional. The only public change on a successful run is the prerelease and its tag. The hosted build keeps read-only permissions, no signing credentials and no release command.
+The first timer is a bounded seven-day trial. Continuous operation requires a reviewed transfer-key rotation process. The first run uses the existing signing Mac and an isolated test Mac. Moving signing to a dedicated host is optional. The only public change on a successful run is the prerelease and its tag. The hosted build keeps read-only permissions, no signing credentials and no release command.
 
 ## Identity and authority
 
@@ -16,8 +16,12 @@ Use one clean, separately installed and pinned copy of the tools on a trusted Ma
 
 An independent release reviewer on a separate trusted system authorizes two exact requests using a dedicated SSH signing key. Pin its public identity outside the repository. Use detached OpenSSH signatures over canonical, versioned requests, with a dedicated namespace and distinct purposes. No role can approve itself. The reviewer can operate on a schedule, subject to the same rules as a human. Keep requests, signatures, Apple receipts, test evidence and decisions private.
 
+The reviewer starts at a privately approved baseline. Walk every subsequent first-parent merge through the candidate and the observed tip. Use the landed commit’s associated merged fork PR into `lite`, with matching base and head parents, and a successful `pull_request` run of the reviewed `lite-pr.yml` for the head. Verify the landed tree matches the checked integration of that base and head. Require the independently reviewed change record, including any upstream integration. A green check alone cannot grant approval. Missing or ambiguous history, unreviewed inputs and changes to the trusted build or review policy require a separate decision.
+
 1. **Sign.** Bind the snapshot, installed controller revision and current reviewed Lite tip. Verify provenance, successful protected checks, source and build inputs including entitlements, and relevant changes since the previous review. Reject unreviewed code or policy changes. The approved source must be on the first-parent history of the current tip. A new tip requires review of the intervening changes and a fresh request. Ordinary movement costs a review, not a rebuild. Withdraw affected candidates after a required fix or a revert.
 2. **Publish.** Bind the same snapshot and reviewed tip, final private checksum digest, exact public inventory, prior public Nightly and independent install evidence digest. The reviewer checks the authenticated tester result against that inventory. Require the current controller and policy, a successful first launch on a stock Mac with SIP and Gatekeeper enabled and no developer tools, and quiet quit, reopen, saved data and upgrade from the prior version in isolation. Retain the test suite revision, OS, security state and results privately. Simulated, incomplete or mismatched evidence cannot authorize publication.
+
+A new tip after signing refreshes only the release decision for the same inventoried bytes. Never repeat signing or Apple submission for that reason. For an initial publication, bind a null prior Nightly and use the last verified private installer for the upgrade test. Thereafter select the greatest numeric published `lite-nightly-1.0.N` prerelease across all pages. Skip an already shipped snapshot, except for an explicit higher-version rebuild. The Stable planner remains separate.
 
 ## Operating one run
 
@@ -36,9 +40,9 @@ Serialize across all Nightly writers and coordinate with Stable. Protect the tag
 
 ## Time to download
 
-[Run 16](https://github.com/ericvanlare/openidea-lite/actions/runs/50991510723) spent 31 minutes on Linux and 219 on the Mac. Cargo reported 172 minutes between the final crate announcement and build completion. That interval includes work Cargo did not break down. Run Linux and macOS concurrently after planning and require both successes. Keep Git Log history available independently of Linux. Retain only encrypted candidates for three days. Keep the seven-day transfer trial cutoff intact until a separate rotation plan is active.
+[Run 16](https://github.com/ericvanlare/openidea-lite/actions/runs/50991510723) spent 31 minutes on Linux and 219 on the Mac. Cargo reported 172 minutes between the final crate announcement and build completion. That interval includes work Cargo did not break down. Run Linux and macOS concurrently after planning and require both successes. Guard both jobs on the planner’s build decision. Read Git Log history in the Mac job. Retry only the latest, current, scheduled run within the existing age and attempt limits when plan and Linux passed and a runner-allocation cancellation is confirmed. Rerun the full workflow to keep all three results on one attempt. Retain only encrypted candidates for three days. Keep the seven-day transfer trial cutoff intact until a separate rotation plan is active.
 
-Measure a manual fast compiler profile against the regular build on the same source and runner. Keep production settings unchanged until a comparison covers binary size, first launch, filename lookup, idle memory and Git latency. Keep experimental artifacts ineligible for publication. No cache of untrusted compiled objects.
+Measure a manual fast compiler profile against the regular build on the same source and runner. Keep production settings unchanged until a comparison covers binary size, first launch, filename lookup, idle memory and Git latency. Use a separate manual experiment with no candidate sealing or release identity. No cache of untrusted compiled objects.
 
 ## Rollout and stop conditions
 
