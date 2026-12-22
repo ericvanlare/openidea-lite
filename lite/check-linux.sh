@@ -15,3 +15,4 @@ for check in lite_mixed_project_warms_names_without_symbol_indexing \
 done
 cargo test --locked -p ide-core --test pty_unix
 cargo test --locked -p ide-sdk --test typescript_auto_tsdk -- --exact untrusted_projects_never_load_project_typescript
+cargo test --locked -p ide-http --test pre_request_scripts
