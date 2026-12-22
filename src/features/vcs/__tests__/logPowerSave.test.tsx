@@ -58,6 +58,7 @@ beforeEach(() => {
   useVcs.setState({
     root: "/project",
     repo: roots[0],
+    branchRoot: roots[0],
     roots,
     available: true,
     branchesLoaded: true,
@@ -138,7 +139,7 @@ it("keeps the selected remote link when the previous upstream replies last", asy
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(preview()).toMatchObject(latest);
     // Switching between repositories tracking the same branch changes which uses the fork.
-    useVcs.setState({ repo: roots[1] });
+    useVcs.setState({ repo: roots[1], branchRoot: roots[1] });
     await waitFor(() => expect(preview(roots[1])).toMatchObject(latest));
   } finally {
     finish();
