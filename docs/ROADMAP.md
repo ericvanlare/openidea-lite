@@ -6,7 +6,7 @@
 
 | Ticket                                                                          | Status          | Next step                                                                                                                                                                      |
 | ------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [LITE-002 · Apple Silicon nightlies](tickets/LITE-002-nightlies.md)             | Private testing | Verify [parallel builds](tickets/LITE-002-nightlies.md#build-time) and rehearse [public downloads](../lite/PUBLIC-NIGHTLIES.md).                                               |
+| [LITE-002 · Apple Silicon nightlies](tickets/LITE-002-nightlies.md)             | Private testing | Compare [build times](tickets/LITE-002-nightlies.md#build-time) and rehearse [signed approvals](../lite/PUBLIC-NIGHTLIES.md#rehearsing-one-candidate).                         |
 | [LITE-004 · Install Lite on macOS](tickets/LITE-004-distribution.md)            | Tested in VM    | [1.0.12](tickets/LITE-004-distribution.md#install-rehearsal-on-macos-2662) passed Finder and Homebrew. Recheck Spotlight and migration from source on a stock Mac with SIP on. |
 | [LITE-005 · Update Lite without interrupting work](tickets/LITE-005-updates.md) | Private testing | [Signed 1.0.12 to 1.0.14 replacement](tickets/LITE-005-updates.md#signed-upgrade-from-1012-to-1014) tested in a VM. Verify direct enrollment, in-app updates and recovery.     |
 
@@ -25,7 +25,7 @@ Packaging and update tests can start while nightlies run. Use the same signed, n
 | [LITE-015 · Sustainable syncs](tickets/LITE-015-sustainable-integration.md)         | In progress       | [Endpoint pilot](tickets/LITE-015-sustainable-integration.md#pilot). Verify remote guards at the next sync.                   |
 | [LITE-011 · Window close crash](tickets/LITE-011-window-close-crash.md)             | Waiting for repro | If it recurs, [compare the crash and close logs](tickets/LITE-011-window-close-crash.md#if-it-happens-again).                 |
 | [LITE-007 · Reproducible benchmarks](tickets/LITE-007-benchmarks.md)                | Verifying         | [Idle memory results](tickets/LITE-007-benchmarks.md#ten-minute-idle-memory). Verify the first two Lite-only reports.         |
-| [LITE-008 · Upstream synchronization](tickets/LITE-008-upstream-sync.md)            | Verifying         | Verify [run imports](tickets/LITE-008-upstream-sync.md#run-configuration-imports) and plugin grants in the next hosted build. |
+| [LITE-008 · Upstream synchronization](tickets/LITE-008-upstream-sync.md)            | Verifying         | Recheck [run imports](tickets/LITE-008-upstream-sync.md#run-configuration-imports) and plugin grants on the next merged tree. |
 | [LITE-009 · Test isolation](tickets/LITE-009-test-isolation.md)                     | Planned           | Keep desktop prompts and relaunch tests in a dedicated macOS session.                                                         |
 | [LITE-010 · Upstream contributions](tickets/LITE-010-upstream-contributions.md)     | In progress       | [Branch lists #12307](https://github.com/l0ng-ai/openidea/pull/12307) merged and adopted. Recheck Git status on sync.         |
 

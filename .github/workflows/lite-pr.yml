@@ -41,7 +41,7 @@ jobs:
           python3 -E -s -B "$RUNNER_TEMP/lite/sync.py" "$mode" "$HEAD_SHA" "${snapshot[@]}"
       - name: Test sync, release and benchmark tooling
         run: |
-          for suite in sync nightly benchmark candidate; do
+          for suite in sync nightly benchmark candidate promote; do
             python3 -B -m unittest discover -s lite -p "test_${suite}.py"
           done
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce

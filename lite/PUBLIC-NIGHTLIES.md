@@ -38,6 +38,25 @@ Run on a private timer with one writer and a shared exclusive lock across releas
 
 Serialize across all Nightly writers and coordinate with Stable. Protect the tag prefix against other writers. Reject foreign or ambiguous drafts, existing conflicting tags, a changed previous release and numerical rollback. After lost responses, read GitHub state before any retry. A network failure may be retried on the next tick. An integrity failure stops promotion. A post-publication mismatch stops further releases and needs immediate investigation. External APIs cannot atomically check the branch and publish, so recheck immediately before and after the change.
 
+## Rehearsing one candidate
+
+The [controller](promote.py) runs one step at a time. A private scheduler can call the same commands after rollout. Installing this file does not enable a timer. Use the separately reviewed, clean controller checkout. Fetch the fork’s current `lite` history without changing that checkout. Disable Git replacements and use the signing environment in [local signing](../docs/tickets/LITE-004-distribution.md#local-signing). Keep the release write credential out of the signing environment.
+
+Use an owner-only `nightly` directory beside the signer's `candidates` directory. Its private `policy.json` pins `controller` (installed commit), `publisher` (numeric GitHub user ID), `minimum` (first allowed workflow number) and `expires` (UTC epoch seconds within seven days). A `STOP` file here pauses new actions. Pin the independent reviewer’s public key as principal `reviewer` in `allowed_signers`. Keep the signing key for decisions on the review system. Use the OpenSSH namespace `openidea-lite-nightly-v1`. Sign the exact JSON bytes including the final newline only after the corresponding review.
+
+Run each step first without a signature. Send the request through the private review channel. Supply a detached signature only for an approved operation. A new request replaces a stale decision. Use an absolute path to each signature.
+
+```sh
+umask 077
+git fetch --no-tags origin lite
+python3 -I -B lite/promote.py sign "$sha" "$run" "$attempt" > "$private/sign.json"
+python3 -I -B lite/promote.py sign "$sha" "$run" "$attempt" --signature "$private/sign.json.sig"
+```
+
+After independent installation testing, repeat for `publish` with `--evidence` set to the SHA-256 of the authenticated test report. The reviewer verifies the actual report and inventory. The digest alone grants no authority. Applying this approval creates a **public** prerelease. The publisher needs release write access and [read access to the repository immutability setting](https://docs.github.com/en/rest/repos/repos#check-if-immutable-releases-are-enabled-for-a-repository). Hold if a draft conflicts, a staged attempt changes, Apple’s response is ambiguous, or an approval expires. Keep the original staged files. The saved artifact digest allows recovery after the encrypted download expires. A confirmed public mismatch sets `STOP` for all later versions. Reconcile with Apple or GitHub before proceeding.
+
+For an offline rehearsal, run `python3 -B -m unittest discover -s lite -p test_promote.py`. This uses disposable approvals and a simulated publisher. No installed app, release credential or Apple request is involved.
+
 ## Time to download
 
 [Run 16](https://github.com/ericvanlare/openidea-lite/actions/runs/50991510723) spent 31 minutes on Linux and 219 on the Mac. Cargo reported 172 minutes between the final crate announcement and build completion. That interval includes work Cargo did not break down. Run Linux and macOS concurrently after planning and require both successes. Guard both jobs on the planner’s build decision. Read Git Log history in the Mac job. Retry only the latest, current, scheduled run within the existing age and attempt limits when plan and Linux passed and a runner-allocation cancellation is confirmed. Rerun the full workflow to keep all three results on one attempt. Retain only encrypted candidates for three days. Keep the seven-day transfer trial cutoff intact until a separate rotation plan is active.

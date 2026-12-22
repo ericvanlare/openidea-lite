@@ -185,7 +185,7 @@ jobs:
             export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_OPT_LEVEL=2
           fi
           python3 lite/nightly.py build
-          stat -f 'Executable size: %z bytes' target/aarch64-apple-darwin/release/openidea >> "$GITHUB_STEP_SUMMARY"
+          stat -f 'Executable size: %z bytes' target/aarch64-apple-darwin/release/openidea | tee -a "$GITHUB_STEP_SUMMARY"
           test "$(lipo -archs target/aarch64-apple-darwin/release/openidea)" = arm64
       - name: Check release privacy before artifact upload
         run: python3 -B -m lite.privacy target/aarch64-apple-darwin/release/openidea

@@ -71,10 +71,41 @@ def previous():
     return record
 
 
+NIGHTLY = "lite-nightly-1.0."
+
+
+def nightlies():
+    pages = json.loads(run("gh", "api", "--hostname", "github.com", "--paginate", "--slurp",
+                           f"repos/{REPO}/releases?per_page=100"))
+    releases = {}
+    for page in pages:
+        for item in page:
+            tag = item["tag_name"]
+            if not tag.startswith("lite-nightly-"):
+                continue
+            number = tag.removeprefix(NIGHTLY)
+            check(re.fullmatch("[1-9][0-9]*", number) and item["prerelease"], "Unexpected Nightly release")
+            check(int(number) not in releases, "Ambiguous Nightly release")
+            releases[int(number)] = item
+    return releases
+
+
+def previous_nightly():
+    published = {n: r for n, r in nightlies().items() if not r["draft"]}
+    if not published:
+        return None
+    latest = published[max(published)]
+    record = json.loads(run("gh", "release", "download", latest["tag_name"], "-R", REPO,
+                            "-p", "source.json", "-O", "-"))
+    check(latest["immutable"] and latest["tag_name"] == "lite-nightly-" + record["version"]
+          and latest["target_commitish"] == record["lite"], "Unexpected Nightly source")
+    return record
+
+
 def should_build(new, old, force=False):
     if not old:
         return True
-    check(new["key_sha256"] == old["key_sha256"], "Updater key changed. Plan a manual migration.")
+    check(new["key_sha256"] == old.get("key_sha256"), "Updater key changed. Plan a manual migration.")
     if not force and all(new[k] == old[k] for k in ("lite", "tree")):
         return False
     check(int(new["version"].split(".")[2]) > int(old["version"].split(".")[2]), "Stale workflow version")
@@ -95,7 +126,8 @@ def plan():
         print(f"Lite `{lite}`", file=summary)
         record = source(tree)
         check(os.environ["PUBLISH"] == "false", "Publishing is disabled")
-        build = should_build(record, previous(), os.environ["FORCE"] == "true")
+        force = os.environ["FORCE"] == "true"
+        build = should_build(record, previous(), force) and should_build(record, previous_nightly(), force)
         print(f"\nTree `{tree}` · " + (version() if build else "already shipped"), file=summary)
         with open(os.environ["GITHUB_OUTPUT"], "a") as out:
             print(f"tree={tree}\nbuild={str(build).lower()}", file=out)

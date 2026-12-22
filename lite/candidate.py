@@ -110,7 +110,7 @@ def seal(binary, output):
     return True
 
 
-def current_run(sha, run_id, attempt):
+def current_run(sha, run_id, attempt, authorize=None):
     endpoint = f"actions/runs/{run_id}"
     job = api(endpoint)
     check(job["id"] == run_id and job["status"] == "completed"
@@ -118,12 +118,15 @@ def current_run(sha, run_id, attempt):
           and job["path"] == WORKFLOW and job["event"] in ("workflow_dispatch", "schedule") and job["conclusion"] == "success"
           and job["head_branch"] == "lite" and job["head_sha"] == sha, "Unexpected candidate run")
     check(job["run_attempt"] == attempt, "Run attempt changed since review")
-    check(api("commits/lite")["sha"] == sha, "Lite moved since review")
+    if authorize is None:
+        check(api("commits/lite")["sha"] == sha, "Lite moved since review")
+    else:
+        authorize(job)
     return job
 
 
-def download(home, work, sha, run_id, attempt):
-    job = current_run(sha, run_id, attempt)
+def download(home, work, sha, run_id, attempt, *, authorize=None):
+    job = current_run(sha, run_id, attempt, authorize)
     endpoint = f"actions/runs/{run_id}"
     if job["event"] == "schedule":
         home = STORE / "scheduled"
@@ -133,6 +136,8 @@ def download(home, work, sha, run_id, attempt):
     check(len(matches) == 1 and not matches[0]["expired"] and matches[0]["size_in_bytes"] <= LIMIT,
           "Expected one unexpired candidate from the current attempt")
     artifact = matches[0]
+    if authorize:
+        authorize(job, artifact)
     archive = work / "candidate.zip"
     with archive.open("xb") as f:
         subprocess.run(["gh", "api", "--hostname", "github.com",
@@ -290,14 +295,14 @@ def retry(stage, sha, run_id):
     upload(stage)
 
 
-def submit(home, stage, sha, run_id, attempt):
+def submit(home, stage, sha, run_id, attempt, *, authorize=None, reviewed_artifact=None):
     identity = os.environ["LITE_SIGN_IDENTITY"]
     check(re.fullmatch("[0-9A-Fa-f]{40}", identity), "Expected Developer ID certificate fingerprint")
     check(not stage.exists(), "Submission already staged. Inspect it before retrying or use finish")
     sign = ["/usr/bin/codesign", "--force", "--sign", identity, "--timestamp"]
     with tempfile.TemporaryDirectory(dir=home, suffix=".noindex") as tmp:
         work = Path(tmp)
-        source = download(home, work, sha, run_id, attempt)
+        source = download(home, work, sha, run_id, attempt, authorize=authorize)
         ready = work / "ready"
         ready.mkdir()
         app, dmg = ready / APP, ready / DMG
@@ -306,11 +311,13 @@ def submit(home, stage, sha, run_id, attempt):
         assemble(work / "openidea", app, source["version"], sha)
         entitlements = work / "Entitlements.plist"
         entitlements.write_bytes(asset(sha, "Entitlements.plist"))
-        current_run(sha, run_id, attempt)
+        current_run(sha, run_id, attempt, authorize)
         run(*sign, "--options", "runtime", "--entitlements", entitlements, app)
         cdhash = signed(app)
         expected = inspect_app(app)
         make_image(app, work / "image", dmg)
+        if authorize:
+            current_run(sha, run_id, attempt, authorize)
         run(*sign, "--identifier", "local.openidea.lite.dmg", dmg)
         signed(dmg)
         with mounted(dmg) as volume:
@@ -319,6 +326,9 @@ def submit(home, stage, sha, run_id, attempt):
         (ready / "source.json").write_text(json.dumps(source) + "\n")
         proof = dict(source=source, app=cdhash, dmg=sha256(dmg))
         (ready / "verified.json").write_text(json.dumps(proof))
+        if authorize:
+            current_run(sha, run_id, attempt, authorize)
+            (ready / "artifact.sha256").write_text(reviewed_artifact + "\n")
         ready.rename(stage)
     upload(stage)
 
@@ -385,9 +395,9 @@ def finish(stage, sha, run_id, recovered=None):
     print("Private SHA256SUMS digest:", fingerprint)
 
 
-def check_packages(stage, sha, run_id, digest):
+def check_packages(stage, sha, run_id, digest, *, authorize=None):
     source = saved_source(stage, sha, run_id)
-    job = current_run(sha, run_id, source["attempt"])
+    job = current_run(sha, run_id, source["attempt"], authorize)
     packages = stage / "packages"
     names = (DMG, ZIP, "openidea-lite.rb", "source.json")
     check(not packages.is_symlink() and {p.name for p in packages.iterdir()} == {*names, "SHA256SUMS"}
