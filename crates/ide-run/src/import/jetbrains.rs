@@ -1,5 +1,5 @@
-//! JetBrains run configurations (PyCharm, WebStorm, IntelliJ IDEA): the shared `.run/*.run.xml`
-//! files, `.idea/runConfigurations/*.xml`, and the `RunManager` of `.idea/workspace.xml` without
+//! JetBrains run configurations (PyCharm, WebStorm, IntelliJ IDEA): the shared `.run/**/*.run.xml`
+//! files, `.idea/runConfigurations/**/*.xml`, and the `RunManager` of `.idea/workspace.xml` without
 //! its templates (`default="true"`) and temporary configurations. A configuration found in more
 //! than one place is taken from the first, in that order.
 //!
@@ -15,7 +15,7 @@
 //! `.run`). The project directory of a nested one is its own folder.
 
 use super::{
-    Entry, Found, SkipReason, command_name, config, dart_package, env_var, flutter_run, normalize, path_from,
+    Entry, Found, SkipReason, Sources, command_name, config, dart_package, env_var, flutter_run, normalize, path_from,
     project_python, relative_to, working_dir,
 };
 use crate::RunConfig;
@@ -27,6 +27,9 @@ use std::path::{Path, PathBuf};
 
 /// How far below the opened folder the IDEA projects whose run configurations are read can be.
 const NESTED_DEPTH: usize = 2;
+
+/// Maximum subfolder depth scanned inside `.run/` and `.idea/runConfigurations/`.
+const RUN_DIR_DEPTH: usize = 8;
 
 /// Folders never searched for nested IDEA projects: build output and dependencies.
 const SKIPPED_DIRS: [&str; 7] = ["node_modules", "target", "build", "out", "dist", "vendor", "venv"];
@@ -43,16 +46,21 @@ pub(crate) struct RunFile {
 
 /// The files read, in order of precedence: the opened folder's first, then those of the IDEA
 /// projects inside it.
-pub(crate) fn files(root: &Path) -> Vec<RunFile> {
-    let mut out = project_files(root, root);
-    for dir in nested_projects(root) {
-        out.extend(project_files(root, &dir));
+pub(crate) fn files(sources: Sources<'_>) -> Vec<RunFile> {
+    let root = sources.root;
+    if !sources.dir(root) {
+        return Vec::new();
+    }
+    let mut out = project_files(sources, root);
+    for dir in nested_projects(sources) {
+        out.extend(project_files(sources, &dir));
     }
     out
 }
 
 /// Folders below `root` (sorted, shallowest first) that hold a `.run` or `.idea` folder.
-fn nested_projects(root: &Path) -> Vec<PathBuf> {
+fn nested_projects(sources: Sources<'_>) -> Vec<PathBuf> {
+    let root = sources.root;
     let mut found = Vec::new();
     let mut level = vec![root.to_path_buf()];
     for _ in 0..NESTED_DEPTH {
@@ -71,7 +79,10 @@ fn nested_projects(root: &Path) -> Vec<PathBuf> {
                 .collect();
             children.sort();
             for child in children {
-                if child.join(".run").is_dir() || child.join(".idea").is_dir() {
+                if !(sources.permits)(&child) {
+                    continue;
+                }
+                if sources.dir(&child.join(".run")) || sources.dir(&child.join(".idea")) {
                     found.push(child.clone());
                 }
                 next.push(child);
@@ -83,7 +94,8 @@ fn nested_projects(root: &Path) -> Vec<PathBuf> {
 }
 
 /// The run configuration files of the IDEA project in `dir`, labelled relative to `root`.
-fn project_files(root: &Path, dir: &Path) -> Vec<RunFile> {
+fn project_files(sources: Sources<'_>, dir: &Path) -> Vec<RunFile> {
+    let root = sources.root;
     let prefix = match dir.strip_prefix(root) {
         Ok(rel) if !rel.as_os_str().is_empty() => format!("{}/", rel.to_string_lossy().replace('\\', "/")),
         _ => String::new(),
@@ -96,29 +108,62 @@ fn project_files(root: &Path, dir: &Path) -> Vec<RunFile> {
     };
     let mut out = Vec::new();
     for (sub, suffix) in [(".run", ".run.xml"), (".idea/runConfigurations", ".xml")] {
-        let mut found: Vec<PathBuf> = std::fs::read_dir(dir.join(sub))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.is_file() && p.file_name().is_some_and(|n| n.to_string_lossy().ends_with(suffix)))
-            .collect();
-        found.sort();
-        for p in found {
-            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            out.push(file(format!("{sub}/{name}"), p, false));
+        if sub.starts_with(".idea/") && !sources.dir(&dir.join(".idea")) {
+            continue;
+        }
+        let base = dir.join(sub);
+        let mut found = Vec::new();
+        collect_run_xml(sources, &base, &base, suffix, 0, &mut found);
+        // Shallowest first, then relative path, so top-level `.run/*.run.xml` keeps precedence.
+        found.sort_by(|(da, ra, _), (db, rb, _)| da.cmp(db).then_with(|| ra.cmp(rb)));
+        for (_, rel, p) in found {
+            out.push(file(format!("{sub}/{rel}"), p, false));
         }
     }
     // IDEA writes a workspace.xml in every project it opens: it counts only with configurations to import.
     let workspace = dir.join(".idea/workspace.xml");
-    let has_configurations = std::fs::read_to_string(&workspace).is_ok_and(|text| {
-        text.contains("RunManager")
-            && parse(&text).map_or(true, |doc| configurations(&doc, "RunManager").next().is_some())
-    });
+    let has_configurations = sources.dir(&dir.join(".idea"))
+        && sources.file(&workspace)
+        && std::fs::read_to_string(&workspace).is_ok_and(|text| {
+            text.contains("RunManager")
+                && parse(&text).map_or(true, |doc| configurations(&doc, "RunManager").next().is_some())
+        });
     if has_configurations {
         out.push(file(".idea/workspace.xml".into(), workspace, true));
     }
     out
+}
+
+/// Collects XML configuration files under `root` (including non-hidden subdirectories, without
+/// following directory symlinks) as `(depth, relative_label, path)`.
+fn collect_run_xml(
+    sources: Sources<'_>,
+    base: &Path,
+    dir: &Path,
+    suffix: &str,
+    depth: usize,
+    out: &mut Vec<(usize, String, PathBuf)>,
+) {
+    if !sources.dir(dir) {
+        return;
+    }
+    let Ok(read) = std::fs::read_dir(dir) else { return };
+    for entry in read.flatten() {
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        let path = entry.path();
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            if depth < RUN_DIR_DEPTH && !name_str.starts_with('.') {
+                collect_run_xml(sources, base, &path, suffix, depth + 1, out);
+            }
+        } else if name_str.ends_with(suffix) && sources.file(&path) {
+            let rel = path
+                .strip_prefix(base)
+                .map(|r| r.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_else(|_| name_str.into_owned());
+            out.push((depth, rel, path));
+        }
+    }
 }
 
 /// The configurations of `manager` (`RunManager` in workspace.xml), without IDEA's templates for
@@ -131,21 +176,29 @@ fn configurations<'a>(doc: &'a El, manager: &'a str) -> impl Iterator<Item = &'a
         .filter(|c| c.attr("default") != Some("true") && c.attr("temporary") != Some("true"))
 }
 
-pub(crate) fn entries(root: &Path, env: &BTreeMap<String, String>) -> IdeResult<Vec<Entry>> {
+pub(crate) fn entries(
+    sources: Sources<'_>,
+    files: Vec<RunFile>,
+    env: &BTreeMap<String, String>,
+) -> IdeResult<Vec<Entry>> {
     let windows = cfg!(windows);
     let homes = if windows { ["USERPROFILE", "HOME"] } else { ["HOME", "USERPROFILE"] };
     let home = homes.into_iter().find_map(|k| env_var(env, k, windows));
-    let root = normalize(root);
+    let root = normalize(sources.root);
     let mut out = Vec::new();
-    for RunFile { label, path, project_dir, workspace } in files(&root) {
+    for RunFile { label, path, project_dir, workspace } in files {
         let project_dir = normalize(&project_dir);
         let cx = Cx {
+            sources,
             root: &root,
             project_dir: &project_dir,
             home: home.clone(),
-            modules: module_count(&project_dir),
+            modules: module_count(sources, &project_dir),
             machine_values: Cell::new(false),
         };
+        if !sources.file(&path) {
+            continue;
+        }
         let doc = std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|text| parse(&text));
         let doc = match doc {
             Ok(doc) => doc,
@@ -261,6 +314,7 @@ enum Unknown {
 }
 
 struct Cx<'a> {
+    sources: Sources<'a>,
     /// The opened folder: the configurations' paths are relative to it.
     root: &'a Path,
     /// The IDEA project the configuration comes from: `$PROJECT_DIR$`, and the default working
@@ -580,7 +634,7 @@ impl Cx<'_> {
             return Err(SkipReason::NothingToRun);
         };
         let entry = normalize(&self.project_dir.join(entry));
-        let Some((package, _)) = dart_package(self.root, &entry) else {
+        let Some((package, _)) = dart_package(self.sources, &entry) else {
             return Err(SkipReason::MissingFile { file: "pubspec.yaml".into() });
         };
         let flavor = self.text(c.option("buildFlavor"))?;
@@ -698,13 +752,15 @@ impl Cx<'_> {
         let mut candidates = vec![dir.join("manage.py"), self.project_dir.join("manage.py")];
         if let Ok(read) = std::fs::read_dir(self.project_dir) {
             let mut nested: Vec<PathBuf> =
-                read.flatten().map(|e| e.path().join("manage.py")).filter(|p| p.is_file()).collect();
+                read.flatten().map(|e| e.path().join("manage.py")).filter(|p| self.sources.file(p)).collect();
             if nested.len() == 1 {
                 candidates.append(&mut nested);
             }
         }
-        let found =
-            candidates.into_iter().find(|p| p.is_file()).ok_or(SkipReason::MissingFile { file: "manage.py".into() })?;
+        let found = candidates
+            .into_iter()
+            .find(|p| self.sources.file(p))
+            .ok_or(SkipReason::MissingFile { file: "manage.py".into() })?;
         Ok(relative_to(&normalize(&found), dir).unwrap_or_else(|| found.to_string_lossy().into_owned()))
     }
 
@@ -871,9 +927,9 @@ impl Cx<'_> {
         for base in [dir, self.root] {
             for n in (1..=parts.len()).rev() {
                 let module = parts[..n].join("/");
-                let (file, node) = if base.join(format!("{module}.py")).is_file() {
+                let (file, node) = if self.sources.file(&base.join(format!("{module}.py"))) {
                     (base.join(format!("{module}.py")), format!("{module}.py"))
-                } else if base.join(&module).join("__init__.py").is_file() {
+                } else if self.sources.file(&base.join(&module).join("__init__.py")) {
                     (base.join(&module), module.clone())
                 } else {
                     continue;
@@ -1078,7 +1134,7 @@ impl Cx<'_> {
         rc.cwd = cwd.map(Into::into);
         self.envs(c, &mut rc);
         if let Some(module) = c.child("module").and_then(|m| m.attr("name")).filter(|m| !m.is_empty()) {
-            match module_dir(self.project_dir, module) {
+            match module_dir(self.sources, self.project_dir, module) {
                 Some(dir) => rc.extras.module = Some(self.in_root(&dir)),
                 None => ignored.push(format!("module {module}")),
             }
@@ -1311,7 +1367,10 @@ fn strip_quotes(s: &str) -> &str {
 }
 
 /// Modules in `.idea/modules.xml` (0 without the file).
-fn module_count(root: &Path) -> usize {
+fn module_count(sources: Sources<'_>, root: &Path) -> usize {
+    if !sources.dir(&root.join(".idea")) || !sources.file(&root.join(".idea/modules.xml")) {
+        return 0;
+    }
     let Some(doc) = std::fs::read_to_string(root.join(".idea/modules.xml")).ok().and_then(|t| parse(&t).ok()) else {
         return 0;
     };
@@ -1325,27 +1384,29 @@ fn module_count(root: &Path) -> usize {
 
 /// The folder (relative, `""` for the project's own) of IDEA module `name`: a Maven module is
 /// named after its `artifactId` (usually its folder), a Gradle one `<project>.<path>.<source set>`.
-fn module_dir(root: &Path, name: &str) -> Option<String> {
+fn module_dir(sources: Sources<'_>, root: &Path, name: &str) -> Option<String> {
     let folder = |dir: &Path| dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     // A Maven module is named after its artifactId, so that match wins over a folder of the same
     // name anywhere above it (a checkout folder named like a child module's artifactId).
-    if let Some(dir) = find_module(root, &|dir: &Path| pom_artifact(dir).is_some_and(|a| a == name)) {
+    if let Some(dir) = find_module(sources, root, &|dir: &Path| {
+        sources.file(&dir.join("pom.xml")) && pom_artifact(dir).is_some_and(|a| a == name)
+    }) {
         return Some(dir);
     }
-    if let Some(dir) = find_module(root, &|dir: &Path| folder(dir) == name) {
+    if let Some(dir) = find_module(sources, root, &|dir: &Path| folder(dir) == name) {
         return Some(dir);
     }
     let gradle = name.strip_suffix(".main").or_else(|| name.strip_suffix(".test")).unwrap_or(name);
     let last = gradle.rsplit('.').next().filter(|last| *last != name)?;
-    find_module(root, &|dir: &Path| folder(dir) == last)
+    find_module(sources, root, &|dir: &Path| folder(dir) == last)
 }
 
 /// The shallowest build folder under `root` (itself included) that `names` accepts.
-fn find_module(root: &Path, names: &dyn Fn(&Path) -> bool) -> Option<String> {
+fn find_module(sources: Sources<'_>, root: &Path, names: &dyn Fn(&Path) -> bool) -> Option<String> {
     const BUILDS: [&str; 3] = ["pom.xml", "build.gradle", "build.gradle.kts"];
     let mut level = vec![root.to_path_buf()];
     for _ in 0..5 {
-        if let Some(found) = level.iter().find(|d| BUILDS.iter().any(|b| d.join(b).is_file()) && names(d)) {
+        if let Some(found) = level.iter().find(|d| BUILDS.iter().any(|b| sources.file(&d.join(b))) && names(d)) {
             let rel = found.strip_prefix(root).ok()?;
             return Some(rel.to_string_lossy().replace('\\', "/"));
         }
@@ -1353,7 +1414,7 @@ fn find_module(root: &Path, names: &dyn Fn(&Path) -> bool) -> Option<String> {
             .iter()
             .filter_map(|d| std::fs::read_dir(d).ok())
             .flat_map(|entries| entries.flatten().map(|e| e.path()))
-            .filter(|p| p.is_dir())
+            .filter(|p| sources.dir(p))
             .filter(|p| {
                 let n = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 !n.starts_with('.') && !["node_modules", "target", "build", "out", "src"].contains(&n.as_str())
@@ -1495,6 +1556,7 @@ mod tests {
     #[test]
     fn macros_and_settings_modules() {
         let cx = Cx {
+            sources: Sources { root: Path::new("/p"), permits: &|_| true },
             root: Path::new("/p"),
             project_dir: Path::new("/p"),
             home: Some("/home/me".into()),

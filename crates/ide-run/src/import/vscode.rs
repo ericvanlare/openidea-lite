@@ -8,7 +8,7 @@
 //! `${input:…}`, `${command:…}`) is skipped.
 
 use super::{
-    Entry, Found, SkipReason, command_name, config, dart_package, env_var, flutter_run, normalize, path_from,
+    Entry, Found, SkipReason, Sources, command_name, config, dart_package, env_var, flutter_run, normalize, path_from,
     project_python, split_args, working_dir,
 };
 use crate::RunConfig;
@@ -66,13 +66,13 @@ const OS_KEY: &str = if cfg!(windows) {
     "linux"
 };
 
-pub(crate) fn entries(text: &str, root: &Path, env: &BTreeMap<String, String>) -> IdeResult<Vec<Entry>> {
+pub(crate) fn entries(text: &str, sources: Sources<'_>, env: &BTreeMap<String, String>) -> IdeResult<Vec<Entry>> {
     let json: Value = serde_json::from_str(&ide_core::jsonc::strip(text))
         .map_err(|e| IdeError::invalid(format!(".vscode/launch.json: {e}")))?;
     let windows = cfg!(windows);
     let homes = if windows { ["USERPROFILE", "HOME"] } else { ["HOME", "USERPROFILE"] };
     let home = homes.into_iter().find_map(|k| env_var(env, k, windows));
-    let cx = Cx { root: &normalize(root), env, home, machine_values: Cell::new(false) };
+    let cx = Cx { sources, root: &normalize(sources.root), env, home, machine_values: Cell::new(false) };
     let list = |key: &str| json.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
     let mut out: Vec<Entry> = list("configurations").iter().map(|v| cx.entry(v)).collect();
     out.extend(list("compounds").iter().map(|v| cx.compound(v)));
@@ -80,6 +80,7 @@ pub(crate) fn entries(text: &str, root: &Path, env: &BTreeMap<String, String>) -
 }
 
 struct Cx<'a> {
+    sources: Sources<'a>,
     root: &'a Path,
     env: &'a BTreeMap<String, String>,
     home: Option<String>,
@@ -401,13 +402,13 @@ impl Cx<'_> {
         let program = self.string(obj, "program")?;
         // Relative to `cwd`, or to the workspace folder as Dart Code resolves it.
         let file = |p: &str| {
-            let base = [&dir, self.root].into_iter().find(|b| b.join(p).is_file()).unwrap_or(&dir);
+            let base = [&dir, self.root].into_iter().find(|b| self.sources.file(&b.join(p))).unwrap_or(&dir);
             normalize(&base.join(p))
         };
         let mut entry = file(program.as_deref().unwrap_or("lib/main.dart"));
         let tool_args = self.words(obj, "toolArgs")?;
         let args = self.words(obj, "args")?;
-        match dart_package(self.root, &entry) {
+        match dart_package(self.sources, &entry) {
             Some((package, true)) => {
                 let mut device = self.string(obj, "deviceId")?.filter(|d| !d.trim().is_empty());
                 let mut mode = self.string(obj, "flutterMode")?.filter(|m| matches!(m.as_str(), "profile" | "release"));
@@ -473,7 +474,7 @@ impl Cx<'_> {
                     extra.push(format!("--flavor={f}"));
                 }
                 extra.extend(other);
-                let (package, _) = dart_package(self.root, &entry).unwrap_or((package, true));
+                let (package, _) = dart_package(self.sources, &entry).unwrap_or((package, true));
                 Ok(flutter_run(name, self.root, &package, &entry, extra))
             }
             _ if program.is_none() => Err(SkipReason::NothingToRun),
@@ -575,7 +576,13 @@ mod tests {
 
     fn cx_expand(env: &[(&str, &str)], text: &str) -> String {
         let env: BTreeMap<String, String> = env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
-        let cx = Cx { root: Path::new("/p"), env: &env, home: None, machine_values: Cell::new(false) };
+        let cx = Cx {
+            sources: Sources { root: Path::new("/p"), permits: &|_| true },
+            root: Path::new("/p"),
+            env: &env,
+            home: None,
+            machine_values: Cell::new(false),
+        };
         let out = cx.expand(text).unwrap();
         assert!(cx.machine_values.get() == text.contains("${env:"));
         out
