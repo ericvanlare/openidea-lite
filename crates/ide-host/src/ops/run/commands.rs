@@ -152,11 +152,32 @@ pub async fn run_save_templates(host: &Host, window: &str, templates: Vec<RunCon
     crate::ops::blocking(move || ide_run::save_templates(&root, &templates)).await
 }
 
-/// Project files run configurations can be imported from (`.vscode/launch.json`).
+async fn with_import_sources<T: Send + 'static>(
+    host: &Host,
+    window: &str,
+    f: impl FnOnce(ide_run::import::Sources<'_>) -> IdeResult<T> + Send + 'static,
+) -> IdeResult<T> {
+    let project = host.project(window)?;
+    let trust = host.trust.clone();
+    crate::ops::blocking(move || {
+        project.require_trust()?;
+        let root = &project.root;
+        // Opening the project pinned its canonical root. A replacement link cannot inherit it.
+        if trust.status(root)?.root.as_ref() != root {
+            return Err(IdeError::unavailable(crate::project::RESTRICTED_MODE));
+        }
+        f(ide_run::import::Sources {
+            root,
+            permits: &|path| project.is_trusted() && trust.permits_server_root(root, path).unwrap_or(false),
+        })
+    })
+    .await
+}
+
+/// Project files run configurations can be imported from.
 #[command(trust = trusted)]
 pub async fn run_import_sources(host: &Host, window: &str) -> IdeResult<Vec<RunImportSource>> {
-    let root = host.project(window)?.root.clone();
-    crate::ops::blocking(move || Ok(ide_run::import::available(&root))).await
+    with_import_sources(host, window, |sources| Ok(sources.available())).await
 }
 
 /// Configurations read from `source`, not saved; names already in `existing` are skipped.
@@ -168,9 +189,7 @@ pub async fn run_import_configs(
     existing: Vec<RunConfig>,
 ) -> IdeResult<RunImport> {
     // `existing`: the configurations being edited.
-    host.require_trust(window)?;
-    let root = host.project(window)?.root.clone();
-    crate::ops::blocking(move || ide_run::import_configs(&root, source, &existing)).await
+    with_import_sources(host, window, move |sources| sources.import_configs(source, &existing)).await
 }
 
 /// The environment runs inherit when "Include system environment variables" is on.

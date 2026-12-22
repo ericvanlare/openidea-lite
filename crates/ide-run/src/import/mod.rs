@@ -33,13 +33,6 @@ impl RunImportSource {
             Self::Jetbrains => ".run, .idea",
         }
     }
-
-    fn is_present(self, root: &Path) -> bool {
-        match self {
-            Self::Vscode => root.join(self.file()).is_file(),
-            Self::Jetbrains => !jetbrains::files(root).is_empty(),
-        }
-    }
 }
 
 /// What an import found: configurations to add and entries left out, with the reason.
@@ -124,20 +117,75 @@ pub fn import(
     existing: &[RunConfig],
     env: &BTreeMap<String, String>,
 ) -> IdeResult<RunImport> {
-    let file = source.file();
-    if !source.is_present(root) {
-        return Err(IdeError::not_found(format!("{file} not found")));
-    }
-    let entries = match source {
-        RunImportSource::Vscode => vscode::entries(&std::fs::read_to_string(root.join(file))?, root, env)?,
-        RunImportSource::Jetbrains => jetbrains::entries(root, env)?,
-    };
-    Ok(finish(source, entries, existing))
+    Sources { root, permits: &|_| true }.import(source, existing, env)
 }
 
 /// The sources with files under `root`.
 pub fn available(root: &Path) -> Vec<RunImportSource> {
-    RunImportSource::ALL.into_iter().filter(|s| s.is_present(root)).collect()
+    Sources { root, permits: &|_| true }.available()
+}
+
+/// The host supplies its current project boundary for both discovery and import.
+#[derive(Clone, Copy)]
+pub struct Sources<'a> {
+    pub root: &'a Path,
+    pub permits: &'a dyn Fn(&Path) -> bool,
+}
+
+impl Sources<'_> {
+    fn dir(self, path: &Path) -> bool {
+        path.symlink_metadata().is_ok_and(|m| m.is_dir()) && (self.permits)(path)
+    }
+
+    fn file(self, path: &Path) -> bool {
+        path.symlink_metadata().is_ok_and(|m| m.is_file()) && (self.permits)(path)
+    }
+
+    fn vscode(self) -> bool {
+        self.dir(self.root)
+            && self.dir(&self.root.join(".vscode"))
+            && self.file(&self.root.join(RunImportSource::Vscode.file()))
+    }
+
+    pub fn available(self) -> Vec<RunImportSource> {
+        RunImportSource::ALL
+            .into_iter()
+            .filter(|s| match s {
+                RunImportSource::Vscode => self.vscode(),
+                RunImportSource::Jetbrains => !jetbrains::files(self).is_empty(),
+            })
+            .collect()
+    }
+
+    pub fn import_configs(self, source: RunImportSource, existing: &[RunConfig]) -> IdeResult<RunImport> {
+        self.import(source, existing, &crate::process::inherited_env(self.root))
+    }
+
+    fn import(
+        self,
+        source: RunImportSource,
+        existing: &[RunConfig],
+        env: &BTreeMap<String, String>,
+    ) -> IdeResult<RunImport> {
+        let file = source.file();
+        let missing = || IdeError::not_found(format!("{file} not found"));
+        let entries = match source {
+            RunImportSource::Vscode => {
+                if !self.vscode() {
+                    return Err(missing());
+                }
+                vscode::entries(&std::fs::read_to_string(self.root.join(file))?, self, env)?
+            }
+            RunImportSource::Jetbrains => {
+                let files = jetbrains::files(self);
+                if files.is_empty() {
+                    return Err(missing());
+                }
+                jetbrains::entries(self, files, env)?
+            }
+        };
+        Ok(finish(source, entries, existing))
+    }
 }
 
 fn unique_id(name: &str, ids: &mut HashSet<String>) -> String {
@@ -231,9 +279,12 @@ fn same_run(a: &RunConfig, b: &RunConfig) -> bool {
 
 /// The Dart package `file` belongs to (the closest directory with a `pubspec.yaml`, inside the
 /// project) and whether it is a Flutter app.
-pub(crate) fn dart_package(root: &Path, file: &Path) -> Option<(PathBuf, bool)> {
-    let dir =
-        file.ancestors().skip(1).take_while(|d| d.starts_with(root)).find(|d| d.join("pubspec.yaml").is_file())?;
+pub(crate) fn dart_package(sources: Sources<'_>, file: &Path) -> Option<(PathBuf, bool)> {
+    let dir = file
+        .ancestors()
+        .skip(1)
+        .take_while(|d| d.starts_with(sources.root))
+        .find(|d| sources.file(&d.join("pubspec.yaml")))?;
     let flutter = std::fs::read_to_string(dir.join("pubspec.yaml")).is_ok_and(|p| p.contains("sdk: flutter"));
     Some((dir.to_path_buf(), flutter))
 }

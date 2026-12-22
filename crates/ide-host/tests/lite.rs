@@ -482,3 +482,103 @@ async fn lite_only_the_builtin_editor_can_mark_a_conflict_resolved() {
     assert_eq!(git(&["show", ":a.txt"]), b"resolved");
     host.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lite_run_import_skips_restricted_configuration_folders() {
+    use ide_run::import::RunImportSource::Jetbrains;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let base = dunce::canonicalize(tmp.path()).unwrap();
+    let root = base.join("project");
+    let host = Host::new(common::host_config(&base.join("app")));
+    let xml = |name: &str| {
+        format!(
+            r#"<component name="ProjectRunConfigurationManager">
+                 <configuration name="{name}" type="JarApplication">
+                   <option name="JAR_PATH" value="$PROJECT_DIR$/{name}.jar" />
+                 </configuration>
+               </component>"#
+        )
+    };
+    for (folder, file) in [
+        ("service/.run", "service.run.xml"),
+        (".run/private", "one.run.xml"),
+        (".idea/runConfigurations/team", "two.xml"),
+    ] {
+        let dir = root.join(folder);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(file), xml(file)).unwrap();
+        host.set_project_trust(&dir, false, false).await.unwrap();
+    }
+    let workspace = root.join(".idea/workspace.xml");
+    fs::write(&workspace, xml("Workspace").replace("ProjectRunConfigurationManager", "RunManager")).unwrap();
+    host.trust.decide(&workspace, false, false).unwrap();
+    host.set_project_trust(&root, true, false).await.unwrap();
+    assert!(host.open_project("main", &root).unwrap().is_trusted());
+    let discover = || ops::run::run_import_sources(&host, "main");
+    let import = || ops::run::run_import_configs(&host, "main", Jetbrains, Vec::new());
+    assert!(!discover().await.unwrap().contains(&Jetbrains));
+    assert!(import().await.is_err());
+
+    let shared = root.join(".run/shared");
+    fs::create_dir_all(&shared).unwrap();
+    fs::write(shared.join("nested.run.xml"), xml("Shared")).unwrap();
+    assert!(discover().await.unwrap().contains(&Jetbrains));
+    let result = import().await.unwrap();
+    assert_eq!(result.imported.len(), 1);
+    assert_eq!(result.imported[0].config.name, "Shared");
+    assert!(result.skipped.is_empty());
+
+    // A selection in the open import dialog cannot carry an earlier trust decision forward.
+    host.set_project_trust(&shared, false, false).await.unwrap();
+    assert!(import().await.is_err());
+    assert!(!discover().await.unwrap().contains(&Jetbrains));
+
+    let idea = root.join(".idea/runConfigurations/shared");
+    fs::create_dir_all(&idea).unwrap();
+    fs::write(idea.join("local.xml"), xml("Local")).unwrap();
+    assert!(discover().await.unwrap().contains(&Jetbrains));
+    assert_eq!(import().await.unwrap().imported[0].config.name, "Local");
+    host.set_project_trust(&root, false, false).await.unwrap();
+    assert!(discover().await.is_err());
+    assert!(import().await.is_err());
+    host.shutdown().await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lite_run_import_skips_linked_files_and_directories() {
+    use ide_run::import::RunImportSource::{Jetbrains, Vscode};
+    use std::os::unix::fs::symlink;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let base = dunce::canonicalize(tmp.path()).unwrap();
+    let root = base.join("project");
+    let other = base.join("other");
+    fs::create_dir_all(root.join(".run")).unwrap();
+    fs::create_dir_all(other.join("runConfigurations")).unwrap();
+    fs::write(other.join("runConfigurations/one.xml"), "<component/>").unwrap();
+    fs::write(other.join("launch.json"), "{}").unwrap();
+    symlink(other.join("runConfigurations/one.xml"), root.join(".run/one.run.xml")).unwrap();
+    symlink(&other, root.join(".idea")).unwrap();
+    symlink(&other, root.join(".vscode")).unwrap();
+    let host = Host::new(common::host_config(&base.join("app")));
+    host.set_project_trust(&root, true, false).await.unwrap();
+    assert!(host.open_project("main", &root).unwrap().is_trusted());
+    assert!(ops::run::run_import_sources(&host, "main").await.unwrap().is_empty());
+    for source in [Jetbrains, Vscode] {
+        assert!(ops::run::run_import_configs(&host, "main", source, Vec::new()).await.is_err());
+    }
+
+    // A previously discovered source now sits behind a replacement link at the project root.
+    fs::remove_file(root.join(".vscode")).unwrap();
+    fs::create_dir(root.join(".vscode")).unwrap();
+    fs::write(root.join(".vscode/launch.json"), "{}").unwrap();
+    assert_eq!(ops::run::run_import_sources(&host, "main").await.unwrap(), [Vscode]);
+    let moved = base.join("moved");
+    fs::rename(&root, &moved).unwrap();
+    symlink(&moved, &root).unwrap();
+    assert!(ops::run::run_import_sources(&host, "main").await.is_err());
+    assert!(ops::run::run_import_configs(&host, "main", Vscode, Vec::new()).await.is_err());
+    host.shutdown().await;
+}
