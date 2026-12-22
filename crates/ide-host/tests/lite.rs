@@ -1,5 +1,7 @@
 //! Exercise the real desktop policy and command paths without a webview.
 mod common;
+#[path = "integration/light_edit_trust.rs"]
+mod light_edit_trust;
 
 use ide_host::{Host, ops};
 use ide_workspace::settings::SettingsScope;
