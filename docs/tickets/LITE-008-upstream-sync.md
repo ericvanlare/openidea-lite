@@ -26,6 +26,12 @@ For [plugin merge editors](https://github.com/l0ng-ai/openidea/pull/11936), keep
 
 When upstream moves a command to the project host, check the [actual dispatchers](../../src-tauri/src/commands/mod.rs) as well as the desktop declaration. Keep source discovery and hot reload local. Preserve the existing trusted web handlers for HTTP parsing and named language server restarts. [Lite checks](../../lite/check-linux.sh) requires the placement test to run on the merged tree.
 
+### Agent session imports
+
+Keep the import list, direct imports and forks inside the open project. A trusted sibling, another worktree, a restricted subfolder and links outside the project are out of scope. A cached agent listing cannot authorize a later import.
+
+When integrating upstream's [all-projects list](https://github.com/l0ng-ai/openidea/pull/11722) and [worktree list](https://github.com/l0ng-ai/openidea/pull/13007), use the project scope for both scanners and agent requests, including lookups by ID. Keep the wider choices hidden. Retain the host check until upstream enforces the same boundary on every entry point. Run `lite_session_import_stays_inside_the_open_project` on the merged tree and recheck both wider scopes before accepting a new selector.
+
 ### Run configuration imports
 
 A trusted workspace can contain restricted projects. Use the host’s current path checks when listing sources and again when importing. Skip restricted subtrees, links and nonregular configuration files. Discovery omits restricted sources. Revoking trust while the dialog is open must prevent import from the previous selection.

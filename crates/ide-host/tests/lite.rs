@@ -582,3 +582,73 @@ async fn lite_run_import_skips_linked_files_and_directories() {
     assert!(ops::run::run_import_configs(&host, "main", Vscode, Vec::new()).await.is_err());
     host.shutdown().await;
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lite_session_import_stays_inside_the_open_project() {
+    use ide_core::error::ErrorKind;
+    use std::{env, os::unix::fs::symlink, process::Command};
+
+    // The host reads providers from HOME. Give it a private process, even under cargo test.
+    let Some(home) = env::var_os("LITE_SESSION_FIXTURE") else {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = dunce::canonicalize(tmp.path()).unwrap();
+        let status = Command::new(env::current_exe().unwrap())
+            .args(["--exact", "lite_session_import_stays_inside_the_open_project"])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", &base)
+            .env("LITE_SESSION_FIXTURE", &base)
+            .status()
+            .unwrap();
+        assert!(status.success() && base.join("checked").exists());
+        return;
+    };
+    let base = std::path::PathBuf::from(home);
+    let root = base.join("project");
+    let allowed = root.join("src");
+    let restricted = root.join("private");
+    let other = base.join("other");
+    let sessions = base.join(".codex/sessions");
+    for dir in [&allowed, &restricted, &other, &sessions] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    symlink(&other, root.join("linked")).unwrap();
+    let folders = [allowed.clone(), restricted.clone(), other.clone(), root.join("linked"), root.join("../other")];
+    let ids: Vec<_> = folders
+        .iter()
+        .enumerate()
+        .map(|(i, cwd)| {
+            let id = format!("11111111-2222-4333-8444-{i:012}");
+            let row = serde_json::json!({"type": "session_meta", "payload": {"id": id, "cwd": cwd}});
+            fs::write(sessions.join(format!("{id}.jsonl")), row.to_string()).unwrap();
+            id
+        })
+        .collect();
+
+    let host = Host::new(common::host_config(&base.join("app")));
+    host.set_project_trust(&root, true, false).await.unwrap();
+    host.set_project_trust(&other, true, false).await.unwrap();
+    host.set_project_trust(&restricted, false, false).await.unwrap();
+    let project = host.open_project("main", &root).unwrap();
+    let visible = project.agents.external_sessions();
+    assert_eq!(visible.iter().map(|s| &s.session_id).collect::<Vec<_>>(), [&ids[0]]);
+
+    // Trust can change after listing. A caller can also supply an ID without opening the list.
+    host.set_project_trust(&allowed, false, false).await.unwrap();
+    for (id, cwd) in ids.iter().zip(folders) {
+        let imported = ops::agent::agent_import_session(&host, "main", "codex".into(), id.clone()).await;
+        assert_eq!(imported.unwrap_err().kind, ErrorKind::NotFound);
+        let forked = ops::agent::agent_fork_session(
+            &host,
+            "main",
+            "codex".into(),
+            id.clone(),
+            cwd.to_string_lossy().into_owned(),
+        )
+        .await;
+        assert_eq!(forked.unwrap_err().kind, ErrorKind::NotFound);
+    }
+    host.shutdown().await;
+    fs::write(base.join("checked"), "").unwrap();
+}
