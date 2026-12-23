@@ -12319,6 +12319,11 @@ async fn sessions_an_acp_agent_lists_are_imported_and_loaded() {
     assert_eq!(listed[0].updated_ms, 1_796_809_318_977.0);
     assert!(agent.calls.lock().contains(&format!("session/list {root}")));
 
+    // Revoke the subdirectory after listing. Its cached entry must not authorize an import.
+    mgr.set_session_trust_hook(Arc::new(move |cwd| cwd == Path::new(&root)));
+    assert!(mgr.import_session("gemini", "p2").is_err());
+    assert!(mgr.listed_sessions().await.iter().all(|s| s.session_id != "p2"));
+
     let task = mgr.import_session("gemini", "p1").unwrap();
     assert_eq!(task.title, "Fix the lexer");
     let deadline = std::time::Instant::now() + Duration::from_secs(5);

@@ -138,6 +138,9 @@ pub type SecurityHook = Arc<dyn Fn() -> ide_core::settings::AgentSecuritySetting
 /// Returns the user's choice of the approvals new tasks start with.
 pub type NewTaskApprovalsHook = Arc<dyn Fn() -> ide_core::settings::NewTaskApprovals + Send + Sync>;
 
+/// Verifies a recorded working directory before listing or resuming an external session.
+pub type SessionTrustHook = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
+
 /// Checks whether a canonical Git repository root is trusted before creating a worktree in it.
 pub type RepoTrustHook = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
 
@@ -399,6 +402,7 @@ struct Shared {
     sinks: RwLock<HashMap<String, AgentSink>>,
     security: RwLock<Option<SecurityHook>>,
     new_task_approvals: RwLock<Option<NewTaskApprovalsHook>>,
+    session_trust: RwLock<Option<SessionTrustHook>>,
     repo_trust: RwLock<Option<RepoTrustHook>>,
     dispatch_trust: RwLock<Option<DispatchTrustHook>>,
     scheduled_blocked: RwLock<Option<ScheduledBlockedHook>>,
@@ -480,6 +484,19 @@ struct Known {
 }
 
 impl Shared {
+    fn session_allowed(&self, session: &ExternalSession) -> bool {
+        self.session_trust
+            .read()
+            .as_ref()
+            .is_none_or(|check| session.cwd.as_deref().is_some_and(|cwd| check(Path::new(cwd))))
+    }
+
+    fn filter_sessions(&self, sessions: &mut Vec<ExternalSession>) {
+        // A transcript directory can hold many sessions. Never cache decisions across requests.
+        let mut allowed = HashMap::new();
+        sessions.retain(|s| *allowed.entry(s.cwd.clone()).or_insert_with(|| self.session_allowed(s)));
+    }
+
     /// The workspace roots offered to a session besides its own directory and project, for an
     /// agent that takes them (`sessionCapabilities.additionalDirectories`).
     fn additional_directories(&self, init: &acp::Negotiated, cwd: &Path, project_root: Option<&Path>) -> Vec<String> {
@@ -1777,6 +1794,7 @@ impl AgentManager {
             sinks: RwLock::new(HashMap::new()),
             security: RwLock::new(None),
             new_task_approvals: RwLock::new(None),
+            session_trust: RwLock::new(None),
             repo_trust: RwLock::new(None),
             dispatch_trust: RwLock::new(None),
             scheduled_blocked: RwLock::new(None),
@@ -1921,6 +1939,10 @@ impl AgentManager {
     /// Sets the callback that reads which approvals new tasks start with.
     pub fn set_new_task_approvals_hook(&self, hook: NewTaskApprovalsHook) {
         *self.shared.new_task_approvals.write() = Some(hook);
+    }
+
+    pub fn set_session_trust_hook(&self, hook: SessionTrustHook) {
+        *self.shared.session_trust.write() = Some(hook);
     }
 
     /// Sets the callback that verifies whether a canonical Git repository root is trusted
@@ -2421,6 +2443,7 @@ impl AgentManager {
             !known.contains(&s.session_id)
                 && !AgentCatalogs::is_reserved_session(&self.shared, &s.provider, &s.session_id)
         });
+        self.shared.filter_sessions(&mut out);
         out.sort_by(|a, b| b.updated_ms.total_cmp(&a.updated_ms));
         out
     }
@@ -2438,6 +2461,15 @@ impl AgentManager {
             !known.contains(&s.session_id)
                 && !AgentCatalogs::is_reserved_session(&self.shared, &s.provider, &s.session_id)
         });
+        if !out.is_empty() {
+            let shared = self.shared.clone();
+            out = blocking(move || {
+                shared.filter_sessions(&mut out);
+                Ok(out)
+            })
+            .await
+            .unwrap_or_default();
+        }
         self.shared.listed_sessions.lock().clone_from(&out);
         out
     }
@@ -2541,6 +2573,8 @@ impl AgentManager {
         } else {
             self.external_sessions().into_iter().find(|s| s.provider == provider && s.session_id == session_id)
         };
+        // The ACP list may predate a trust change.
+        let found = found.filter(|s| self.shared.session_allowed(s));
         let found = found.ok_or_else(|| IdeError::not_found(format!("unknown {provider} session {session_id}")))?;
         let root = self.shared.paths.project_root.clone();
         let cwd = found.cwd.map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| root.clone());

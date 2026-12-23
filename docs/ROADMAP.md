@@ -25,7 +25,7 @@
 | [LITE-015 · Sustainable syncs](tickets/LITE-015-sustainable-integration.md)         | In progress       | [Endpoint pilot](tickets/LITE-015-sustainable-integration.md#pilot). Verify remote guards at the next sync.                   |
 | [LITE-011 · Window close crash](tickets/LITE-011-window-close-crash.md)             | Waiting for repro | If it recurs, [compare the crash and close logs](tickets/LITE-011-window-close-crash.md#if-it-happens-again).                 |
 | [LITE-007 · Reproducible benchmarks](tickets/LITE-007-benchmarks.md)                | Verifying         | [Idle memory results](tickets/LITE-007-benchmarks.md#ten-minute-idle-memory). Verify the first two Lite-only reports.         |
-| [LITE-008 · Upstream synchronization](tickets/LITE-008-upstream-sync.md)            | Verifying         | Recheck [run imports](tickets/LITE-008-upstream-sync.md#run-configuration-imports) and plugin grants on the next merged tree. |
+| [LITE-008 · Upstream synchronization](tickets/LITE-008-upstream-sync.md)            | Verifying         | Check [sessions](tickets/LITE-008-upstream-sync.md#agent-session-imports), run imports and plugin grants after the next sync. |
 | [LITE-009 · Test isolation](tickets/LITE-009-test-isolation.md)                     | Planned           | Keep desktop prompts and relaunch tests in a dedicated macOS session.                                                         |
 | [LITE-010 · Upstream contributions](tickets/LITE-010-upstream-contributions.md)     | In progress       | [Branch lists #12307](https://github.com/l0ng-ai/openidea/pull/12307) merged and adopted. Recheck Git status on sync.         |
 

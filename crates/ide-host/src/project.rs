@@ -1581,6 +1581,16 @@ impl Host {
         }
         {
             let trust = self.trust.clone();
+            let root = root.to_path_buf();
+            agents.set_session_trust_hook(Arc::new(move |cwd| {
+                cwd.starts_with(&root)
+                    && cwd.is_dir()
+                    && dunce::canonicalize(cwd).is_ok_and(|path| path == cwd)
+                    && trust.permits_server_root(&root, cwd).unwrap_or(false)
+            }));
+        }
+        {
+            let trust = self.trust.clone();
             agents.set_repo_trust_hook(Arc::new(move |repo_root| {
                 let _ = trust.reload();
                 trust.window_trusted(repo_root).unwrap_or(false)
