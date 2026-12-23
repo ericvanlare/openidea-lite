@@ -28,6 +28,14 @@ The release operator reviews changes to the signer, workflow, app, dependencies 
 
 The [public Nightly design](PUBLIC-NIGHTLIES.md) covers direct downloads with manual updates. The first stage compiles with empty update endpoints. These packages cannot enroll users or become an updater-enabled release. The workflow has no `LITE_PUBLISH` switch, plaintext upload, signing job or release command. A future release needs a separately reviewed publisher and the [two-channel client](UPDATES.md#one-build-two-channels).
 
+## Choosing a Stable release
+
+Once public Nightlies run reliably, review candidates roughly every two to four weeks. Stable will identify the build we recommend for daily use. Keep Lite's alpha status clear in the release notes.
+
+An agent can nominate a Nightly after several days of real-world use. Include draft release notes, automated test results and evidence of a clean install and an upgrade from the previous Stable. For the first Stable, test the upgrade from the last verified installer. Skip the cycle if no build qualifies. Known data loss, crashes, serious performance regressions or an outstanding critical fix block promotion.
+
+A maintainer must approve each promotion. Reuse the exact signed, notarized Nightly binaries without rebuilding and follow the [channel-specific update rules](UPDATES.md#one-build-two-channels). Keep one development branch and one build pipeline. Fix issues on `lite` and nominate a later Nightly. No separate Stable branch or routine backports are planned.
+
 ## Promotion contract for the next stage
 
 - Before building an update-capable candidate, provision two independently controlled channel keys and pin both public fingerprints. Record them with the toolchain, upstream revision, Lite commit, tree, run, attempt and binary digest. Produce the updater archive once from the same stapled app. Add its digest to the candidate inventory before testing. Keep channel signatures and feeds separate. Require signed version, channel and target. Reject key changes without a separately approved migration.

@@ -10,7 +10,7 @@
 | [LITE-004 · Install Lite on macOS](tickets/LITE-004-distribution.md)            | Tested in VM    | [1.0.12](tickets/LITE-004-distribution.md#install-rehearsal-on-macos-2662) passed Finder and Homebrew. Recheck Spotlight and migration from source on a stock Mac with SIP on. |
 | [LITE-005 · Update Lite without interrupting work](tickets/LITE-005-updates.md) | Private testing | [Signed 1.0.12 to 1.0.14 replacement](tickets/LITE-005-updates.md#signed-upgrade-from-1012-to-1014) tested in a VM. Verify direct enrollment, in-app updates and recovery.     |
 
-Packaging and update tests can start while nightlies run. Use the same signed, notarized app for direct downloads and Homebrew. The planned default is Stable, with Nightly available by opt-in. Each Stable release needs a separate promotion decision.
+**Ship public Nightlies first.** Packaging and update tests can run in parallel. Once Nightlies are reliable, [review candidates for Stable](../lite/RELEASES.md#choosing-a-stable-release) every two to four weeks. Stable will be the default, with Nightly available by opt-in. Direct downloads and Homebrew will use the same signed, notarized app.
 
 ## Reading and editing
 
