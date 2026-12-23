@@ -10,6 +10,7 @@ OPENIDEA_UPDATE_ENDPOINT=https://invalid.example cargo test --locked \
 for check in lite_mixed_project_warms_names_without_symbol_indexing \
              lite_global_policy_is_stable_across_roots_and_saves \
              lite_streams_searchable_names_at_open_without_tasks_or_source_reads \
+             lite_desktop_commands_stay_out_of_shared_rpc \
              lite_update_routing; do
   grep -Fq "$check ... ok" "$RUNNER_TEMP/tests"
 done

@@ -251,6 +251,46 @@ pub fn routed() -> Vec<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn lite_desktop_commands_stay_out_of_shared_rpc() {
+        use super::{Placement, TrustClass};
+        let rpc = ide_host::rpc::Dispatcher::standard();
+        let routed = super::routed();
+        let home = tempfile::tempdir().unwrap();
+        let mut web = ide_host::rpc::Dispatcher::standard();
+        let shell = ide_host::web_server::commands::WebShellState::new(home.path(), None, false);
+        ide_host::web_server::commands::register(&mut web, std::sync::Arc::new(shell));
+
+        for name in [
+            "aspnet_route_sources",
+            "cucumber_sources",
+            "debug_hot_reload",
+            "debug_hot_restart",
+            "http_from_curl",
+            "http_requests",
+            "lsp_restart_named",
+            "php_route_sources",
+            "python_route_sources",
+            "spring_route_sources",
+        ] {
+            let command = super::declarations().iter().find(|c| c.name == name).unwrap();
+            assert_eq!(command.placement, Placement::Desktop, "{name}");
+            assert_eq!(command.trust, TrustClass::Trusted, "{name}");
+            assert!(!routed.contains(&name), "{name}");
+            assert_eq!(rpc.trust(name), None, "{name}");
+            let shim = matches!(name, "http_requests" | "http_from_curl" | "lsp_restart_named");
+            assert_eq!(web.trust(name), shim.then_some(TrustClass::Trusted), "{name}");
+        }
+        for name in ["term_agents", "cucumber_sources_for", "node_route_sources"] {
+            assert!(!routed.contains(&name), "{name}");
+            assert_eq!(rpc.trust(name), None, "{name}");
+            assert_eq!(web.trust(name), None, "{name}");
+        }
+        assert!(routed.contains(&"run_import_sources"));
+        assert_eq!(rpc.trust("run_import_sources"), Some(TrustClass::Trusted));
+        assert_eq!(web.trust("fs_read_image"), Some(TrustClass::Always));
+    }
+
     /// A domain missing from `catalogue()` would run on this machine in a remote window.
     #[test]
     fn routes_exactly_the_commands_a_server_of_this_build_declares() {
