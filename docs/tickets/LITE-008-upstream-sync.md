@@ -22,6 +22,10 @@ Keep the scope of existing grants when upstream adds an optional operation. If t
 
 For [plugin merge editors](https://github.com/l0ng-ai/openidea/pull/11936), keep conflict resolution in the built-in editor. A plugin’s existing `vcs.write` grant cannot stage a Git conflict or resolve an SVN conflict. Verify both desktop and remote hosts, the plugin import and the fallback for a saved editor. On the first sync with API 1.26, require the [hosted test](../../crates/ide-host/tests/lite.rs) to exercise the real plugin fixture. Retire the restriction only after reviewing a separate grant for that operation.
 
+### Desktop command placement
+
+When upstream moves a command to the project host, check the [actual dispatchers](../../src-tauri/src/commands/mod.rs) as well as the desktop declaration. Keep source discovery and hot reload local. Preserve the existing trusted web handlers for HTTP parsing and named language server restarts. [Lite checks](../../lite/check-linux.sh) requires the placement test to run on the merged tree.
+
 ### Run configuration imports
 
 A trusted workspace can contain restricted projects. Use the host’s current path checks when listing sources and again when importing. Skip restricted subtrees, links and nonregular configuration files. Discovery omits restricted sources. Revoking trust while the dialog is open must prevent import from the previous selection.
