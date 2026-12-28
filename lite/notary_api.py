@@ -34,6 +34,12 @@ def send(image, keys, reservation, notary):
         checksum = base64.b64encode(digest.digest()).decode()
         payload = json.dumps({"submissionName": image.name, "sha256": digest.hexdigest()})
         with closing(http.client.HTTPSConnection("appstoreconnect.apple.com", timeout=30)) as apple:
+            # If the reply is lost, block both upload routes until the request is reconciled.
+            intent = reservation.with_name("api-pending")
+            with intent.open("x") as f:
+                f.write(digest.hexdigest() + "\n")
+                f.flush()
+                os.fsync(f.fileno())
             apple.request("POST", "/notary/v2/submissions", payload,
                           {"Content-Type": "application/json", "Authorization": "Bearer " + token})
             reply = apple.getresponse()
@@ -42,6 +48,9 @@ def send(image, keys, reservation, notary):
         sid = str(UUID(data["id"]))
         with reservation.open("x") as f:
             json.dump({"id": sid, "sha256": digest.hexdigest()}, f)
+            f.flush()
+            os.fsync(f.fileno())
+        intent.unlink()
         # Confirm the local Keychain profile belongs to the same team before sending the DMG.
         info = notary("info", sid)
         check(info["id"].lower() == sid and info["name"] == image.name, "Wrong Apple submission")
