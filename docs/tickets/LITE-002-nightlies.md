@@ -26,6 +26,8 @@ The offline rehearsal covers interrupted transfers, approval changes, mismatched
 
 ## Build time
 
+Every Mac job, including manual runs and allocation retries, uses `macos-15-intel`. Cross-compile for Apple Silicon and check that the executable contains only arm64 before encryption.
+
 [Run 16](https://github.com/ericvanlare/openidea-lite/actions/runs/50991510723) spent 31 minutes verifying and 219 minutes building. Start both jobs after planning. A candidate requires the entire workflow to pass, even if its encrypted artifact arrives first. Retry a confirmed runner allocation failure only after Linux succeeds, using a full rerun so the attempt matches.
 
 Manual `fast_profile` measures a separate Mac build with 16 codegen units, optimization level 2 and link-time optimization off. It cannot retain a candidate. Compare elapsed time and size with the standard profile on the same inputs. Keep the shipped settings until runtime comparisons pass.
@@ -73,4 +75,4 @@ The unified design passed its second review after requiring the reviewed run att
 - A temporary arm64 fixture used the Tauri bundler and a disposable updater key. Verification rejected a foreign key, a wrong version and a modified archive. The macOS gate rejected the fixture without a valid Apple signature. Upload and promotion tests used simulated GitHub responses.
 - All four initial runs passed planning. GitHub cancelled the Mac jobs after 15 minutes without assigning a runner, including the [scheduled run](https://github.com/ericvanlare/openidea-lite/actions/runs/49754173166) and the [morning retry](https://github.com/ericvanlare/openidea-lite/actions/runs/49854337669). Upstream's [December 15 arm64 compile](https://github.com/l0ng-ai/openidea/actions/runs/49612665022/job/152790341840) took 3 h 33 min. Lite now allows six hours for compilation.
 - [Run 5](https://github.com/ericvanlare/openidea-lite/actions/runs/49860819333/job/153645140328) passed Linux verification. GitHub [could not assign an Apple Silicon runner](https://github.com/ericvanlare/openidea-lite/actions/runs/49860819333/job/153661887959) for the fifth time.
-- [Run 6](https://github.com/ericvanlare/openidea-lite/actions/runs/49866616083/job/153693546288) acquired an Intel runner in 5 min 7 s and cross-compiled in 2 h 26 min. The arm64 check passed. Intel is now the default build host with Apple Silicon as the fallback.
+- [Run 6](https://github.com/ericvanlare/openidea-lite/actions/runs/49866616083/job/153693546288) acquired an Intel runner in 5 min 7 s and cross-compiled in 2 h 26 min. The arm64 check passed. This was the first successful Intel cross-build.

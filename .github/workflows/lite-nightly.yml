@@ -6,11 +6,6 @@ on:
       timezone: America/Los_Angeles
   workflow_dispatch:
     inputs:
-      macos:
-        description: macOS build host (always targets Apple Silicon)
-        type: choice
-        options: [macos-15-intel, macos-latest, macos-15]
-        default: macos-15-intel
       force:
         description: Rebuild inputs already shipped
         type: boolean
@@ -151,23 +146,16 @@ jobs:
     name: ${{ inputs.fast_profile && 'compiler-experiment' || 'build' }}
     needs: plan
     if: needs.plan.outputs.build == 'true'
-    runs-on: &mac-host >-
-      ${{ (inputs.macos == 'macos-latest' || (!inputs.macos && github.run_attempt == '2')) && 'macos-latest' ||
-          (inputs.macos == 'macos-15' || (!inputs.macos && github.run_attempt == '4')) && 'macos-15' || 'macos-15-intel' }}
+    runs-on: macos-15-intel
     timeout-minutes: 360
     env: *candidate
     steps:
       - *checkout
       - name: Check build host
         id: host
-        env:
-          MAC_HOST: *mac-host
         run: |
           echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
-          case "$MAC_HOST" in
-            macos-15-intel) test "$(uname -m)" = x86_64 ;;
-            *) test "$(uname -m)" = arm64 ;;
-          esac
+          test "$(uname -m)" = x86_64
       - *verify-tree
       - *node
       - *pnpm
