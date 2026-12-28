@@ -58,7 +58,7 @@ For step 3, run the following command. For a staged DMG with a confirmed transfe
 LITE_NOTARY_API=1 "$RELEASE/notary-venv/bin/python" -I -B lite/candidate.py sign "$SHA" "$RUN_ID" "$ATTEMPT"
 ```
 
-A private `api-reservation.json` blocks duplicate transfers. A matching storage checksum is required to save the upload receipt. If only the reservation exists, use `finish` to verify an accepted submission. Move the reservation aside only after confirming the upload failed.
+Before requesting a submission, the signer saves the DMG digest in `api-pending`. Both upload routes stop if the reply is lost. Once Apple returns an ID, `api-reservation.json` takes over that guard. A matching storage checksum is required to save the upload receipt. If only the reservation exists, use `finish` to verify an accepted submission. Move the reservation aside only after confirming the upload failed.
 
 ### Recover an interrupted upload
 

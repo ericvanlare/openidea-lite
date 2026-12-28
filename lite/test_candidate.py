@@ -210,6 +210,17 @@ class Candidate(unittest.TestCase):
             c.upload(self.home)
         apple.assert_not_called()
         key.chmod(0o600)
+        # Apple may have opened a submission even if its reply never arrives.
+        with patch.object(apple.return_value, "getresponse", side_effect=TimeoutError), self.assertRaises(SystemExit):
+            c.upload(self.home)
+        for mode in ("1", "0"):
+            with patch.dict(os.environ, LITE_NOTARY_API=mode), self.assertRaisesRegex(SystemExit, "API request"):
+                c.upload(self.home)
+        apple.return_value.request.assert_called_once()
+        info.assert_not_called()
+        intent = self.home / "api-pending"
+        self.assertEqual(intent.read_text().strip(), digest)
+        intent.unlink()  # operator confirmed the failed request
         with patch.object(c, "notary", return_value={"id": "other"}), self.assertRaises(SystemExit):
             c.upload(self.home)
         s3.put_object.assert_not_called()

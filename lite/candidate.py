@@ -228,7 +228,8 @@ def transfer(stage):
     intent = stage / "native-pending"
     check(not intent.exists() and not intent.is_symlink(), "Unconfirmed native upload. Reconcile Apple history.")
     reservation = stage / "api-reservation.json"
-    check(not reservation.exists() and not reservation.is_symlink(), "Existing API request. Check Apple history.")
+    check(not os.path.lexists(stage / "api-pending") and not os.path.lexists(reservation),
+          "Existing API request. Check Apple history.")
     if os.environ.get("LITE_NOTARY_API") == "1":
         from lite import notary_api
         try:
