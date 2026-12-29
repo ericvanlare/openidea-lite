@@ -67,6 +67,57 @@ async function readSource(page: Page) {
   });
 }
 
+test("Lite Live Preview opens at the top when the file loads late", async ({ workbench: page }) => {
+  const md = "# Project guide\n\nAn introduction to the project.\n\n" + "## Usage\n\nRun the example.\n\n".repeat(30);
+  const release = await page.evaluateHandle(async (source) => {
+    const backendPath = "/src/editor/core/backend.ts";
+    const servicePath = "/src/workbench/contributions.ts";
+    const projectPath = "/src/platform/project.ts";
+    const { docBackend } = await import(backendPath);
+    const { editorService } = await import(servicePath);
+    const { useProject } = await import(projectPath);
+    const settings = useProject.getState().settings;
+    useProject.setState({
+      settings: { ...settings, lite: {}, languages: { ...settings?.languages, markdown: { defaultViewMode: "live" } } },
+    });
+    const path = "/dev/acme-api/notes.md";
+    const backend = docBackend();
+    backend.files.set(path, source);
+    const open = backend.open.bind(backend);
+    const gate = Promise.withResolvers<void>();
+    backend.open = async (file: string) => {
+      if (file === path) await gate.promise;
+      return open(file);
+    };
+    const opened = editorService().openFile(path);
+    return () => {
+      gate.resolve();
+      return opened;
+    };
+  }, md);
+
+  const pane = page.locator("[data-markdown-rich-editor]");
+  await expect(pane).toBeVisible();
+  // If an empty editor mounted, exercise ProseMirror’s fallback for WebViews without overflow-anchor.
+  await pane.evaluate((root) => {
+    const prose = root.querySelector<HTMLElement>(".ProseMirror");
+    if (prose) Object.defineProperty(prose.style, "overflowAnchor", { get: () => undefined });
+  });
+  await release.evaluate((finish) => finish());
+  const title = pane.locator("h1");
+  await expect(title).toHaveAccessibleName("Project guide");
+  const scroll = pane.locator('[class*="scroll"]').first();
+  expect(await scroll.evaluate((el) => el.scrollTop)).toBe(0);
+  await expect(title).toBeInViewport({ ratio: 1 });
+  expect(await readSource(page)).toBe(md);
+
+  const last = pane.locator("p").last();
+  await last.click();
+  await page.keyboard.type("edited");
+  await expect.poll(() => readSource(page)).toContain("edited");
+  expect(await scroll.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+});
+
 test("Lite Live Preview reveals selected lines and transfers Markdown without changing the source", async ({
   workbench: page,
 }) => {

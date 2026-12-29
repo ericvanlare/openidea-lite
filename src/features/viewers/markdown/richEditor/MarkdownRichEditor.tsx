@@ -19,7 +19,7 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import type { EditorView as RichView } from "@tiptap/pm/view";
 import type { EditorView } from "@codemirror/view";
 import clsx from "clsx";
-import { editorsFor } from "@/editor/api";
+import { editorsFor, useEditorRegistry } from "@/editor/api";
 import { imageName, saveImage } from "@/editor/core/cm/markdownImages";
 import { editorPrefs, useEditorPrefs } from "@/platform/editorSettings";
 import { call, commands } from "@/platform/ipc";
@@ -30,7 +30,7 @@ import { setContext } from "@/platform/context";
 import { tx } from "@/platform/i18n";
 import { wheelZoomStep } from "@/platform/wheelZoom";
 import { maybeEditorService, notifications, registerFontZoomSurface, usePaneShown } from "@/workbench/contributions";
-import { Scrollbar, hideNativeScrollbar, selectableText } from "@/ui";
+import { Scrollbar, Spinner, hideNativeScrollbar, selectableText } from "@/ui";
 import { isMarkdownPath, isMdxPath } from "../../fileKinds";
 import { resolveDocsRootDocLink } from "../../previewMedia";
 import {
@@ -112,7 +112,22 @@ function richEditorSelectionOf(root: HTMLElement): { text: string; range: Range 
   return { text, range: range.cloneRange() };
 }
 
-export function MarkdownRichEditor({ path, filePath, tabId, draftView }: MarkdownRichEditorProps) {
+export function MarkdownRichEditor(props: MarkdownRichEditorProps) {
+  // ProseMirror can anchor an empty paragraph below the incoming title, scrolling it out of view.
+  // A closed file can retain an empty preview entry, so check the backing editor for empty files.
+  const hasText = useLiveMarkdown((s) => !!s[props.path]?.text.length);
+  const hasEditor = useEditorRegistry((s) => [...s.editors].some((ed) => ed.ctx.path === props.path));
+  if (!props.draftView && !hasEditor && !hasText) {
+    return (
+      <div className={styles.root} data-markdown-rich-editor="">
+        <Spinner label={tx("Loading")} />
+      </div>
+    );
+  }
+  return <LoadedMarkdownRichEditor {...props} />;
+}
+
+function LoadedMarkdownRichEditor({ path, filePath, tabId, draftView }: MarkdownRichEditorProps) {
   const shown = usePaneShown();
   const showToolbar = useProject((s) => !s.settings?.lite || s.settings.lite.markdownFormattingToolbar === true);
   const highlightSelection = useEditorPrefs().codeEditing.highlightSelection;

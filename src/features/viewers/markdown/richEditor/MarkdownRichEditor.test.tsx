@@ -76,6 +76,16 @@ afterEach(() => {
 });
 
 describe("MarkdownRichEditor (TipTap strictly-Markdown WYSIWYG)", () => {
+  it("accepts the first edit in a loaded empty file", () => {
+    useProject.setState({ settings: { lite: {} } as Settings });
+    const { view } = mountBackedEditor("");
+    const { editor } = screen.getByLabelText("Rich Markdown editor") as HTMLElement & { editor: Editor };
+    act(() => {
+      editor.commands.insertContent("First line");
+    });
+    expect(view.state.doc.toString()).toBe("First line\n");
+  });
+
   it("keeps actual delimiters editable at the beginning of a link and a task", () => {
     useProject.setState({ settings: { lite: {} } as Settings });
     const md = "[Walk](https://example.org)\n\n- [x] **Pack** bags\n";
