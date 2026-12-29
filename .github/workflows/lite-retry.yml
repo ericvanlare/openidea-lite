@@ -2,7 +2,7 @@ name: Retry Lite Mac allocation
 
 on:
   schedule:
-    - cron: "23 0,2,4 * * *"
+    - cron: "23 0,1,23 * * *"
       timezone: America/Los_Angeles
 
 jobs:
