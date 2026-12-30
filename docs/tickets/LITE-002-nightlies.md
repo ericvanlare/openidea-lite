@@ -26,7 +26,7 @@ The offline rehearsal covers interrupted transfers, approval changes, mismatched
 
 ## Build time
 
-Every Mac job, including manual runs and allocation retries, uses `macos-15-intel`. Cross-compile for Apple Silicon and check that the executable contains only arm64 before encryption.
+[Run 24](https://github.com/ericvanlare/openidea-lite/actions/runs/52465661750) passed Linux verification four times without getting a Mac. Start on `macos-15-intel` and retry hourly after confirmed allocation failures. Use `macos-26-intel` only on attempt two. Its [arm64 build and privacy check](https://github.com/ericvanlare/openidea-lite/actions/runs/52613804480) took 5 h 56 min, so only the first retry at 11:23 PM Pacific leaves a full six hours before morning review. Later attempts and manual builds use Intel 15. Both images must produce an arm64-only executable before encryption.
 
 [Run 16](https://github.com/ericvanlare/openidea-lite/actions/runs/50991510723) spent 31 minutes verifying and 219 minutes building. Start both jobs after planning. A candidate requires the entire workflow to pass, even if its encrypted artifact arrives first. Retry a confirmed runner allocation failure only after Linux succeeds, using a full rerun so the attempt matches.
 

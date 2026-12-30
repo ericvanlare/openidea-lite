@@ -40,6 +40,7 @@ jobs:
       git_history: ${{ steps.git_history.outputs.reports }}
       build: ${{ steps.source.outputs.build }}
       tree: ${{ steps.source.outputs.tree }}
+      host: ${{ steps.source.outputs.host }}
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -146,7 +147,7 @@ jobs:
     name: ${{ inputs.fast_profile && 'compiler-experiment' || 'build' }}
     needs: plan
     if: needs.plan.outputs.build == 'true'
-    runs-on: macos-15-intel
+    runs-on: ${{ needs.plan.outputs.host }}
     timeout-minutes: 360
     env: *candidate
     steps:

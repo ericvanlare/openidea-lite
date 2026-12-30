@@ -117,6 +117,14 @@ def check_head():
           "Lite moved. Start a new run.")
 
 
+def build_host(event, attempt):
+    if event == "schedule":
+        check(attempt in ("1", "2", "3", "4"), "Unexpected scheduled attempt")
+        if attempt == "2":
+            return "macos-26-intel"
+    return "macos-15-intel"
+
+
 def plan():
     check_head()
     lite = os.environ["GITHUB_SHA"]
@@ -129,8 +137,9 @@ def plan():
         force = os.environ["FORCE"] == "true"
         build = should_build(record, previous(), force) and should_build(record, previous_nightly(), force)
         print(f"\nTree `{tree}` · " + (version() if build else "already shipped"), file=summary)
+        host = build_host(os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_RUN_ATTEMPT"])
         with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-            print(f"tree={tree}\nbuild={str(build).lower()}", file=out)
+            print(f"tree={tree}\nbuild={str(build).lower()}\nhost={host}", file=out)
 
 
 def prepare():

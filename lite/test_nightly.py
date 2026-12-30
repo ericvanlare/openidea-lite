@@ -92,7 +92,16 @@ class Nightly(unittest.TestCase):
         self.addCleanup(os.chdir, Path.cwd())
         os.chdir(self.tmp)
 
-    @patch.dict(os.environ, PUBLISH="false", FORCE="false", GITHUB_RUN_NUMBER="2")
+    def test_intel_build_hosts(self):
+        for attempt, version in enumerate((15, 26, 15, 15), 1):
+            self.assertEqual(n.build_host("schedule", str(attempt)), f"macos-{version}-intel")
+            self.assertEqual(n.build_host("workflow_dispatch", str(attempt)), "macos-15-intel")
+        for attempt in ("0", "5", ""):
+            with self.assertRaisesRegex(SystemExit, "attempt"):
+                n.build_host("schedule", attempt)
+
+    @patch.dict(os.environ, PUBLISH="false", FORCE="false", GITHUB_RUN_NUMBER="2",
+                GITHUB_EVENT_NAME="schedule", GITHUB_RUN_ATTEMPT="2")
     def test_plan_uses_only_the_pinned_lite_tree(self):
         self.isolate()
         n.run("git", "init", "-q", "-b", "lite")
@@ -106,7 +115,7 @@ class Nightly(unittest.TestCase):
                 patch.object(n, "previous_nightly", return_value=None):
             n.plan()
             check_head.assert_called_once()
-            self.assertEqual(Path("out").read_text().splitlines(), [f"tree={tree}", "build=true"])
+            self.assertEqual(Path("out").read_text().splitlines(), [f"tree={tree}", "build=true", "host=macos-26-intel"])
             os.environ["GITHUB_SHA"] = "stale"
             with self.assertRaisesRegex(SystemExit, "checkout"):
                 n.plan()
@@ -207,6 +216,8 @@ class Nightly(unittest.TestCase):
     def test_parallel_build_and_experiment(self):
         workflow = Path(".github/workflows/lite-nightly.yml").read_text()
         self.assertEqual(workflow.count("    needs: plan\n    if: needs.plan.outputs.build == 'true'"), 2)
+        self.assertIn("runs-on: ${{ needs.plan.outputs.host }}", workflow)
+        self.assertIn("host: ${{ steps.source.outputs.host }}", workflow)
         self.assertNotIn("needs.verify.", workflow)
         self.assertIn("inputs.fast_profile && 'compiler-experiment' || 'build'", workflow)
         self.assertIn("!inputs.fast_profile && inputs.candidate_recipient", workflow)
@@ -214,6 +225,7 @@ class Nightly(unittest.TestCase):
         retry = Path(".github/workflows/lite-retry.yml").read_text()
         self.assertIn('["plan","verify"]', retry)
         self.assertIn("runs?branch=lite&event=schedule&per_page=1", retry)
+        self.assertIn('cron: "23 0,1,23 * * *"', retry)
         self.assertIn('actions/runs/$run/rerun', retry)
 
     def test_build_has_no_publication_path(self):
