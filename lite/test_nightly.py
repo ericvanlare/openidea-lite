@@ -93,7 +93,7 @@ class Nightly(unittest.TestCase):
         os.chdir(self.tmp)
 
     def test_intel_build_hosts(self):
-        for attempt, version in enumerate((15, 26, 15, 26), 1):
+        for attempt, version in enumerate((15, 26, 15, 15), 1):
             self.assertEqual(n.build_host("schedule", str(attempt)), f"macos-{version}-intel")
             self.assertEqual(n.build_host("workflow_dispatch", str(attempt)), "macos-15-intel")
         for attempt in ("0", "5", ""):

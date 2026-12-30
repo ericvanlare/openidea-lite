@@ -120,7 +120,7 @@ def check_head():
 def build_host(event, attempt):
     if event == "schedule":
         check(attempt in ("1", "2", "3", "4"), "Unexpected scheduled attempt")
-        if attempt in ("2", "4"):
+        if attempt == "2":
             return "macos-26-intel"
     return "macos-15-intel"
 

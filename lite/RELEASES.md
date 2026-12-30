@@ -48,7 +48,7 @@ A maintainer must approve each promotion. Reuse the exact signed, notarized Nigh
 
 ### Verification first
 
-[Lite nightly](../.github/workflows/lite-nightly.yml) runs at 10:23 PM Pacific. After planning, Linux verifies Lite while Intel cross-compiles for Apple Silicon. Require both to pass in the same attempt. [Allocation retries](../.github/workflows/lite-retry.yml) at 11:23 PM, 12:23 AM and 1:23 AM Pacific require explicit failure to acquire a runner on the latest scheduled run at the current revision. Scheduled attempts alternate between `macos-15-intel` and `macos-26-intel`. Manual runs stay on `macos-15-intel`. An [upstream conflict](../docs/tickets/LITE-008-upstream-sync.md) can delay integration while the current fork continues to verify.
+[Lite nightly](../.github/workflows/lite-nightly.yml) runs at 10:23 PM Pacific. After planning, Linux verifies Lite while Intel cross-compiles for Apple Silicon. Require both to pass in the same attempt. [Allocation retries](../.github/workflows/lite-retry.yml) at 11:23 PM, 12:23 AM and 1:23 AM Pacific require explicit failure to acquire a runner on the latest scheduled run at the current revision. Only the second scheduled attempt uses `macos-26-intel`. All other attempts and manual runs use `macos-15-intel`. An [upstream conflict](../docs/tickets/LITE-008-upstream-sync.md) can delay integration while the current fork continues to verify.
 
 ### Provision once
 
