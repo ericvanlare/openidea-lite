@@ -17,10 +17,12 @@ fn main() {
         json!({"pubkey": "", "requireSignedVersion": true, "endpoints": ["https://example.invalid/latest.json"]}),
     );
     let app = mock_builder().plugin(tauri_plugin_updater::Builder::new().build()).build(ctx).unwrap();
+    #[cfg(target_os = "macos")]
     if let Some(path) = std::env::var_os("LITE_TEST_ZIP") {
         let path = std::path::Path::new(&path);
-        let raw = fs::read(path.join("latest.json")).unwrap();
         let version = std::env::var("LITE_TEST_VERSION").unwrap();
+        let build = version.strip_prefix("1.0.").unwrap().parse().unwrap();
+        let raw = nightly_feed::local_asset(path, build, &nightly_feed::endpoint(&version), 65536).unwrap();
         let offer = nightly_feed::manifest(&version, &raw).unwrap();
         let updater = app
             .updater_builder()
@@ -29,7 +31,7 @@ fn main() {
             .build()
             .unwrap();
         let update = updater.restore_update(offer).unwrap().unwrap();
-        let archive = fs::read(path.join(nightly_feed::ARCHIVE)).unwrap();
+        let archive = nightly_feed::local_asset(path, build, update.download_url.as_str(), 768 << 20).unwrap();
         update.verify(&archive).unwrap();
         let proof = STANDARD.decode(&update.signature).unwrap();
         let signature = minisign_verify::Signature::decode(std::str::from_utf8(&proof).unwrap()).unwrap();

@@ -1,12 +1,12 @@
 # OpenIDEA Lite roadmap
 
-**Next milestone** — Verify a direct Apple Silicon Nightly on a clean Mac, including a signed upgrade. [Building from source](../README.md#install-on-macos) remains the supported installation path. The update client needs a separately provisioned public key. Publication is off.
+**Next milestone** — Verify a direct Apple Silicon Nightly on a clean Mac, including a signed upgrade. [Building from source](../README.md#install-on-macos) remains the supported installation path. Verify the [encrypted handoff](../lite/PUBLIC-NIGHTLIES.md#ongoing-operation) and provision a dedicated public key before enabling updates. Publication is off.
 
 ## Releases
 
 | Ticket                                                                          | Status          | Next step                                                                                                                                                                      |
 | ------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [LITE-002 · Apple Silicon nightlies](tickets/LITE-002-nightlies.md)             | Private testing | Verify [ongoing encrypted handoff](../lite/PUBLIC-NIGHTLIES.md#ongoing-operation), then confirm the first immutable download before enabling routine publication.              |
+| [LITE-002 · Apple Silicon nightlies](tickets/LITE-002-nightlies.md)             | Private testing | Track Intel [build times](tickets/LITE-002-nightlies.md#build-time) and rehearse [signed approvals](../lite/PUBLIC-NIGHTLIES.md#rehearsing-one-candidate).                     |
 | [LITE-004 · Install Lite on macOS](tickets/LITE-004-distribution.md)            | Tested in VM    | [1.0.12](tickets/LITE-004-distribution.md#install-rehearsal-on-macos-2662) passed Finder and Homebrew. Recheck Spotlight and migration from source on a stock Mac with SIP on. |
 | [LITE-005 · Update Lite without interrupting work](tickets/LITE-005-updates.md) | Private testing | Test [direct Nightly updates](tickets/LITE-005-updates.md#direct-nightly) with two signed builds, a cancelled quit, relaunch and recovery.                                     |
 

@@ -24,6 +24,10 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 const TARGET: &str = "darwin-aarch64";
 static OWNER: LazyLock<Mutex<Owner>> = LazyLock::new(Default::default);
+#[cfg(not(lite_fixture))]
+static IMPORT: LazyLock<Option<u64>> = LazyLock::new(|| {
+    std::env::var_os("OPENIDEA_LITE_IMPORT_BUILD").map(|value| value.to_string_lossy().parse().unwrap_or(0))
+});
 static STAGING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[derive(Default)]
@@ -61,6 +65,10 @@ fn prefs(state: &AppState) -> Preferences {
 }
 
 pub fn automatic(state: &AppState) -> bool {
+    #[cfg(not(lite_fixture))]
+    if IMPORT.is_some() {
+        return false;
+    }
     prefs(state).mode != "manual"
 }
 
@@ -112,6 +120,16 @@ pub async fn startup(app: &AppHandle) {
 }
 
 async fn get(url: &str, limit: usize) -> IdeResult<Vec<u8>> {
+    #[cfg(not(lite_fixture))]
+    if let Some(build) = *IMPORT {
+        ensure(OWNER.lock().live.is_some())?;
+        let dir = bundle::install().state();
+        let url = url.to_owned();
+        return tauri::async_runtime::spawn_blocking(move || nightly_feed::local_asset(&dir, build, &url, limit))
+            .await
+            .map_err(|_| stale())?
+            .ok_or_else(stale);
+    }
     #[cfg(lite_fixture)]
     let redirects = reqwest::redirect::Policy::none();
     #[cfg(not(lite_fixture))]
@@ -152,20 +170,17 @@ async fn get(url: &str, limit: usize) -> IdeResult<Vec<u8>> {
 }
 
 #[cfg(not(lite_fixture))]
-async fn nightly(current: &str, authorized: impl Fn() -> bool) -> IdeResult<Option<(String, serde_json::Value)>> {
+async fn latest(authorized: &impl Fn() -> bool) -> IdeResult<Option<String>> {
+    if let Some(build) = *IMPORT {
+        ensure(build > 0)?;
+        return Ok(Some(format!("1.0.{build}")));
+    }
     let mut versions = nightly_feed::Nightlies::default();
     for page in 1..=30 {
         ensure(authorized())?;
         let url = format!("{}?per_page=100&page={page}", nightly_feed::API);
         if versions.page(&get(&url, 8 << 20).await?).ok_or_else(stale)? {
-            let Some(version) = versions.latest() else { return Ok(None) };
-            if version == current {
-                return Ok(None);
-            }
-            ensure(authorized())?;
-            let url = nightly_feed::endpoint(&version);
-            let manifest = nightly_feed::manifest(&version, &get(&url, 65536).await?).ok_or_else(stale)?;
-            return Ok(Some((url, manifest)));
+            return Ok(versions.latest());
         }
     }
     Err(stale())
@@ -190,12 +205,16 @@ pub async fn check(app: &AppHandle, auto: bool) -> IdeResult<UpdateCheck> {
     #[cfg(not(lite_fixture))]
     let (url, manifest, key, archive) = {
         let authorized = || OWNER.lock().serial == serial && (!auto || crate::updates::automatic_enabled(app));
-        let Some((url, manifest)) = nightly(env!("CARGO_PKG_VERSION"), authorized).await? else {
+        ensure(!auto || IMPORT.is_none())?;
+        let Some(version) = latest(&authorized).await?.filter(|v| v != env!("CARGO_PKG_VERSION")) else {
             let mut owner = OWNER.lock();
             ensure(owner.serial == serial)?;
             owner.invalidate();
             return Ok(UpdateCheck { enabled: true, update: None });
         };
+        ensure(authorized())?;
+        let url = nightly_feed::endpoint(&version);
+        let manifest = nightly_feed::manifest(&version, &get(&url, 65536).await?).ok_or_else(stale)?;
         let archive = manifest["platforms"][TARGET]["url"].as_str().ok_or_else(stale)?.to_owned();
         (url, manifest, env!("OPENIDEA_LITE_NIGHTLY_KEY"), archive)
     };

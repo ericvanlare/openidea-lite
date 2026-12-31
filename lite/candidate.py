@@ -89,7 +89,7 @@ def seal(binary, output):
     check(env["PUBLISH"] == "false" and env["GITHUB_EVENT_NAME"] in ("workflow_dispatch", "schedule")
           and env["GITHUB_REPOSITORY"] == REPO and env["GITHUB_REF"] == "refs/heads/lite", "Wrong candidate mode")
     public = env["RECIPIENT"]
-    lifetime = 0
+    valid_through = None
     if env["GITHUB_EVENT_NAME"] == "schedule":
         # The original seven-day pilot cannot silently become a rotating enrollment.
         ongoing = public.startswith("ongoing-v1:")
@@ -101,16 +101,23 @@ def seal(binary, output):
             print("Scheduled retention expired. Verification only.")
             return False
         if ongoing:
-            lifetime = int(deadline) - now + 3 * 86400  # Include the entire artifact retention window.
+            valid_through = int(deadline) + 3 * 86400  # Include the entire artifact retention window.
     output.mkdir()
     cert = output / "recipient.pem"
     cert.write_text(ssl.DER_cert_to_PEM_cert(base64.b64decode(public, validate=True)))
-    openssl("x509", "-in", cert, "-noout", "-checkend", str(lifetime))
+    if valid_through is None:
+        openssl("x509", "-in", cert, "-noout", "-checkend", "0")
+    else:
+        end = openssl("x509", "-in", cert, "-enddate", "-noout").decode().strip()
+        check(ssl.cert_time_to_seconds(end.removeprefix("notAfter=")) > valid_through,
+              "Insufficient certificate lifetime")
     openssl("cms", "-encrypt", "-binary", "-aes-256-gcm", "-in", binary, "-outform", "DER",
             "-out", output / "openidea.cms", "-recip", cert, "-keyopt", "rsa_padding_mode:oaep",
             "-keyopt", "rsa_oaep_md:sha256")
     source = record(env["GITHUB_SHA"], env["OPENIDEA_BUILD"], int(env["GITHUB_RUN_NUMBER"]),
                     int(env["GITHUB_RUN_ATTEMPT"]), int(env["GITHUB_RUN_ID"]), binary)
+    if valid_through is not None:
+        source["handoff_sha256"] = nightly.sha(env["RECIPIENT"].encode("ascii"))
     (output / "source.json").write_text(json.dumps(source) + "\n")
     return True
 
@@ -130,7 +137,7 @@ def current_run(sha, run_id, attempt, authorize=None):
     return job
 
 
-def download(home, work, sha, run_id, attempt, *, authorize=None):
+def download(home, work, sha, run_id, attempt, *, authorize=None, ongoing_until=None):
     job = current_run(sha, run_id, attempt, authorize)
     endpoint = f"actions/runs/{run_id}"
     if job["event"] == "schedule":
@@ -154,6 +161,14 @@ def download(home, work, sha, run_id, attempt, *, authorize=None):
               and z.getinfo("source.json").file_size < 2048 and z.getinfo("openidea.cms").file_size <= LIMIT,
               "Unexpected candidate contents")
         source = json.loads(z.read("source.json"))
+        # This binds the encrypted artifact to the approved enrollment. Keep it out of public package metadata.
+        if ongoing_until is not None:
+            der = ssl.PEM_cert_to_DER_cert((home / "recipient.pem").read_text())
+            recipient = f"ongoing-v1:{ongoing_until}:" + base64.b64encode(der).decode()
+            check(job["event"] == "schedule" and source.pop("handoff_sha256", None) == nightly.sha(recipient.encode()),
+                  "Wrong scheduled enrollment")
+        else:
+            check("handoff_sha256" not in source, "Unexpected ongoing enrollment")
         with z.open("openidea.cms") as src, (work / "sealed").open("xb") as dst:
             shutil.copyfileobj(src, dst)
     binary = work / "openidea"
@@ -303,14 +318,14 @@ def retry(stage, sha, run_id):
     upload(stage)
 
 
-def submit(home, stage, sha, run_id, attempt, *, authorize=None, reviewed_artifact=None):
+def submit(home, stage, sha, run_id, attempt, *, authorize=None, reviewed_artifact=None, ongoing_until=None):
     identity = os.environ["LITE_SIGN_IDENTITY"]
     check(re.fullmatch("[0-9A-Fa-f]{40}", identity), "Expected Developer ID certificate fingerprint")
     check(not stage.exists(), "Submission already staged. Inspect it before retrying or use finish")
     sign = ["/usr/bin/codesign", "--force", "--sign", identity, "--timestamp"]
     with tempfile.TemporaryDirectory(dir=home, suffix=".noindex") as tmp:
         work = Path(tmp)
-        source = download(home, work, sha, run_id, attempt, authorize=authorize)
+        source = download(home, work, sha, run_id, attempt, authorize=authorize, ongoing_until=ongoing_until)
         ready = work / "ready"
         ready.mkdir()
         app, dmg = ready / APP, ready / DMG

@@ -8,7 +8,7 @@ Publish one immutable GitHub prerelease per eligible build. Direct Nightlies car
 
 ## Ongoing operation
 
-The seven-day pilot expires on its original deadline. A reviewed replacement uses `ongoing-v1:<UTC epoch deadline>:<base64 DER certificate>`. The signer must independently approve that recipient and window. Limit each enrollment to one year and end it more than three days before certificate expiry. Renew before the cutoff, verify the new recipient with a private round trip and keep the old decryption key until outstanding artifacts expire. If authorization lapses, continue verification without retention. Never renew a pilot implicitly.
+The seven-day pilot expires on its original deadline. A reviewed replacement uses `ongoing-v1:<UTC epoch deadline>:<base64 DER certificate>`. The encrypted handoff record binds this exact value by digest. The signer independently reconstructs it from the approved certificate and cutoff before decryption. Limit each enrollment to one year and end it more than three days before certificate expiry. Renew before the cutoff, verify the new recipient with a private round trip and keep the old decryption key until outstanding artifacts expire. If authorization lapses, continue verification without retention. Never renew a pilot implicitly.
 
 Provision a dedicated Nightly signing key separately. Prove it can sign a disposable message and verify the result before committing the base64-encoded two-line public file as `lite/nightly.pub`. Bind its SHA-256 over the decoded 42-byte key to the build, signer and publisher. Without this file builds stay disconnected. A different key requires explicit migration.
 

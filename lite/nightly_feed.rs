@@ -1,4 +1,4 @@
-//! Discover only immutable releases of this fork. Never follow a URL supplied by a release.
+//! Discover immutable releases of this fork. Never follow a URL supplied by a release.
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -50,6 +50,40 @@ pub fn endpoint(version: &str) -> String {
     format!("{DOWNLOAD}/lite-nightly-{version}/latest.json")
 }
 
+// For a pre-publication upgrade, Check Now can read a pair from the enrolled directory.
+// A process selects the build number only. Neither a path, URL nor trust root is configurable.
+#[cfg(target_os = "macos")]
+pub fn local_asset(dir: &std::path::Path, build: u64, url: &str, limit: usize) -> Option<Vec<u8>> {
+    use std::io::Read;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let version = format!("1.0.{build}");
+    let name = if url == endpoint(&version) {
+        "latest.json"
+    } else if url == format!("{DOWNLOAD}/lite-nightly-{version}/{ARCHIVE}") {
+        ARCHIVE
+    } else {
+        return None;
+    };
+    let file = std::fs::File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW_ANY | libc::O_NONBLOCK)
+        .open(dir.join(name))
+        .ok()?;
+    let meta = file.metadata().ok()?;
+    if build == 0
+        || !meta.is_file()
+        || meta.uid() != unsafe { libc::geteuid() }
+        || meta.nlink() != 1
+        || meta.mode() & 0o022 != 0
+        || meta.len() > limit as u64
+    {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    file.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() == meta.len() as usize).then_some(bytes)
+}
+
 // The sealed app has exactly six files. Never restore arbitrary archive metadata or links.
 pub fn extract(root: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::fs;
@@ -96,6 +130,25 @@ pub fn extract(root: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn offline_import_is_bound_to_the_requested_release() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().canonicalize().unwrap();
+        let url = endpoint("1.0.10");
+        let file = dir.join("latest.json");
+        std::fs::write(&file, b"one").unwrap();
+        assert_eq!(local_asset(&dir, 10, &url, 3).unwrap(), b"one");
+        assert!(local_asset(&dir, 10, &url, 2).is_none());
+        assert!(local_asset(&dir, 11, &url, 3).is_none());
+        assert!(local_asset(&dir, 10, "https://example.org/latest.json", 3).is_none());
+        let zip = format!("{DOWNLOAD}/lite-nightly-1.0.10/{ARCHIVE}");
+        std::os::unix::fs::symlink(&file, dir.join(ARCHIVE)).unwrap();
+        assert!(local_asset(&dir, 10, &zip, 3).is_none());
+        std::fs::hard_link(&file, dir.join("extra")).unwrap();
+        assert!(local_asset(&dir, 10, &url, 3).is_none());
+    }
 
     #[test]
     fn pinned_release_and_target() {
