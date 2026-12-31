@@ -642,9 +642,9 @@ pub struct BuildInfo {
 #[specta::specta]
 pub fn app_build_info(app: AppHandle) -> BuildInfo {
     BuildInfo {
-        #[cfg(not(lite_rehearsal))]
+        #[cfg(not(lite_updates))]
         version: env!("CARGO_PKG_VERSION").into(),
-        #[cfg(lite_rehearsal)]
+        #[cfg(lite_updates)]
         version: app.package_info().version.to_string(),
         build: option_env!("OPENIDEA_BUILD").unwrap_or("dev").into(),
         profile: if cfg!(debug_assertions) { "debug" } else { "release" }.into(),
@@ -662,9 +662,9 @@ pub use ide_core::updates::{UpdateChannel, UpdateCheck, UpdateSource, UpdateStat
 #[tauri::command]
 #[specta::specta]
 pub async fn app_lite_update(window: WebviewWindow, action: String, token: String, data: String) -> IdeResult<String> {
-    #[cfg(lite_rehearsal)]
+    #[cfg(lite_updates)]
     return crate::rehearsal::command(window, &action, token, data).await;
-    #[cfg(not(lite_rehearsal))]
+    #[cfg(not(lite_updates))]
     {
         let _ = (window, action, token, data);
         Err(IdeError::unavailable("Private update rehearsal disabled"))
@@ -678,7 +678,7 @@ pub(crate) fn update_endpoint_env() -> Option<String> {
 
 /// Only signed Lite releases opt in. Local builds hide Check for Updates.
 pub fn updates_configured<R: tauri::Runtime>(app: &AppHandle<R>) -> bool {
-    cfg!(lite_rehearsal) || !config_endpoints(app).is_empty() || update_endpoint_env().is_some()
+    cfg!(lite_updates) || !config_endpoints(app).is_empty() || update_endpoint_env().is_some()
 }
 
 const CNB_ENDPOINT: &str = "https://cnb.cool/l0ng-ai/openidea/-/releases/latest/download/latest.json";
@@ -977,7 +977,7 @@ pub async fn app_release_notes(
     source: UpdateSource,
 ) -> IdeResult<Option<BTreeMap<String, String>>> {
     // Restored What’s New tabs can request a manifest independently of the scheduler.
-    if cfg!(lite_rehearsal) || !crate::updates::automatic_enabled(&app) {
+    if cfg!(lite_updates) || !crate::updates::automatic_enabled(&app) {
         return Ok(None);
     }
     let endpoints = update_endpoints(&app, source);

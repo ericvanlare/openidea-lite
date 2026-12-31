@@ -127,7 +127,7 @@ async function runCheck() {
 export function installUpdateChecks(): () => void {
   let disposed = false;
   let stop: (() => void) | undefined;
-  if (import.meta.env.VITE_LITE_REHEARSAL === "1" && isTauri())
+  if (import.meta.env.VITE_LITE_UPDATES === "1" && isTauri())
     void import("./rehearsal").then((m) => {
       if (!disposed) stop = m.listen();
     });
@@ -164,7 +164,7 @@ export async function notifyUpdate(update: UpdateInfo, userInitiated = false): P
     );
     if (!claimed) return;
   }
-  if (import.meta.env.VITE_LITE_REHEARSAL === "1" && update.offerId) {
+  if (import.meta.env.VITE_LITE_UPDATES === "1" && update.offerId) {
     (await import("./rehearsal")).offer(update.offerId, update.version, userInitiated);
     return;
   }

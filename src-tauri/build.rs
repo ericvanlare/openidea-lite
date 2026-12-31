@@ -7,12 +7,20 @@ fn main() {
             println!("cargo:rustc-env=OPENIDEA_BUILD={build}");
         }
     }
-    println!("cargo:rustc-check-cfg=cfg(lite_rehearsal)");
+    println!("cargo:rustc-check-cfg=cfg(lite_updates)");
+    println!("cargo:rustc-check-cfg=cfg(lite_fixture)");
+    println!("cargo:rerun-if-env-changed=OPENIDEA_LITE_NIGHTLY_KEY");
     println!("cargo:rerun-if-env-changed=OPENIDEA_LITE_REHEARSAL");
     if cfg!(feature = "lite-rehearsal") && std::env::var_os("OPENIDEA_LITE_REHEARSAL").is_some() {
         assert_eq!(std::env::var("PROFILE").unwrap(), "debug");
         assert_eq!(std::env::var("TARGET").unwrap(), "aarch64-apple-darwin");
-        println!("cargo:rustc-cfg=lite_rehearsal");
+        println!("cargo:rustc-cfg=lite_fixture");
+        println!("cargo:rustc-cfg=lite_updates");
+    } else if std::env::var_os("OPENIDEA_LITE_NIGHTLY_KEY").is_some() {
+        assert!(cfg!(feature = "lite-updates") && !cfg!(feature = "lite-rehearsal"));
+        assert_eq!(std::env::var("PROFILE").unwrap(), "release");
+        assert_eq!(std::env::var("TARGET").unwrap(), "aarch64-apple-darwin");
+        println!("cargo:rustc-cfg=lite_updates");
     }
     // Read when the script runs: a path compiled into the script would outlive a move of the checkout.
     let manifest_dir =

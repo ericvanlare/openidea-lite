@@ -81,7 +81,7 @@ def request(home, sha):
 
 def record(sha, tree, number, attempt, run_id, binary):
     return dict(lite=sha, tree=tree, version=f"1.0.{number}", attempt=attempt, run_id=run_id,
-                binary_sha256=sha256(binary))
+                binary_sha256=sha256(binary), **nightly.update_pin())
 
 
 def seal(binary, output):
@@ -89,23 +89,35 @@ def seal(binary, output):
     check(env["PUBLISH"] == "false" and env["GITHUB_EVENT_NAME"] in ("workflow_dispatch", "schedule")
           and env["GITHUB_REPOSITORY"] == REPO and env["GITHUB_REF"] == "refs/heads/lite", "Wrong candidate mode")
     public = env["RECIPIENT"]
+    valid_through = None
     if env["GITHUB_EVENT_NAME"] == "schedule":
-        deadline, _, public = public.partition(":")
+        # The original seven-day pilot cannot silently become a rotating enrollment.
+        ongoing = public.startswith("ongoing-v1:")
+        deadline, _, public = public.removeprefix("ongoing-v1:").partition(":")
         now = int(time.time())
-        check(public and re.fullmatch(r"[1-9][0-9]{9}", deadline) and int(deadline) <= now + WEEK,
+        check(public and re.fullmatch(r"[1-9][0-9]{9}", deadline) and int(deadline) <= now + (365 * 86400 if ongoing else WEEK),
               "Invalid scheduled retention deadline")
         if now >= int(deadline):
             print("Scheduled retention expired. Verification only.")
             return False
+        if ongoing:
+            valid_through = int(deadline) + 3 * 86400  # Include the entire artifact retention window.
     output.mkdir()
     cert = output / "recipient.pem"
     cert.write_text(ssl.DER_cert_to_PEM_cert(base64.b64decode(public, validate=True)))
-    openssl("x509", "-in", cert, "-noout", "-checkend", "0")
+    if valid_through is None:
+        openssl("x509", "-in", cert, "-noout", "-checkend", "0")
+    else:
+        end = openssl("x509", "-in", cert, "-enddate", "-noout").decode().strip()
+        check(ssl.cert_time_to_seconds(end.removeprefix("notAfter=")) > valid_through,
+              "Insufficient certificate lifetime")
     openssl("cms", "-encrypt", "-binary", "-aes-256-gcm", "-in", binary, "-outform", "DER",
             "-out", output / "openidea.cms", "-recip", cert, "-keyopt", "rsa_padding_mode:oaep",
             "-keyopt", "rsa_oaep_md:sha256")
     source = record(env["GITHUB_SHA"], env["OPENIDEA_BUILD"], int(env["GITHUB_RUN_NUMBER"]),
                     int(env["GITHUB_RUN_ATTEMPT"]), int(env["GITHUB_RUN_ID"]), binary)
+    if valid_through is not None:
+        source["handoff_sha256"] = nightly.sha(env["RECIPIENT"].encode("ascii"))
     (output / "source.json").write_text(json.dumps(source) + "\n")
     return True
 
@@ -125,7 +137,7 @@ def current_run(sha, run_id, attempt, authorize=None):
     return job
 
 
-def download(home, work, sha, run_id, attempt, *, authorize=None):
+def download(home, work, sha, run_id, attempt, *, authorize=None, ongoing_until=None):
     job = current_run(sha, run_id, attempt, authorize)
     endpoint = f"actions/runs/{run_id}"
     if job["event"] == "schedule":
@@ -149,6 +161,14 @@ def download(home, work, sha, run_id, attempt, *, authorize=None):
               and z.getinfo("source.json").file_size < 2048 and z.getinfo("openidea.cms").file_size <= LIMIT,
               "Unexpected candidate contents")
         source = json.loads(z.read("source.json"))
+        # This binds the encrypted artifact to the approved enrollment. Keep it out of public package metadata.
+        if ongoing_until is not None:
+            der = ssl.PEM_cert_to_DER_cert((home / "recipient.pem").read_text())
+            recipient = f"ongoing-v1:{ongoing_until}:" + base64.b64encode(der).decode()
+            check(job["event"] == "schedule" and source.pop("handoff_sha256", None) == nightly.sha(recipient.encode()),
+                  "Wrong scheduled enrollment")
+        else:
+            check("handoff_sha256" not in source, "Unexpected ongoing enrollment")
         with z.open("openidea.cms") as src, (work / "sealed").open("xb") as dst:
             shutil.copyfileobj(src, dst)
     binary = work / "openidea"
@@ -194,6 +214,8 @@ def assemble(binary, app, version, sha):
                 LSApplicationCategoryType="public.app-category.developer-tools",
                 NSHumanReadableCopyright=config["bundle"]["copyright"],
                 LSMinimumSystemVersion=config["bundle"]["macOS"]["minimumSystemVersion"])
+    if nightly.nightly_key():
+        info["OpenIDEALiteDistribution"] = "direct-nightly"
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))
 
 
@@ -296,14 +318,14 @@ def retry(stage, sha, run_id):
     upload(stage)
 
 
-def submit(home, stage, sha, run_id, attempt, *, authorize=None, reviewed_artifact=None):
+def submit(home, stage, sha, run_id, attempt, *, authorize=None, reviewed_artifact=None, ongoing_until=None):
     identity = os.environ["LITE_SIGN_IDENTITY"]
     check(re.fullmatch("[0-9A-Fa-f]{40}", identity), "Expected Developer ID certificate fingerprint")
     check(not stage.exists(), "Submission already staged. Inspect it before retrying or use finish")
     sign = ["/usr/bin/codesign", "--force", "--sign", identity, "--timestamp"]
     with tempfile.TemporaryDirectory(dir=home, suffix=".noindex") as tmp:
         work = Path(tmp)
-        source = download(home, work, sha, run_id, attempt, authorize=authorize)
+        source = download(home, work, sha, run_id, attempt, authorize=authorize, ongoing_until=ongoing_until)
         ready = work / "ready"
         ready.mkdir()
         app, dmg = ready / APP, ready / DMG
@@ -339,7 +361,7 @@ def stable_cask(version, archive):
     return preview_cask(version, url, sha256(archive))
 
 
-def finish(stage, sha, run_id, recovered=None):
+def finish(stage, sha, run_id, recovered=None, *, update_key=None, guard=None):
     app, original = stage / APP, stage / DMG
     source = saved_source(stage, sha, run_id)
     receipt = stage / "submission.json"
@@ -386,8 +408,16 @@ def finish(stage, sha, run_id, recovered=None):
         cask.write_text(stable_cask(expected[0], archive))
         record_file = result / "source.json"
         record_file.write_text(json.dumps(source) + "\n")
+        contents = [dmg, archive, cask, record_file]
+        if pin := nightly.update_pin():
+            check(update_key is not None and guard and source["nightly_key_sha256"] == pin["nightly_key_sha256"],
+                  "Missing signer authorization or changed updater key")
+            guard()
+            nightly.update_manifest(result, source["version"], secret=update_key)
+            contents.append(result / nightly.MANIFEST)
+            privacy.scan(contents[-1])
         sums = result / "SHA256SUMS"
-        sums.write_text("".join(f"{sha256(p)}  {p.name}\n" for p in (dmg, archive, cask, record_file)))
+        sums.write_text("".join(f"{sha256(p)}  {p.name}\n" for p in contents))
         for file in (cask, record_file, sums):
             privacy.scan(file)
         fingerprint = sha256(sums)
@@ -401,6 +431,9 @@ def check_packages(stage, sha, run_id, digest, *, authorize=None):
     job = current_run(sha, run_id, source["attempt"], authorize)
     packages = stage / "packages"
     names = (DMG, ZIP, "openidea-lite.rb", "source.json")
+    pin = nightly.update_pin()
+    if pin:
+        names += (nightly.MANIFEST,)
     check(not packages.is_symlink() and {p.name for p in packages.iterdir()} == {*names, "SHA256SUMS"}
           and all(p.is_file() and not p.is_symlink() and p.stat().st_nlink == 1 for p in packages.iterdir()),
           "Unexpected package set")
@@ -410,6 +443,9 @@ def check_packages(stage, sha, run_id, digest, *, authorize=None):
     check(source["version"] == f'1.0.{job["run_number"]}' and json.loads((packages / "source.json").read_bytes()) == source
           and (packages / "openidea-lite.rb").read_bytes() == stable_cask(source["version"], packages / ZIP).encode(),
           "Package metadata mismatch")
+    check(source.get("nightly_key_sha256") == pin.get("nightly_key_sha256"), "Updater pin changed")
+    if pin:
+        nightly.update_manifest(packages, source["version"])
     print("Verified private handoff", source["version"], digest)
 
 
@@ -460,6 +496,7 @@ def main():
         if args.mode == "check":
             check(re.fullmatch("[0-9a-f]{64}", args.digest or ""), "Expected independent SHA256SUMS digest")
             return check_packages(stage, args.sha, args.run_id, args.digest)
+        check(not nightly.update_pin(), "Use the isolated Nightly signer for updater builds")
         check(os.environ.get("LITE_NOTARY_PROFILE"), "Configure the Keychain profile")
         check(not (stage / "packages").exists(), "Already packaged")
         if args.mode == "sign":

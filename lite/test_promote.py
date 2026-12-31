@@ -19,6 +19,7 @@ class Promotion(unittest.TestCase):
     def setUp(self):
         enter = self.enterContext
         self.tmp = Path(enter(tempfile.TemporaryDirectory()))
+        enter(patch.object(n, "NIGHTLY_KEY", self.tmp / "missing.pub"))
         self.sha = n.run("git", "rev-parse", "HEAD")
         self.tip = self.sha
         self.policy = dict(minimum=9, expires=int(time.time()) + 900, controller=self.sha, publisher=123)
@@ -98,6 +99,13 @@ class Promotion(unittest.TestCase):
 
     def apply(self):
         p.promote(self.args, self.data)
+
+    def test_rehearsal_cannot_process_updater_builds(self):
+        with patch.object(n, "update_pin", return_value={"nightly_key_sha256": "0"*64}):
+            for action in ("sign", "publish"):
+                self.args.action = action
+                self.assertRaisesRegex(SystemExit, "isolated signer", self.apply)
+        self.assertEqual(self.writes, [])
 
     def test_resume_each_transition_and_verify_noop(self):
         request = self.issue()

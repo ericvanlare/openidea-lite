@@ -66,6 +66,21 @@ test("Updates shows check status and keeps manual checks available when automati
   const channel = dialog.getByRole("button", { name: "Update channel", exact: true });
   const source = dialog.getByRole("button", { name: "Update source", exact: true });
   const check = dialog.getByRole("button", { name: "Check Now", exact: true });
+  if (process.env.VITE_LITE_NIGHTLY === "1") {
+    await expect(channel).toHaveCount(0);
+    await expect(source).toHaveCount(0);
+    await expect(dialog.getByRole("checkbox", { name: "Show What's New after an update" })).toHaveCount(0);
+    const mode = dialog.getByRole("button", { name: "IDE updates", exact: true });
+    await mode.click();
+    for (const name of ["Automatic", "Notify only", "Manual"])
+      await expect(page.getByRole("option", { name, exact: true })).toBeVisible();
+    await page.getByRole("option", { name: "Manual", exact: true }).click();
+    await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect(mode).toContainText("Manual");
+    await check.click();
+    await expect(page.locator("body")).toHaveAttribute("data-update-checked", "true");
+    return;
+  }
   const checked = dialog.getByText("Never", { exact: true });
   const whatsNew = dialog.getByRole("checkbox", { name: "Show What's New after an update", exact: true });
   for (const width of [1120, 580, 520]) {

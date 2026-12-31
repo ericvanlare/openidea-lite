@@ -1,10 +1,11 @@
-//! LITE-005. Only linked by the isolated macOS debug rehearsal.
+//! Shared close and staging protocol for direct Nightlies and isolated macOS fixtures.
 #[path = "rehearsal_bundle.rs"]
 mod bundle;
-#[cfg(not(debug_assertions))]
-compile_error!("The private rehearsal requires debug assertions");
 #[path = "macos_update.rs"]
 mod macos_update;
+#[cfg(not(lite_fixture))]
+#[path = "nightly_feed.rs"]
+mod nightly_feed;
 
 use crate::{state::AppState, windows::WindowsState};
 use ide_core::{
@@ -23,6 +24,10 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 const TARGET: &str = "darwin-aarch64";
 static OWNER: LazyLock<Mutex<Owner>> = LazyLock::new(Default::default);
+#[cfg(not(lite_fixture))]
+static IMPORT: LazyLock<Option<u64>> = LazyLock::new(|| {
+    std::env::var_os("OPENIDEA_LITE_IMPORT_BUILD").map(|value| value.to_string_lossy().parse().unwrap_or(0))
+});
 static STAGING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[derive(Default)]
@@ -52,10 +57,18 @@ fn prefs(state: &AppState) -> Preferences {
         "" if settings.general.auto_check_updates => "automatic",
         _ => "manual",
     };
-    Preferences { mode, channel: crate::updates::configured_channel(state).as_str() }
+    #[cfg(lite_fixture)]
+    let channel = crate::updates::configured_channel(state).as_str();
+    #[cfg(not(lite_fixture))]
+    let channel = "nightly";
+    Preferences { mode, channel }
 }
 
 pub fn automatic(state: &AppState) -> bool {
+    #[cfg(not(lite_fixture))]
+    if IMPORT.is_some() {
+        return false;
+    }
     prefs(state).mode != "manual"
 }
 
@@ -100,18 +113,47 @@ pub async fn startup(app: &AppHandle) {
         .get_or_init(|| async {
             match tauri::async_runtime::spawn_blocking(bundle::ready).await {
                 Ok(Ok(live)) => OWNER.lock().live = Some(live),
-                _ => tracing::warn!("Rehearsal installation not enrolled"),
+                _ => tracing::warn!("Direct updates unavailable for this installation"),
             }
         })
         .await;
 }
 
 async fn get(url: &str, limit: usize) -> IdeResult<Vec<u8>> {
+    #[cfg(not(lite_fixture))]
+    if let Some(build) = *IMPORT {
+        ensure(OWNER.lock().live.is_some())?;
+        let dir = bundle::install().state();
+        let url = url.to_owned();
+        return tauri::async_runtime::spawn_blocking(move || nightly_feed::local_asset(&dir, build, &url, limit))
+            .await
+            .map_err(|_| stale())?
+            .ok_or_else(stale);
+    }
+    #[cfg(lite_fixture)]
+    let redirects = reqwest::redirect::Policy::none();
+    #[cfg(not(lite_fixture))]
+    let redirects = reqwest::redirect::Policy::custom(|attempt| {
+        let next = attempt.url();
+        if attempt.previous().len() == 1
+            && attempt.previous()[0].host_str() == Some("github.com")
+            && next.scheme() == "https"
+            && next.host_str() == Some("release-assets.githubusercontent.com")
+            && next.port().is_none()
+            && next.username().is_empty()
+            && next.password().is_none()
+        {
+            attempt.follow()
+        } else {
+            attempt.stop()
+        }
+    });
     let mut response = reqwest::Client::builder()
+        .user_agent("OpenIDEA-Lite")
         .tls_backend_preconfigured(ide_http::client::tls_config()?)
         .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(90))
+        .redirect(redirects)
+        .timeout(Duration::from_secs(if limit > 8 << 20 { 600 } else { 30 }))
         .build()
         .map_err(|_| stale())?
         .get(url)
@@ -127,6 +169,23 @@ async fn get(url: &str, limit: usize) -> IdeResult<Vec<u8>> {
     Ok(bytes)
 }
 
+#[cfg(not(lite_fixture))]
+async fn latest(authorized: &impl Fn() -> bool) -> IdeResult<Option<String>> {
+    if let Some(build) = *IMPORT {
+        ensure(build > 0)?;
+        return Ok(Some(format!("1.0.{build}")));
+    }
+    let mut versions = nightly_feed::Nightlies::default();
+    for page in 1..=30 {
+        ensure(authorized())?;
+        let url = format!("{}?per_page=100&page={page}", nightly_feed::API);
+        if versions.page(&get(&url, 8 << 20).await?).ok_or_else(stale)? {
+            return Ok(versions.latest());
+        }
+    }
+    Err(stale())
+}
+
 pub async fn check(app: &AppHandle, auto: bool) -> IdeResult<UpdateCheck> {
     startup(app).await;
     let (serial, choice) = {
@@ -134,11 +193,31 @@ pub async fn check(app: &AppHandle, auto: bool) -> IdeResult<UpdateCheck> {
         (owner.serial, owner.prefs.ok_or_else(stale)?)
     };
     ensure(!auto || choice.mode != "manual")?;
-    let port = env!("LITE_FEED_PORT").parse::<u16>().map_err(|_| stale())?;
-    let base = format!("http://127.0.0.1:{port}/{}", choice.channel);
-    let url = format!("{base}/latest.json");
-    let manifest: serde_json::Value = serde_json::from_slice(&get(&url, 65536).await?).map_err(|_| stale())?;
-    let key = if choice.channel == "stable" { env!("LITE_STABLE_KEY") } else { env!("LITE_NIGHTLY_KEY") };
+    #[cfg(lite_fixture)]
+    let (url, manifest, key, archive) = {
+        let port = env!("LITE_FEED_PORT").parse::<u16>().map_err(|_| stale())?;
+        let base = format!("http://127.0.0.1:{port}/{}", choice.channel);
+        let url = format!("{base}/latest.json");
+        let manifest: serde_json::Value = serde_json::from_slice(&get(&url, 65536).await?).map_err(|_| stale())?;
+        let key = if choice.channel == "stable" { env!("LITE_STABLE_KEY") } else { env!("LITE_NIGHTLY_KEY") };
+        (url, manifest, key, format!("{base}/app.tar.gz"))
+    };
+    #[cfg(not(lite_fixture))]
+    let (url, manifest, key, archive) = {
+        let authorized = || OWNER.lock().serial == serial && (!auto || crate::updates::automatic_enabled(app));
+        ensure(!auto || IMPORT.is_none())?;
+        let Some(version) = latest(&authorized).await?.filter(|v| v != env!("CARGO_PKG_VERSION")) else {
+            let mut owner = OWNER.lock();
+            ensure(owner.serial == serial)?;
+            owner.invalidate();
+            return Ok(UpdateCheck { enabled: true, update: None });
+        };
+        ensure(authorized())?;
+        let url = nightly_feed::endpoint(&version);
+        let manifest = nightly_feed::manifest(&version, &get(&url, 65536).await?).ok_or_else(stale)?;
+        let archive = manifest["platforms"][TARGET]["url"].as_str().ok_or_else(stale)?.to_owned();
+        (url, manifest, env!("OPENIDEA_LITE_NIGHTLY_KEY"), archive)
+    };
     let updater = app
         .updater_builder()
         .pubkey(key)
@@ -159,7 +238,7 @@ pub async fn check(app: &AppHandle, auto: bool) -> IdeResult<UpdateCheck> {
             update.target == TARGET
                 && manifest["version"] == update.version
                 && manifest["platforms"][TARGET]["signature"] == update.signature
-                && update.download_url.as_str() == format!("{base}/app.tar.gz"),
+                && update.download_url.as_str() == archive,
         )?;
         // A repeated manual check of exactly the same offer keeps an existing ready plan.
         if owner.offer.as_ref().is_none_or(|u| u.version != update.version || u.signature != update.signature) {
@@ -168,8 +247,8 @@ pub async fn check(app: &AppHandle, auto: bool) -> IdeResult<UpdateCheck> {
         }
         owner.serial.to_string()
     };
-    if auto && choice.mode == "automatic" {
-        stage(&token, true).await?;
+    if auto && choice.mode == "automatic" && OWNER.lock().live.is_some() {
+        stage(&token, true, Some(app)).await?;
     }
     let owner = OWNER.lock();
     ensure(owner.serial.to_string() == token)?;
@@ -186,8 +265,15 @@ pub async fn check(app: &AppHandle, auto: bool) -> IdeResult<UpdateCheck> {
     })
 }
 
-async fn stage(token: &str, on_quit: bool) -> IdeResult<()> {
+async fn stage(token: &str, on_quit: bool, automatic: Option<&AppHandle>) -> IdeResult<()> {
     let _one = STAGING.lock().await;
+    // The user can withdraw background consent while discovery or another download is pending.
+    let permitted = || {
+        automatic.is_none_or(|app| {
+            crate::updates::automatic_enabled(app) && prefs(&app.state::<AppState>()).mode == "automatic"
+        })
+    };
+    ensure(permitted())?;
     let (update, channel, live) = {
         let mut owner = OWNER.lock();
         ensure(owner.current(token) && !owner.system && owner.exit.is_none())?;
@@ -197,11 +283,12 @@ async fn stage(token: &str, on_quit: bool) -> IdeResult<()> {
         }
         (owner.offer.clone().unwrap(), owner.prefs.unwrap().channel, owner.live.clone().unwrap())
     };
-    let bytes = get(update.download_url.as_str(), 256 << 20).await?;
-    ensure(OWNER.lock().current(token))?;
+    let bytes = get(update.download_url.as_str(), 768 << 20).await?;
+    ensure(permitted() && OWNER.lock().current(token))?;
     let plan = tauri::async_runtime::spawn_blocking(move || bundle::stage(update, channel, bytes, live))
         .await
         .map_err(|_| stale())??;
+    ensure(permitted())?;
     let mut owner = OWNER.lock();
     ensure(owner.current(token) && owner.exit.is_none())?;
     owner.plan = Some(plan);
@@ -349,7 +436,7 @@ pub async fn command(window: WebviewWindow, action: &str, token: String, data: S
     let label = window.label();
     let windows = app.state::<WindowsState>();
     match action {
-        "stage" => stage(&token, data == "quit").await?,
+        "stage" => stage(&token, data == "quit", None).await?,
         "intent" => {
             let owner = OWNER.lock();
             let token = owner.serial.to_string();

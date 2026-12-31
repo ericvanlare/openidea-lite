@@ -73,6 +73,8 @@ def snapshot(job, stage):
 def inventory(stage, directory):
     packages = stage / "packages"
     paths = {name: packages / name for name in (c.DMG, c.ZIP, "source.json")}
+    if nightly.update_pin():
+        paths[nightly.MANIFEST] = packages / nightly.MANIFEST
     sums = directory / "SHA256SUMS"
     sums.write_text("".join(f"{c.sha256(p)}  {name}\n" for name, p in paths.items()))
     paths[sums.name] = sums
@@ -85,10 +87,12 @@ def describe(paths):
 
 def release_info(source):
     version = "1.0." + str(source["number"])
+    updates = ("Nightly updates install on normal quit. Choose automatic, notify only or manual in Settings."
+               if nightly.update_pin() else "Install future Nightlies manually.")
     return dict(tag_name="lite-nightly-" + version, target_commitish=source["lite"], prerelease=True,
                 name="OpenIDEA Lite Nightly " + version,
                 body="Apple Silicon Mac. Open the DMG and drag OpenIDEA Lite to Applications. "
-                     "Install future Nightlies manually.\n\nSource: " + source["lite"])
+                     + updates + "\n\nSource: " + source["lite"])
 
 
 def inspect_release(source, files):
@@ -159,6 +163,7 @@ def publish(request, paths, authorize):
 
 def promote(args, stage):
     run_id, sha, attempt = args.run, args.sha, args.attempt
+    check(not nightly.update_pin(), "Use the isolated signer and publisher for updater builds")
     request = {"purpose": args.action}
     approved = False
 

@@ -1,4 +1,4 @@
-//! Private LITE-005 transaction. Only the private rehearsal links this until release verification.
+//! LITE-005 transaction for one verified direct installation.
 use serde::{Deserialize, Serialize};
 use std::ffi::CString;
 use std::fs::{self, File};
@@ -97,7 +97,8 @@ impl Install<'_> {
             self.owner == Owner::Direct
                 && dir.canonicalize()? == dir
                 && dir.metadata()?.is_dir()
-                && dir.metadata()?.mode() & 0o077 == 0,
+                && dir.metadata()?.mode() & 0o077 == 0
+                && dir.metadata()?.uid() == unsafe { libc::geteuid() },
         )?;
         let lock = File::options()
             .write(true)
@@ -130,6 +131,22 @@ impl Install<'_> {
         let (live, staged) =
             if swapped { (&plan.candidate, &plan.old.installed) } else { (&plan.old.installed, &plan.candidate) };
         Ok(self.inspect(&plan.old.path)? == *live && self.inspect(&self.state().join(APP))? == *staged)
+    }
+
+    // Only after checking the signed distribution marker and the running executable.
+    pub fn enroll(&self, running: &Bundle) -> Result<()> {
+        use std::os::unix::fs::DirBuilderExt;
+        require(self.owner == Owner::Direct)?;
+        let dir = self.state();
+        match fs::DirBuilder::new().mode(0o700).create(&dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return self.enrolled(running),
+            Err(e) => return Err(e),
+        }
+        let _lock = self.lock()?;
+        let path = self.applications.join(APP);
+        require(self.inspect(&path)? == *running && fs::read_dir(&dir)?.next().is_none())?;
+        record(&dir.join("direct.json"), &Receipt { path, installed: running.clone() })
     }
 
     pub fn enrolled(&self, running: &Bundle) -> Result<()> {
@@ -179,6 +196,7 @@ impl Install<'_> {
 
     /// Bind the two verified bundles to the offer at staging. The caller retains this plan
     /// with its channel, signature and generation until an authorized exit consumes it.
+    #[cfg(test)]
     pub fn prepare(&self, approved: (u64, &str)) -> Result<Exchange> {
         let _lock = self.lock()?;
         let old = self.receipt()?;
@@ -201,6 +219,14 @@ impl Install<'_> {
         let to = CString::new(plan.old.path.as_os_str().as_encoded_bytes())?;
         record(&journal, &plan)?;
         require(self.matches(&plan, false)? && self.receipt()? == plan.old && authorized())?;
+        // Check directory identities last. Authorization can take time and an external
+        // installer does not participate in our lock.
+        for (path, expected) in
+            [(self.state().join(APP), &plan.candidate), (plan.old.path.clone(), &plan.old.installed)]
+        {
+            let meta = path.symlink_metadata()?;
+            require(meta.is_dir() && (meta.dev(), meta.ino()) == (expected.dev, expected.inode))?;
+        }
         // SAFETY: both paths are live null-terminated strings. An external writer can
         // still race the exchange. Never discard or swap back an unexpected bundle.
         if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_SWAP) } != 0 {

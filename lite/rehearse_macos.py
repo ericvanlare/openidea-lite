@@ -83,7 +83,7 @@ def prepare(root, port):
         public = root / (channel + ".pub")
         run("minisign", "-G", "-E", "-W", "-s", root / (channel + ".key"), "-p", public)
         env["LITE_" + channel.upper() + "_KEY"] = encoded(public)
-    run("pnpm", "exec", "vite", "build", "--outDir", root / "ui", env=dict(env, VITE_LITE_REHEARSAL="1"))
+    run("pnpm", "exec", "vite", "build", "--outDir", root / "ui", env=dict(env, VITE_LITE_UPDATES="1"))
     original, updated = (build(root, n, env) for n in (9, 10))
     archive = root / "app.tar.gz"
     with tarfile.open(archive, "w:gz", compresslevel=1) as tar:

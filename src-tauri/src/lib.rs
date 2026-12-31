@@ -11,7 +11,7 @@ mod application_focus;
 mod built_in_server;
 mod cli;
 mod commands;
-#[cfg(all(debug_assertions, not(lite_rehearsal)))]
+#[cfg(all(debug_assertions, not(lite_updates)))]
 mod dev;
 mod dictation;
 #[cfg(target_os = "macos")]
@@ -30,7 +30,7 @@ mod mobile;
 #[cfg(target_os = "macos")]
 mod page_swipe;
 mod plugin_web;
-#[cfg(lite_rehearsal)]
+#[cfg(lite_updates)]
 #[path = "../../lite/rehearsal.rs"]
 mod rehearsal;
 #[cfg(target_os = "macos")]
@@ -113,9 +113,9 @@ pub fn run() {
         std::process::exit(ide_mcp::stdio::run_swarm());
     }
     let context = tauri::generate_context!();
-    #[cfg(lite_rehearsal)]
+    #[cfg(lite_fixture)]
     assert_eq!(context.config().identifier, env!("LITE_FIXTURE_ID"));
-    #[cfg(all(debug_assertions, not(lite_rehearsal)))]
+    #[cfg(all(debug_assertions, not(lite_updates)))]
     let context = dev::configure(context);
     // Parse launcher arguments before looking for service flags anywhere in argv.
     if let Some(code) = cli::run(&context.config().identifier) {
@@ -153,11 +153,11 @@ pub fn run() {
     }
 
     let builder = specta_builder();
-    #[cfg(all(debug_assertions, not(lite_rehearsal)))]
+    #[cfg(all(debug_assertions, not(lite_updates)))]
     export_bindings(&builder);
 
     let app = tauri::Builder::default().manage(WindowsState::default());
-    #[cfg(lite_rehearsal)]
+    #[cfg(lite_updates)]
     let app = app.on_page_load(|_, _| rehearsal::membership_changed());
     // Single instance first: a second launch focuses this one and opens its path argument.
     // Debug builds have a separate identifier per worktree.
@@ -392,7 +392,7 @@ pub fn run() {
                         Some(w) if w.quitting() => ide_agent::AgentShutdownReason::Quit,
                         _ => ide_agent::AgentShutdownReason::WindowClose,
                     };
-                    #[cfg(lite_rehearsal)]
+                    #[cfg(lite_updates)]
                     rehearsal::membership_changed();
                     state.updates.forget_window(window.label());
                     state.close_project_with(window.label(), reason);
@@ -462,7 +462,7 @@ pub fn run() {
             }
             logging::flush_before_exit();
             // Cleanup must finish before update/restart replaces this process.
-            #[cfg(lite_rehearsal)]
+            #[cfg(lite_updates)]
             if rehearsal::finish(app, restart) {
                 return;
             }
@@ -556,7 +556,7 @@ pub(crate) fn dispatch_menu_action(app: &tauri::AppHandle, id: &str) {
         // No window left (macOS keeps the menu bar): handle the few that make sense.
         None => match route.action.as_str() {
             "app.quit" => {
-                #[cfg(lite_rehearsal)]
+                #[cfg(lite_updates)]
                 rehearsal::windowless();
                 app.exit(0)
             }

@@ -7,6 +7,7 @@ use tauri_plugin_updater::UpdaterExt;
 
 #[cfg(all(test, target_os = "macos"))]
 mod macos_update;
+mod nightly_feed;
 
 fn main() {
     let mut ctx = mock_context(noop_assets());
@@ -16,6 +17,38 @@ fn main() {
         json!({"pubkey": "", "requireSignedVersion": true, "endpoints": ["https://example.invalid/latest.json"]}),
     );
     let app = mock_builder().plugin(tauri_plugin_updater::Builder::new().build()).build(ctx).unwrap();
+    #[cfg(target_os = "macos")]
+    if let Some(path) = std::env::var_os("LITE_TEST_ZIP") {
+        let path = std::path::Path::new(&path);
+        let version = std::env::var("LITE_TEST_VERSION").unwrap();
+        let build = version.strip_prefix("1.0.").unwrap().parse().unwrap();
+        let raw = nightly_feed::local_asset(path, build, &nightly_feed::endpoint(&version), 65536).unwrap();
+        let offer = nightly_feed::manifest(&version, &raw).unwrap();
+        let updater = app
+            .updater_builder()
+            .target(nightly_feed::TARGET)
+            .pubkey(std::env::var("LITE_TEST_PUBLIC").unwrap())
+            .build()
+            .unwrap();
+        let update = updater.restore_update(offer).unwrap().unwrap();
+        let archive = nightly_feed::local_asset(path, build, update.download_url.as_str(), 768 << 20).unwrap();
+        update.verify(&archive).unwrap();
+        let proof = STANDARD.decode(&update.signature).unwrap();
+        let signature = minisign_verify::Signature::decode(std::str::from_utf8(&proof).unwrap()).unwrap();
+        assert_eq!(signature.trusted_comment(), format!("version:{version}\tchannel:nightly\ttarget:darwin-aarch64"));
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("OpenIDEA Lite.app");
+        nightly_feed::extract(&app, &archive).unwrap();
+        assert!(
+            Command::new("/usr/bin/codesign")
+                .args(["--verify", "--deep", "--strict"])
+                .arg(&app)
+                .status()
+                .unwrap()
+                .success()
+        );
+        println!("Verified signed Nightly ZIP and extracted app");
+    }
     let bytes = fs::read("archive").unwrap();
     for (channel, other) in [("stable", "nightly"), ("nightly", "stable")] {
         let updater = app

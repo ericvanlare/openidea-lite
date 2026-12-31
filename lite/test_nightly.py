@@ -36,6 +36,46 @@ class Nightly(unittest.TestCase):
         })
         self.assertIn(n.FEED, Path("src-tauri/src/commands/window.rs").read_text())
 
+    def test_nightly_pin_and_channel(self):
+        key = n.NIGHTLY_KEY
+        key.parent.mkdir()
+        self.assertFalse(n.update_pin())
+        conf = self.tmp / n.CONFIG
+        conf.parent.mkdir()
+        conf.write_bytes(Path(n.CONFIG).read_bytes())
+        key.write_text(json.loads(conf.read_bytes())["plugins"]["updater"]["pubkey"])
+        self.assertRaisesRegex(SystemExit, "stock", n.update_pin)
+        key.write_text(fake_key(1))
+        self.assertEqual(n.update_pin(), {"nightly_key_sha256": n.sha(n.public_key(fake_key(1)))})
+        with self.assertRaisesRegex(SystemExit, "Nightly key changed"):
+            n.should_build(dict(key_sha256=None, **n.update_pin()), {"version":"1.0.1"}, True)
+        key.with_name("updater.pub").write_text(fake_key(1))
+        self.assertRaisesRegex(SystemExit, "Separate", n.update_pin)
+
+    def test_only_exact_signed_nightly_offer_is_valid(self):
+        key = n.NIGHTLY_KEY
+        key.parent.mkdir()
+        conf = self.tmp / n.CONFIG
+        conf.parent.mkdir()
+        conf.write_bytes(Path(n.CONFIG).read_bytes())
+        key.write_text(fake_key(1))
+        stamp = "version:1.0.10\tchannel:nightly\ttarget:darwin-aarch64"
+        def raw(comment):
+            signature = base64.b64encode(f"a\nb\ntrusted comment: {comment}\nc".encode()).decode()
+            return n.offer("1.0.10", signature)
+        manifest = self.tmp / n.MANIFEST
+        valid = raw(stamp)
+        with patch.object(n, "run") as run:
+            manifest.write_text(valid)
+            n.update_manifest(self.tmp, "1.0.10")
+            run.assert_called_once()
+            for invalid in (raw(stamp+"\tchannel:nightly"), raw(stamp.replace("nightly", "stable")),
+                            raw(stamp.replace("darwin-aarch64", "other")), valid.replace("github.com","example.com"),
+                            valid.replace("1.0.10", "1.0.11")):
+                manifest.write_text(invalid)
+                self.assertRaises(SystemExit, n.update_manifest, self.tmp, "1.0.10")
+            run.assert_called_once()
+
     def test_only_published_inputs_suppress_builds(self):
         old = dict(lite="a", upstream="b", tree="c", key_sha256="key", version="1.0.3")
         new = dict(old, version="1.0.4")
@@ -87,6 +127,7 @@ class Nightly(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.tmp = Path(scratch.name)
+        self.enterContext(patch.object(n, "NIGHTLY_KEY", self.tmp / "lite/nightly.pub"))
 
     def isolate(self):
         self.addCleanup(os.chdir, Path.cwd())

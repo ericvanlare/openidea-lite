@@ -8,7 +8,7 @@ Build and verify an Apple Silicon candidate from the pinned Lite revision. A fai
 
 This ticket owns the build, signing, notarization and publication pipeline. [LITE-004](LITE-004-distribution.md) covers what people download and how they install it. [LITE-005](LITE-005-updates.md) covers the update controls and what happens when Lite quits.
 
-The [unified pipeline](../../lite/RELEASES.md#one-run) ends at a verified private package set. The hosted workflow cannot publish. [Future promotion](../../lite/RELEASES.md#promotion-contract-for-the-next-stage) requires separate Stable and Nightly feeds and keys. Only Stable can advance the latest regular release or Homebrew.
+The [unified pipeline](../../lite/RELEASES.md#one-run) ends at a verified private package set. The hosted workflow cannot publish. [Future Stable promotion](../../lite/RELEASES.md#promotion-contract-for-the-next-stage) requires separate Stable and Nightly feeds and keys. Only Stable can advance the latest regular release or Homebrew.
 
 ## Done when
 
@@ -20,7 +20,7 @@ The [unified pipeline](../../lite/RELEASES.md#one-run) ends at a verified privat
 
 ## Direct Nightly downloads
 
-The [promotion controller](../../lite/PUBLIC-NIGHTLIES.md#rehearsing-one-candidate) prepares separate signing and publication requests. Each approval names the exact workflow attempt, controller and reviewed tip. A newer Lite commit requires review of the changes since the candidate. The verified packages can be reused. Only a separate release decision covering the tested bytes can expose a DMG and ZIP. Direct Nightlies have manual updates. Stable, its updater and Homebrew stay separate.
+The [promotion controller](../../lite/PUBLIC-NIGHTLIES.md#rehearsing-one-candidate) prepares separate signing and publication requests. Each approval names the exact workflow attempt, controller and reviewed tip. A newer Lite commit requires review of the changes since the candidate. The verified packages can be reused. Only a separate release decision covering the tested bytes can expose a DMG and ZIP. For a [keyed Nightly](../../lite/PUBLIC-NIGHTLIES.md#ongoing-operation), include the signed ZIP offer in the same immutable prerelease. Keep Stable and Homebrew separate.
 
 The offline rehearsal covers interrupted transfers, approval changes, mismatched assets and a repeated publication. Verify a real encrypted handoff, stock installation and upgrade, independent approvals and tag protection before rollout. Keep the timer off until the first download is confirmed.
 
