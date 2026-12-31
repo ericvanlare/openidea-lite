@@ -4,9 +4,9 @@
 
 ## Proposed decision
 
-Let the user decide when Lite exits. A new public installation defaults to Stable and Automatic. Stage a verified update in the background and apply it only on an approved quit. A normal quit leaves Lite closed. **Update and Relaunch** is the only update action that requests a restart. Keep local builds disconnected.
+Let the user decide when Lite exits. The [first direct Nightlies](PUBLIC-NIGHTLIES.md#ongoing-operation) support Nightly only. Automatic stages verified updates in the background and applies them on an approved quit. A normal quit leaves Lite closed. **Update and Relaunch** is the only update action that requests a restart. Keep local builds disconnected.
 
-The [private pipeline](RELEASES.md) leaves publication off. The [desktop routing guard](../src-tauri/src/commands/window.rs) accepts a single Lite feed. The inherited [install action](../src/features/app/updates.tsx) replaces the app before asking the windows to close. Resolve those constraints before enabling public updates. The [current macOS safeguard](../docs/tickets/LITE-005-updates.md#safeguards) keeps release checks separate from installation.
+Publication is off. The [Nightly client](rehearsal.rs) uses a build-time key and fixed GitHub release URLs. It shares the quit protocol with the isolated fixture. The two-channel design below applies to a future Stable release.
 
 ## Controls
 

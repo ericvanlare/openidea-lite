@@ -131,8 +131,8 @@ fn external_replacement_before_or_during_exchange() -> Result<()> {
                 })
                 .is_err()
             );
-            assert_eq!(verify(&live)?.0, if late { 10 } else { 11 });
-            assert_eq!(verify(&i.state().join(APP))?.0, if late { 11 } else { 10 });
+            assert_eq!(verify(&live)?.0, 11);
+            assert_eq!(verify(&i.state().join(APP))?.0, 10);
             if late {
                 assert!(i.recover(None).is_err());
                 assert!(i.state().join("pending.json").exists());
@@ -208,4 +208,27 @@ fn only_rotate_recognized_bundles_after_healthy_launch() -> Result<()> {
         assert_eq!(i.inspect(&i.state().join(APP))?, second);
         Ok(())
     })
+}
+
+#[test]
+fn direct_enrollment_preserves_previous_identity_and_incomplete_recovery() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().canonicalize()?;
+    let mut i = Install { applications: &root, owner: Owner::Homebrew, verify };
+    let path = root.join(APP);
+    bundle(&path, 9)?;
+    let live = i.inspect(&path)?;
+    assert!(i.enroll(&live).is_err());
+    assert!(!i.state().exists());
+    i.owner = Owner::Direct;
+    i.enroll(&live)?;
+    i.enroll(&live)?;
+    let before = fs::read(i.state().join("direct.json"))?;
+    let mut different = live.clone();
+    different.inode += 1;
+    assert!(i.enroll(&different).is_err());
+    fs::write(i.state().join("pending.json"), b"interrupted")?;
+    assert!(i.enroll(&live).is_err());
+    assert_eq!(fs::read(i.state().join("direct.json"))?, before);
+    Ok(())
 }

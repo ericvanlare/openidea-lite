@@ -9,7 +9,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cp Cargo.lock "$work"
 cp lite/test_updater.rs "$work/main.rs"
-cp lite/{macos_update,test_macos_update}.rs "$work/"
+cp lite/{macos_update,test_macos_update,nightly_feed}.rs "$work/"
 cd "$work"
 cat > Cargo.toml <<'TOML'
 [package]
@@ -29,6 +29,7 @@ serde_json = "1"
 serde = {version = "1", features = ["derive"]}
 tempfile = "3"
 libc = "0.2"
+zip = { version = "9", default-features = false, features = ["deflate"] }
 TOML
 
 printf 'one approved archive' > archive

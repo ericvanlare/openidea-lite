@@ -293,7 +293,7 @@ fn settings_set_now(
         });
     }
     if !applied.project_scope {
-        #[cfg(lite_rehearsal)]
+        #[cfg(lite_updates)]
         crate::rehearsal::changed(state);
         state.updates.wake.notify_one();
     }
@@ -363,7 +363,7 @@ async fn global_settings_replaced(window: &Window, state: &AppState) -> Settings
     state.host.mcp.apply(&state.host);
     state.host.apply_proxy();
     state.host.apply_git_executable();
-    #[cfg(lite_rehearsal)]
+    #[cfg(lite_updates)]
     crate::rehearsal::changed(state);
     state.host.notify_agent_idle_release_changed();
     state.updates.wake.notify_one();

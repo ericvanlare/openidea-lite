@@ -4,6 +4,12 @@
 
 An update should be ready when the user finishes work. It must never quit the IDE, stop a running task or restart a session on its own.
 
+## Direct Nightly
+
+An existing private install needs one manual replacement. Installing a signed direct Nightly opts into that channel. The [client](../../lite/rehearsal.rs) reuses the tested quit protocol. It verifies the signed ZIP against the embedded key and checks the extracted app against the running installation before staging. Local builds stay disconnected.
+
+Before publication, verify two signed builds in an isolated stock guest. Check enrollment from each supported Applications folder, reject ambiguous ownership, test a cancelled quit and a normal quit, reopen with saved work, then exercise explicit relaunch and interrupted installation. Manual must make no background requests. Rehearse with disposable keys using `lite/test_updater.sh`. The headless fixtures alone cannot qualify a release.
+
 ## Starting point
 
 Upstream builds inherit [scheduled checks](../../src-tauri/src/updates.rs), [Check Now](../../src/features/settings/pages/UpdatesBody.tsx) and [Install and Restart](../../src/features/app/updates.tsx). The latter installs immediately and requests a restart. Lite’s [quiet notification policy](../../src/workbench/notificationStore.ts) can leave an automatic notice in history marked as read. Local builds have [no update feed](../../src-tauri/src/commands/window.rs).

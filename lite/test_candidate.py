@@ -19,6 +19,7 @@ class Candidate(unittest.TestCase):
         tmp = self.enterContext(tempfile.TemporaryDirectory(prefix="Lite test ", suffix=".noindex"))
         self.addCleanup(os.umask, os.umask(0o077))
         self.home = Path(tmp)
+        self.enterContext(patch.object(c.nightly, "NIGHTLY_KEY", self.home / "lite/nightly.pub"))
         self.sha = c.run("git", "rev-parse", "HEAD")
         self.job = dict(id=42, path=c.WORKFLOW, event="workflow_dispatch", head_sha=self.sha, head_branch="lite",
                         status="completed", conclusion="success", run_number=9, run_attempt=2, repository={"full_name": c.REPO},
@@ -37,7 +38,7 @@ class Candidate(unittest.TestCase):
         return {"commits/lite": {"sha": self.sha}, "actions/runs/42": self.job,
                 "actions/runs/42/artifacts?per_page=100": {"artifacts": [self.artifact]}}[path]
 
-    def prepare(self, extra=False, scheduled=False):
+    def prepare(self, extra=False, scheduled=False, ongoing=False):
         real = subprocess.run
 
         def simulate(cmd, **kwargs):
@@ -56,7 +57,9 @@ class Candidate(unittest.TestCase):
             self.job["event"] = os.environ["GITHUB_EVENT_NAME"] = "schedule"
             self.enterContext(patch.object(c, "STORE", self.home))
             (self.home / "scheduled").mkdir()
-            os.environ["RECIPIENT"] = f'{int(c.time.time()) + c.WEEK}:{c.recipient(self.home / "scheduled", 90)}'
+            cert = c.recipient(self.home / "scheduled", 90)
+            now = int(c.time.time())
+            os.environ["RECIPIENT"] = f"ongoing-v1:{now + 80*86400}:{cert}" if ongoing else f"{now + c.WEEK}:{cert}"
         else:
             c.request(self.home, self.sha)
         keys = self.home / "scheduled" if scheduled else self.home
@@ -110,6 +113,19 @@ class Candidate(unittest.TestCase):
                 with patch.dict(os.environ, RECIPIENT=f"{cutoff}:cert", GITHUB_RUN_ATTEMPT="4"):
                     self.assertFalse(c.seal(self.binary, output))
                     self.assertFalse(output.exists())
+
+    def test_ongoing_uses_separate_policy_and_reserves_artifact_lifetime(self):
+        self.prepare(scheduled=True, ongoing=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(c.download(self.home, Path(tmp), self.sha, 42, 2)["attempt"], 2)
+        _, deadline, cert = os.environ["RECIPIENT"].split(":")
+        now = int(c.time.time())
+        for i, value in enumerate((f"{deadline}:{cert}", f"ongoing-v2:{deadline}:{cert}",
+                                   f"ongoing-v1:{now + 366*86400}:{cert}", f"ongoing-v1:{now + 89*86400}:{cert}")):
+            with patch.dict(os.environ, RECIPIENT=value), self.assertRaises((SystemExit, subprocess.CalledProcessError)):
+                c.seal(self.binary, self.home / str(i))
+        with patch.object(c.time, "time", return_value=int(deadline)):
+            self.assertFalse(c.seal(self.binary, self.home / "late"))
 
     def test_scheduled_handoff_is_separate_and_pins_review(self):
         self.prepare(scheduled=True)

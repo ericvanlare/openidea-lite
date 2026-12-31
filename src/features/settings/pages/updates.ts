@@ -54,9 +54,15 @@ const IDE_UPDATES: SectionSpec = {
   ],
 };
 
-if (import.meta.env.VITE_LITE_REHEARSAL === "1") {
+if (import.meta.env.VITE_LITE_UPDATES === "1") {
   IDE_UPDATES.options = IDE_UPDATES.options
-    .filter((o) => !("key" in o) || o.key !== "general.updateSource")
+    .filter(
+      (o) =>
+        !("key" in o) ||
+        (o.key !== "general.updateSource" &&
+          (import.meta.env.VITE_LITE_NIGHTLY !== "1" ||
+            (o.key !== "general.updateChannel" && o.key !== "general.showWhatsNewAfterUpdate"))),
+    )
     .map((o) => {
       if (!("key" in o)) return o;
       if (o.key === "general.updateChannel")

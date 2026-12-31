@@ -8,12 +8,16 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 
 REPO = "ericvanlare/openidea-lite"
 RELEASES = f"https://github.com/{REPO}/releases"
 FEED = f"{RELEASES}/latest/download/latest.json"
 CONFIG = "src-tauri/tauri.conf.json"
 KEY = Path("lite/updater.pub")
+NIGHTLY_KEY = Path(__file__).with_name("nightly.pub")
+MANIFEST = "latest.json"
+TARGET = "darwin-aarch64"
 ARCHIVE = "OpenIDEA-Lite.app.tar.gz"
 ZIP = "OpenIDEA-Lite.zip"
 PREFIX = "lite-stable-"
@@ -50,13 +54,60 @@ def overlay(key):
     }}}
 
 
+def nightly_key():
+    if not NIGHTLY_KEY.exists():
+        return None
+    encoded = NIGHTLY_KEY.read_text().strip()
+    raw = public_key(encoded)
+    stock = json.loads((NIGHTLY_KEY.parents[1] / CONFIG).read_text())["plugins"]["updater"]["pubkey"]
+    check(raw[10:] != public_key(stock)[10:], "Refusing stock key for Nightly")
+    stable = NIGHTLY_KEY.with_name(KEY.name)
+    if stable.exists():
+        check(raw[10:] != public_key(stable.read_text().strip())[10:], "Separate updater keys required")
+    return encoded
+
+
+def update_pin():
+    key = nightly_key()
+    return {"nightly_key_sha256": sha(public_key(key))} if key else {}
+
+
+def offer(version, signature):
+    check(re.fullmatch(r"1[.]0[.][1-9][0-9]*", version), "Invalid Nightly version")
+    url = f"{RELEASES}/download/lite-nightly-{version}/{ZIP}"
+    return json.dumps(dict(version=version, platforms={TARGET: dict(url=url, signature=signature)})) + "\n"
+
+
+def update_manifest(folder, version, *, secret=None):
+    """Only the isolated signer may supply a key. The publisher verifies the same stapled ZIP."""
+    key = nightly_key()
+    check(key, "No pinned Nightly key")
+    archive, manifest = folder / ZIP, folder / MANIFEST
+    comment = f"version:{version}\tchannel:nightly\ttarget:{TARGET}"
+    with tempfile.TemporaryDirectory() as temp:
+        path = Path(temp) / "signature"
+        if secret is not None:
+            run("minisign", "-S", "-W", "-s", secret, "-m", archive, "-x", path, "-t", comment,
+                "-c", "OpenIDEA Lite Nightly")
+            with manifest.open("x") as out:
+                out.write(offer(version, base64.b64encode(path.read_bytes()).decode()))
+        raw = manifest.read_bytes()
+        signature = json.loads(raw)["platforms"][TARGET]["signature"]
+        check(raw == offer(version, signature).encode(), "Unexpected Nightly manifest")
+        sig = base64.b64decode(signature, validate=True)
+        check(len(sig.splitlines()) == 4 and sig.decode().splitlines()[2] == "trusted comment: " + comment,
+              "Unexpected signed Nightly fields")
+        path.write_bytes(sig)
+        run("minisign", "-Vm", archive, "-P", base64.b64encode(public_key(key)).decode(), "-x", path)
+
+
 def version():
     return "1.0." + str(int(os.environ["GITHUB_RUN_NUMBER"]))
 
 
 def source(tree):
     return dict(lite=os.environ["GITHUB_SHA"], tree=tree, version=version(),
-                key_sha256=sha(public_key(KEY.read_text().strip())) if KEY.exists() else None)
+                key_sha256=sha(public_key(KEY.read_text().strip())) if KEY.exists() else None, **update_pin())
 
 
 def previous():
@@ -106,6 +157,7 @@ def should_build(new, old, force=False):
     if not old:
         return True
     check(new["key_sha256"] == old.get("key_sha256"), "Updater key changed. Plan a manual migration.")
+    check(new.get("nightly_key_sha256") == old.get("nightly_key_sha256"), "Nightly key changed. Review migration.")
     if not force and all(new[k] == old[k] for k in ("lite", "tree")):
         return False
     check(int(new["version"].split(".")[2]) > int(old["version"].split(".")[2]), "Stale workflow version")
@@ -145,8 +197,12 @@ def build():
     from privacy import remap
 
     env = os.environ.copy()
+    features = []
+    if key := nightly_key():
+        env.update(OPENIDEA_LITE_NIGHTLY_KEY=key, VITE_LITE_UPDATES="1", VITE_LITE_NIGHTLY="1")
+        features = ["--features", "lite-updates"]
     remap(env, Path.cwd())
-    subprocess.run(["pnpm", "exec", "tauri", "build", "--ci", "--no-bundle", "--target", "aarch64-apple-darwin",
+    subprocess.run(["pnpm", "exec", "tauri", "build", *features, "--ci", "--no-bundle", "--target", "aarch64-apple-darwin",
                     "--config", str(Path("target/lite.json").resolve()), "--", "--locked"], env=env, check=True)
 
 

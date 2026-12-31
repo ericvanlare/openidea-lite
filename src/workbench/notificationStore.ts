@@ -187,7 +187,7 @@ export function notify(n: Parameters<NotificationService["notify"]>[0]): number 
     actions: n.actions,
     verbatim: n.verbatim,
     time: Date.now(),
-    read: quiet && !(import.meta.env.VITE_LITE_REHEARSAL === "1" && n.key === "app.update"),
+    read: quiet && !(import.meta.env.VITE_LITE_UPDATES === "1" && n.key === "app.update"),
     balloon,
     sticky,
     suppressGroupAction: n.suppressGroupAction,

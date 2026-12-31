@@ -574,7 +574,7 @@ export async function applySettings(deps: PersistDeps = defaultDeps()): Promise<
   let { error } = result;
   const done = new Set(written);
   // 切换渠道后立即按新渠道检查更新，省去手动点「立即检查」
-  if (import.meta.env.VITE_LITE_REHEARSAL !== "1" && done.has(stageKey("global", "general.updateChannel")))
+  if (import.meta.env.VITE_LITE_UPDATES !== "1" && done.has(stageKey("global", "general.updateChannel")))
     void executeAction("app.checkForUpdates");
   const base = validateSettings(useProject.getState().settings);
   useSettingsDialog.setState((st) => ({
